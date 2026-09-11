@@ -48,6 +48,25 @@ class AccessDeniedActionAction(ActionProvider):
         yield Command.Delete(self.pathname)
 
 
+class PermissionErrorAction(ActionProvider):
+    action_key = 'permission.error'
+
+    def __init__(self, action_element):
+        ActionProvider.__init__(self, action_element)
+        self.err_no = getattr(errno, action_element.getAttribute('errno'))
+        self.strerror = action_element.getAttribute('strerror')
+        self.winerror = action_element.getAttribute('winerror')
+
+    def get_commands(self):
+        def fail():
+            err = OSError(self.err_no, self.strerror, 'test path')
+            if self.winerror:
+                # Only Windows sets this by itself, so simulate it.
+                err.winerror = int(self.winerror)
+            raise err
+        yield Command.Function(None, fail, 'Test permission error')
+
+
 class DoesNotExistAction(ActionProvider):
     action_key = 'does.not.exist'
 
@@ -350,6 +369,51 @@ class WorkerTestCase(common.BleachbitTestCase):
                 self.assertEqual(worker.total_errors, 1)
                 self.assertEqual(worker.total_deleted, 0)
                 self.assertExists(file)
+
+    def test_access_denied_permission_hint(self):
+        """The summary hint is shown only for permission errors from the OS"""
+        eacces = os.strerror(errno.EACCES)
+        cases = (
+            # Permission error from the OS on POSIX
+            ({'errno': 'EACCES', 'strerror': eacces}, True),
+            # Permission error from the OS on Windows (winerror 5)
+            ({'errno': 'EACCES', 'strerror': 'Access is denied',
+              'winerror': '5'}, True),
+            # Windows functions that wrap an OS permission error
+            ({'errno': 'EACCES',
+              'strerror': 'Access denied in delete_locked_file()'}, True),
+            ({'errno': 'EACCES',
+              'strerror': 'Access denied in delete_registry_value()'}, True),
+            ({'errno': 'EACCES',
+              'strerror': 'Access denied in delete_registry_key()'}, True),
+            # Refusals raised by BleachBit
+            ({'errno': 'EACCES', 'strerror': 'refusing to open a link'},
+             False),
+            ({'errno': 'ELOOP', 'strerror': os.strerror(errno.ELOOP)},
+             False),
+            ({'errno': 'ENOTDIR', 'strerror': os.strerror(errno.ENOTDIR)},
+             False),
+        )
+        for attrs, expected in cases:
+            with self.subTest(**attrs):
+                astr = '<action command="permission.error" %s/>' % ' '.join(
+                    '%s="%s"' % item for item in attrs.items())
+                backends['test'] = TestCleaner.action_to_cleaner(astr)
+                ui = CLI.CliCallback()
+                ui.append_text = mock.Mock()
+                worker = Worker(ui, True, {'test': ['option1']})
+                try:
+                    with self.assertLogs('bleachbit.Worker', level='ERROR'):
+                        run = worker.run()
+                        while next(run):
+                            pass
+                finally:
+                    del backends['test']
+                shown = any('administrator privileges' in call.args[0]
+                            for call in ui.append_text.call_args_list)
+                self.assertEqual(shown, expected)
+                self.assertEqual(worker.total_access_denied_errors,
+                                 int(expected))
 
     def test_DoesNotExist(self):
         """Test Worker using Action.DoesNotExistAction"""
