@@ -208,7 +208,7 @@ jobs:
           # requirements-test.txt is in the key.
           path: |
             gtk*-${{ matrix.arch }}-windows.7z
-            gtk-themes.zip
+            gtk-themes.7z
             pygobject-*-${{ matrix.wheel }}.whl
             psutil-*-win32.whl
             vcpkg_installed
