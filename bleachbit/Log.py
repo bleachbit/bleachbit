@@ -22,8 +22,10 @@
 Logging
 """
 
+import errno
 import logging
 import os
+import stat
 import sys
 
 
@@ -38,6 +40,36 @@ def is_debugging_enabled_via_cli():
         # reflect because the child is launched with python -c.
         return True
     return any(arg.startswith('--debug') for arg in sys.argv)
+
+
+class NoFollowFileHandler(logging.FileHandler):
+    """FileHandler that creates the log private and follows no link to it"""
+
+    def _open(self):
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | \
+            getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0) | \
+            getattr(os, 'O_NONBLOCK', 0)
+        try:
+            lst = os.lstat(self.baseFilename)
+        except FileNotFoundError:
+            lst = None
+        # os.open() has no O_NOFOLLOW on Windows, so refuse a link there
+        if lst is not None and (stat.S_ISLNK(lst.st_mode) or getattr(
+                lst, 'st_reparse_tag', 0) & 0x20000000):
+            raise PermissionError(
+                errno.EACCES, 'refusing the debug log', self.baseFilename)
+        fd = os.open(self.baseFilename, flags, 0o600)
+        st = os.fstat(fd)
+        # Not a file someone else left there for root to append to
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1 or (
+                hasattr(os, 'geteuid') and os.geteuid() == 0
+                and st.st_uid != 0):
+            os.close(fd)
+            raise PermissionError(
+                errno.EACCES, 'refusing the debug log', self.baseFilename)
+        # FileHandler takes no errors argument before Python 3.9
+        return open(fd, self.mode, encoding=self.encoding,
+                    errors=getattr(self, 'errors', None))
 
 
 class DelayLog:
@@ -102,13 +134,9 @@ def init_log():
 
     if debug_log_path:
         try:
-            if os.name != 'nt' and not os.path.exists(debug_log_path):
-                # This log may contain sensitive system info (paths, username),
-                # so keep it from being created world-readable.
-                fd = os.open(debug_log_path,
-                             os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-                os.close(fd)
-            file_handler = logging.FileHandler(
+            # Private, as it may hold paths and the username, and not
+            # through a link another user left at the path
+            file_handler = NoFollowFileHandler(
                 debug_log_path, encoding='utf-8')
         except OSError as e:
             logger.error('Cannot open debug log: %s', e)

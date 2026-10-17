@@ -65,6 +65,37 @@ class LogTestCase(common.BleachbitTestCase):
         with open(debug_log_path, encoding='utf-8') as f:
             self.assertIn('previous content', f.read())
 
+    def test_init_log_debug_log_symlink(self):
+        """A link at the --debug-log path is not followed"""
+        target = self.write_file('debug_target.log', text='previous content\n')
+        link = os.path.join(self.tempdir, 'debug_link.log')
+        os.symlink(target, link)
+        with mock.patch.object(sys, 'argv', ['bleachbit', '--debug-log', link]):
+            logger = init_log()
+        new_handlers = [h for h in logger.handlers
+                        if h not in self.saved_handlers]
+        self.assertFalse(any(isinstance(h, logging.FileHandler)
+                             for h in new_handlers))
+        self.assertTrue(os.path.islink(link))
+        with open(target, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'previous content\n')
+
+    def test_init_log_debug_log_hard_link(self):
+        """A hard link at the --debug-log path is refused"""
+        target = self.write_file('debug_hard_target.log',
+                                 text='previous content\n')
+        link = os.path.join(self.tempdir, 'debug_hard_link.log')
+        os.link(target, link)
+        argv = ['bleachbit', '--debug-log', link]
+        with mock.patch.object(sys, 'argv', argv):
+            logger = init_log()
+        new_handlers = [h for h in logger.handlers
+                        if h not in self.saved_handlers]
+        self.assertFalse(any(isinstance(h, logging.FileHandler)
+                             for h in new_handlers))
+        with open(target, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'previous content\n')
+
     def test_init_log_debug_log_unwritable(self):
         """A --debug-log path that cannot be opened is skipped"""
         for debug_log_path in (os.path.join(self.tempdir, 'missing', 'debug.log'),
