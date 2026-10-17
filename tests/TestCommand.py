@@ -225,6 +225,29 @@ class CommandTestCase(common.BleachbitTestCase):
         self.assertEqual(ret['label'], _('Mark for deletion'))
         self.assertNotIn(UserWarning, [w.category for w in caught])
 
+    def test_Delete_locked_outside_profile(self):
+        """No reboot deletion for a locked file outside the user profile"""
+        path = self.write_file('test_Delete_locked_outside', b'foo')
+        if IS_WINDOWS:
+            locked = PermissionError(errno.EACCES, 'locked', path)
+            locked.winerror = 32
+        else:
+            locked = WindowsError(32, 'locked')
+        with mock.patch('bleachbit.FileUtilities.delete', side_effect=locked), \
+                mock.patch.object(bleachbit.Command, 'bleachbit', mock.Mock(),
+                                  create=True) as fake_bleachbit, \
+                self.assertLogs('bleachbit.Command', level='WARNING') as cm:
+            fake_bleachbit.Windows.reboot_delete_allowed.return_value = False
+            ret = next(Delete(path).execute(really_delete=True))
+        fake_bleachbit.Windows.reboot_delete_allowed.assert_called_once_with(
+            path)
+        fake_bleachbit.Windows.delete_locked_file.assert_not_called()
+        self.assertEqual(ret['label'], _('Skip'))
+        self.assertEqual(ret['n_deleted'], 0)
+        self.assertEqual(ret['size'], 0)
+        self.assertIn('not marked for deletion at reboot', cm.output[0])
+        self.assertExists(path)
+
     def test_Delete_locked_extended_path(self):
         """A locked file is flagged for deletion by the same extended
         path that delete() uses, so a long path is found"""

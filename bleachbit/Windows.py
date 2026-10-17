@@ -352,6 +352,15 @@ def _delete_parent_lock_needed(pathname):
     return _delete_parent_lock_admin and not _path_in_user_profile(pathname)
 
 
+def reboot_delete_allowed(pathname):
+    """Return whether a locked file may be marked for deletion at reboot
+
+    smss.exe deletes it as SYSTEM at boot, through any junction put in
+    the path by then, so not outside the profile when elevated.
+    """
+    return not _delete_parent_lock_needed(pathname)
+
+
 def _path_for_comparison(pathname):
     """
     Normalize a path for comparison.
