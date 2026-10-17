@@ -36,6 +36,7 @@ from bleachbit.Memory import (
     parse_swapoff,
     physical_free, physical_free_darwin,
     report_free,
+    swap_device_node,
     wipe_memory,
     wipe_swap_linux)
 
@@ -483,6 +484,44 @@ Swapouts:                              20258188.
             get_swap_size_linux('/swap file', proc_swaps), 456 * 1024)
 
     @common.skipIfWindows
+    def test_get_swap_size_linux_link(self):
+        """get_swap_size_linux() finds a device listed by its node"""
+        node = self.write_file('dm-1')
+        link = os.path.join(self.tempdir, 'vg-swap')
+        os.symlink(node, link)
+        proc_swaps = f'Filename\tType\tSize\tUsed\tPriority\n{node}\tpartition\t123\t0\t-2\n'
+        self.assertEqual(get_swap_size_linux(link, proc_swaps), 123 * 1024)
+        self.assertEqual(get_swap_size_linux(node, proc_swaps), 123 * 1024)
+
+    @common.skipIfWindows
+    def test_swap_device_node(self):
+        """swap_device_node() follows a link only under /dev to a block device"""
+        # Not a link: returned as is, whether or not it exists
+        self.assertEqual(swap_device_node('/dev/sda1'), '/dev/sda1')
+        swapfile = self.write_file('swapfile')
+        self.assertEqual(swap_device_node(swapfile), swapfile)
+        # A link outside /dev is refused, so a swap file link is never followed
+        link = os.path.join(self.tempdir, 'swaplink')
+        os.symlink(swapfile, link)
+        self.assertRaisesRegex(
+            RuntimeError, 'outside /dev', swap_device_node, link)
+        # A link under /dev must resolve to a block device under /dev
+        with mock.patch('os.path.islink', return_value=True), \
+                mock.patch('os.path.realpath', return_value='/dev/dm-1'), \
+                mock.patch('os.stat', return_value=os.stat_result((0o60660,) + (0,) * 9)):
+            self.assertEqual(swap_device_node(
+                '/dev/mapper/vg-swap'), '/dev/dm-1')
+        with mock.patch('os.path.islink', return_value=True), \
+                mock.patch('os.path.realpath', return_value='/dev/dm-1'), \
+                mock.patch('os.stat', return_value=os.stat_result((0o100644,) + (0,) * 9)):
+            self.assertRaisesRegex(RuntimeError, 'not point to a block device',
+                                   swap_device_node, '/dev/mapper/vg-swap')
+        with mock.patch('os.path.islink', return_value=True), \
+                mock.patch('os.path.realpath', return_value='/tmp/x'):
+            self.assertRaisesRegex(RuntimeError, 'not point to a block device',
+                                   swap_device_node, '/dev/mapper/vg-swap')
+
+    @common.skipIfWindows
     def test_wipe_swap_linux(self):
         """Test for wipe_swap_linux() with mocks"""
         # devices is None - early return
@@ -525,13 +564,13 @@ Swapouts:                              20258188.
                                 self.assertEqual(
                                     args[args.index('-L') + 1], 'swap')
 
-        # /dev/mapper/* symlink is resolved before wipe_write(), which
-        # refuses symlinks
+        # /dev/mapper/* symlink is resolved to its node before wipe_write(),
+        # which refuses symlinks
         with mock.patch('bleachbit.Memory.count_swap_linux', return_value=0), \
                 mock.patch('bleachbit.Memory.get_swap_size_linux', return_value=1024 ** 2), \
                 mock.patch('bleachbit.Memory.get_swap_uuid', return_value=None), \
                 mock.patch('bleachbit.Memory.get_swap_label', return_value=None), \
-                mock.patch('bleachbit.Memory.os.path.realpath', return_value='/dev/dm-0'), \
+                mock.patch('bleachbit.Memory.swap_device_node', return_value='/dev/dm-0'), \
                 mock.patch('bleachbit.Memory.wipe_write') as mock_wipe, \
                 mock.patch('bleachbit.Memory.General.run_external', return_value=(0, '', '')):
             wipe_swap_linux(['/dev/mapper/vg-swap'], '')

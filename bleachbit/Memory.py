@@ -25,6 +25,7 @@ Wipe memory
 import logging
 import os
 import re
+import stat
 import subprocess
 import sys
 
@@ -395,6 +396,20 @@ def get_swap_size_linux(device, proc_swaps=None):
                        (device, proc_swaps))
 
 
+def swap_device_node(device):
+    """Return the node behind a swap device, following a link only in /dev"""
+    if not os.path.islink(device):
+        return device
+    if not device.startswith('/dev/'):
+        raise RuntimeError(
+            f'refusing to follow a swap link outside /dev: {device}')
+    node = os.path.realpath(device)
+    if not node.startswith('/dev/') or not stat.S_ISBLK(os.stat(node).st_mode):
+        raise RuntimeError(
+            f'swap link does not point to a block device: {device} -> {node}')
+    return node
+
+
 def get_swap_uuid(device):
     """Find the UUID for the swap device"""
     uuid = None
@@ -536,18 +551,15 @@ def wipe_swap_linux(devices, proc_swaps):
             raise RuntimeError(
                 f'swap device {device} is larger ({actual_size_bytes})'
                 f' than expected ({safety_limit_bytes})')
-        uuid = get_swap_uuid(device)
-        label = get_swap_label(device)
-        # overwrite with zeros without truncating the device; resolve /dev/
-        # symlinks (such as /dev/mapper/* for LVM) because wipe_write()
-        # refuses symlinks
-        wipe_target = (os.path.realpath(device)
-                       if device.startswith('/dev/') else device)
-        wipe_write(wipe_target).close()
+        node = swap_device_node(device)
+        uuid = get_swap_uuid(node)
+        label = get_swap_label(node)
+        # overwrite with zeros without truncating the device
+        wipe_write(node).close()
         # reinitialize
         # TRANSLATORS: The variable is a device like /dev/sda2
-        logger.debug(_("Reinitializing the swap device %s."), device)
-        args = [General.resolve_exe('mkswap'), device]
+        logger.debug(_("Reinitializing the swap device %s."), node)
+        args = [General.resolve_exe('mkswap'), node]
         if uuid:
             args.append("-U")
             args.append(uuid)
