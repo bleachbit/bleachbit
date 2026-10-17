@@ -1886,6 +1886,19 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         for env in envs:
             self.assertExists(os.environ[env])
 
+    def test_setup_environment_ignores_cwd(self):
+        """XDG_DATA_DIRS is not taken from the working directory"""
+        cwd = self.mkdtemp(prefix='bleachbit-cwd-share')
+        schemas = os.path.join(cwd, 'share', 'glib-2.0', 'schemas')
+        os.makedirs(schemas)
+        common.touch_file(os.path.join(schemas, 'gschemas.compiled'))
+        with mock.patch.dict(os.environ), \
+                mock.patch('os.getcwd', return_value=cwd):
+            os.environ.pop('XDG_DATA_DIRS', None)
+            setup_environment()
+            self.assertNotEqual(os.environ.get('XDG_DATA_DIRS'),
+                                cwd + '\\share')
+
     def test_split_registry_key(self):
         """Unit test for split_registry_key"""
         tests = (('HKCU\\Software', winreg.HKEY_CURRENT_USER, 'Software'),

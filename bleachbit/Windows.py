@@ -1644,9 +1644,9 @@ def setup_environment():
     # https://github.com/bleachbit/bleachbit/issues/1780
     if os.environ.get('XDG_DATA_DIRS'):
         return
-    xdg_data_dirs = [os.path.dirname(sys.executable) +
-                     '\\share',
-                     os.getcwd() + '\\share']
+    # Not the working directory: the context menu starts in any folder
+    xdg_data_dirs = [os.path.dirname(sys.executable) + '\\share',
+                     bleachbit.bleachbit_exe_path + '\\share']
 
     found_dir = False
     for xdg_data_dir in xdg_data_dirs:
