@@ -710,6 +710,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         delete_func = mock.Mock(return_value=mock.sentinel.deleted)
         with mock.patch('bleachbit.Windows._delete_parent_lock_needed', return_value=True), \
                 mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle) as create_file, \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            return_value=self._DIRECTORY_TAG_INFO) as get_info, \
@@ -732,6 +733,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         delete_func = mock.Mock(side_effect=RuntimeError('delete failed'))
         with mock.patch('bleachbit.Windows._delete_parent_lock_needed', return_value=True), \
                 mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle), \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            return_value=self._DIRECTORY_TAG_INFO), \
@@ -786,6 +788,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         info = {'FileAttributes': 0x10 | Windows.FILE_ATTRIBUTE_REPARSE_POINT,
                 'ReparseTag': 0x9000601A}
         with mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\D:\OneDrive\Docs'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle), \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            return_value=info), \
@@ -811,6 +814,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             basic_info = (attrs,) + (0,) * 9
             with self.subTest(winerror=winerror, attrs=hex(attrs)), \
                     mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
+                    mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                     mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle), \
                     mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                                side_effect=error), \
@@ -833,12 +837,53 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                     get_basic_info.assert_not_called()
                     self.assertIsNone(Windows._delete_parent_lock_handle)
 
+
+    def test_lock_delete_parent_without_list_permission(self):
+        """A parent that cannot be listed is locked by its attributes"""
+        dirname = self.mkdtemp(prefix='bleachbit-lock-attrs')
+        filename = self.write_file(os.path.join(dirname, 'f'))
+        real_create = win32file.CreateFile
+        calls = []
+
+        def deny_listing(path, access, *args):
+            calls.append(access)
+            if access & 0x1:  # FILE_LIST_DIRECTORY
+                # pylint: disable-next=possibly-used-before-assignment
+                raise pywintypes.error(5, 'CreateFile', 'Access is denied.')
+            return real_create(path, access, *args)
+        Windows._close_delete_parent_lock()
+        with mock.patch('bleachbit.Windows.win32file.CreateFile',
+                        side_effect=deny_listing):
+            Windows._lock_delete_parent(filename)
+        try:
+            self.assertEqual(calls, [0x81, 0x80])
+            self.assertIsNotNone(Windows._delete_parent_lock_handle)
+            with self.assertRaises(OSError):
+                os.rename(dirname, dirname + '-renamed')
+        finally:
+            Windows._close_delete_parent_lock()
+
+    def test_lock_delete_parent_final_path_unsupported(self):
+        """A file system without final paths is locked, not refused"""
+        dirname = self.mkdtemp(prefix='bleachbit-lock-nofinal')
+        filename = self.write_file(os.path.join(dirname, 'f'))
+        Windows._close_delete_parent_lock()
+        unsupported = Windows._FinalPathUnsupported(
+            errno.EACCES, 'Cannot resolve: not supported here', filename)
+        with mock.patch('bleachbit.Windows._final_path_by_handle',
+                        side_effect=unsupported):
+            Windows.with_parent_lock(filename, Windows.remove_file, filename)
+        self.assertNotExists(filename)
+        self.assertIsNone(Windows._delete_parent_lock_final)
+        Windows._close_delete_parent_lock()
+
     def test_lock_delete_parent_blocks_rename(self):
         """The parent lock takes part in sharing and does not share delete"""
         Windows._delete_parent_lock_handle = None
         Windows._delete_parent_lock_key = None
         handle = mock.sentinel.handle
         with mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle) as create_file, \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            return_value=self._DIRECTORY_TAG_INFO), \
@@ -880,6 +925,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         with mock.patch('bleachbit.Windows._delete_parent_lock_needed', return_value=True), \
                 mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            side_effect=[self._DIRECTORY_TAG_INFO, junction]), \
                 mock.patch('bleachbit.Windows.win32file.CloseHandle') as close_handle:
@@ -890,6 +936,105 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             delete_func.assert_called_once_with()
             close_handle.assert_called_once_with(handle)
             self.assertIsNone(Windows._delete_parent_lock_handle)
+
+    def test_lock_delete_parent_refuses_ancestor_junction(self):
+        """The parent lock refuses a parent behind a junction above it"""
+        Windows._delete_parent_lock_handle = None
+        Windows._delete_parent_lock_key = None
+        base = self.mkdtemp(prefix='bleachbit-ancestor')
+        target = os.path.join(base, 'target')
+        os.makedirs(os.path.join(target, 'sub'))
+        filename = os.path.join(target, 'sub', 'file')
+        common.touch_file(filename)
+        junction = os.path.join(base, 'a')
+        self._create_win_junction(target, junction)
+        through = os.path.join(junction, 'sub', 'file')
+        allowed = ((filename, None), (filename, base), (filename, target),
+                   (through, junction),
+                   (through, os.path.join(junction, 'sub')))
+        for pathname, top in allowed:
+            with self.subTest(pathname=pathname, top=top):
+                Windows._lock_delete_parent(pathname, top)
+                self.assertIsNotNone(Windows._delete_parent_lock_handle)
+                Windows._close_delete_parent_lock()
+        refused = ((through, None), (through, base), (through, target))
+        for pathname, top in refused:
+            with self.subTest(pathname=pathname, top=top):
+                with self.assertRaises(OSError) as cm:
+                    Windows._lock_delete_parent(pathname, top)
+                self.assertEqual(cm.exception.errno, errno.EACCES)
+                self.assertIsNone(Windows._delete_parent_lock_handle)
+
+    def test_expected_parent_path(self):
+        """The expected parent has long names below the drive's final path"""
+        dirname = self.mkdtemp(prefix='bleachbit-expected-parent')
+        filename = os.path.join(dirname, 'file')
+        common.touch_file(filename)
+        # realpath() also resolves through GetFinalPathNameByHandle()
+        expected = os.path.normcase(extended_path(os.path.realpath(dirname)))
+        for top in (None, dirname, self.tempdir):
+            with self.subTest(top=top):
+                self.assertEqual(os.path.normcase(
+                    Windows._expected_parent_path(filename, top)), expected)
+        # 8.3 names, where the volume makes them
+        buf = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.kernel32.GetShortPathNameW(dirname, buf, len(buf)) \
+                and buf.value != dirname:
+            short = os.path.join(buf.value, 'file')
+            self.assertEqual(os.path.normcase(
+                Windows._expected_parent_path(short)), expected)
+
+    def test_with_parent_lock_passes_top(self):
+        """with_parent_lock() hands top to the lock"""
+        with mock.patch('bleachbit.Windows._delete_parent_lock_needed',
+                        return_value=True), \
+                mock.patch('bleachbit.Windows._lock_delete_parent') as lock:
+            Windows.with_parent_lock(r'C:\Windows\Temp\one.tmp', mock.Mock(),
+                                     top=r'C:\Windows\Temp')
+        lock.assert_called_once_with(r'C:\Windows\Temp\one.tmp',
+                                     r'C:\Windows\Temp')
+
+    def test_delete_passes_top_to_parent_lock(self):
+        """delete() hands top to the parent lock"""
+        dirname = self.mkdtemp(prefix='bleachbit-delete-top')
+        filename = os.path.join(dirname, 'file')
+        common.touch_file(filename)
+        real_with_parent_lock = Windows.with_parent_lock
+        tops = []
+
+        def spy(pathname, func, *args, top=None, **kwargs):
+            tops.append(top)
+            return real_with_parent_lock(pathname, func, *args, top=top,
+                                         **kwargs)
+        with mock.patch('bleachbit.Windows.with_parent_lock', side_effect=spy):
+            FileUtilities.delete(filename, top=dirname)
+        self.assertNotExists(filename)
+        self.assertEqual(tops, [dirname])
+
+    def test_lock_parent_spelled_with_trailing_dot(self):
+        """The lock takes the parent as spelled, not the sibling that Win32
+        normalizes a trailing dot to"""
+        import _winapi  # pylint: disable=import-outside-toplevel
+        base = self.mkdtemp(prefix='bleachbit-dotted-parent')
+        sibling = os.path.join(base, 'a')
+        os.makedirs(sibling)
+        victim = os.path.join(sibling, 'f')
+        common.touch_file(victim)
+        dotted = '\\\\?\\' + os.path.join(base, 'a.')
+        try:
+            _winapi.CreateJunction(sibling, dotted)
+        except OSError as e:
+            self.skipTest(f'cannot create a junction named a.: {e}')
+        self.addCleanup(os.rmdir, dotted)
+        pathname = os.path.join(base, 'a.', 'f')
+        self.assertEqual(
+            os.path.normcase(Windows._delete_parent_directory(pathname)),
+            os.path.normcase(dotted))
+        with self.assertRaises(OSError) as cm:
+            Windows._lock_delete_parent(pathname)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        self.assertIsNone(Windows._delete_parent_lock_handle)
+        self.assertExists(victim)
 
     def test_delete_registry_key(self):
         """Unit test for delete_registry_key"""

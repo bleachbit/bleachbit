@@ -394,11 +394,15 @@ def _path_in_user_profile(pathname):
 
 
 def _delete_parent_directory(pathname):
+    """Get the parent directory of a file or directory, spelled as given
+
+    Not through abspath(): Win32 drops a trailing dot from a middle
+    component, which would put the lock on a sibling of the parent.
     """
-    Get the parent directory of a file or directory.
-    """
-    path = os.path.abspath(FileUtilities.extended_path_undo(pathname))
-    return FileUtilities.extended_path(os.path.dirname(path))
+    path = FileUtilities.extended_path_undo(pathname)
+    if not os.path.isabs(path):
+        path = os.path.abspath(path)
+    return FileUtilities.extended_path(os.path.dirname(os.path.normpath(path)))
 
 
 def _close_delete_parent_lock():
@@ -438,11 +442,146 @@ def _check_delete_parent(handle, pathname):
                       pathname)
 
 
-def _lock_delete_parent(pathname):
+@functools.lru_cache(maxsize=None)
+def _kernel32_api():
+    """Return the kernel32 handle with the prototypes of the handle checks"""
+    kernel32 = _kernel32
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.GetFinalPathNameByHandleW.argtypes = [
+        wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    kernel32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+    kernel32.GetLongPathNameW.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    kernel32.GetLongPathNameW.restype = wintypes.DWORD
+    return kernel32
+
+
+class _FinalPathUnsupported(OSError):
+    """The file system cannot answer a final path query"""
+
+
+def _path_check_error(what, pathname):
+    """Return the OSError for a path check that failed with the last error"""
+    error = ctypes.WinError(ctypes.get_last_error())
+    return OSError(errno.EACCES, f'{what} before delete(): {error}', pathname)
+
+
+def _path_from_buffer(call, what, pathname):
+    """Return the path call(buffer, size) writes, growing the buffer to fit"""
+    size = 1024
+    while True:
+        buf = ctypes.create_unicode_buffer(size)
+        needed = call(buf, size)
+        if needed == 0:
+            # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED: a redirector
+            # without the query, such as WebDAV
+            if ctypes.get_last_error() in (1, 50):
+                raise _FinalPathUnsupported(
+                    errno.EACCES, f'{what}: not supported here', pathname)
+            raise _path_check_error(what, pathname)
+        # When it did not fit, the size needed counts the terminating NUL
+        if needed < size:
+            return buf.value
+        size = needed
+
+
+def _long_path(path, pathname):
+    """Return path with any 8.3 names expanded, following no link"""
+    kernel32 = _kernel32_api()
+    return _path_from_buffer(
+        lambda buf, size: kernel32.GetLongPathNameW(path, buf, size),
+        f'Cannot resolve {path}', pathname)
+
+
+def _final_path_by_handle(handle, pathname):
+    """Return the \\\\?\\ path of the directory at handle, links resolved"""
+    kernel32 = _kernel32_api()
+    return _path_from_buffer(
+        # 0 is VOLUME_NAME_DOS
+        lambda buf, size: kernel32.GetFinalPathNameByHandleW(
+            int(handle), buf, size, 0),
+        'Cannot resolve the locked directory', pathname)
+
+
+def _final_path_of_directory(path, pathname):
+    """Return the \\\\?\\ path of the directory at path, following links"""
+    kernel32 = _kernel32_api()
+    handle = kernel32.CreateFileW(
+        path,
+        0x80,  # FILE_READ_ATTRIBUTES
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE |
+        win32con.FILE_SHARE_DELETE,
+        None,
+        win32con.OPEN_EXISTING,
+        win32con.FILE_FLAG_BACKUP_SEMANTICS,
+        None)
+    if handle is None or handle == ctypes.c_void_p(-1).value:
+        raise _path_check_error(f'Cannot open {path}', pathname)
+    try:
+        return _final_path_by_handle(handle, pathname)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _expected_parent_path(pathname, top=None):
+    """Return the parent of pathname as reached following no link below top
+
+    Links at or above top are followed, as the walk did. Without a top
+    above the parent, the drive is the top.
+    """
+    parent = FileUtilities.extended_path_undo(
+        _long_path(_delete_parent_directory(pathname), pathname))
+    anchor = None
+    if top is not None:
+        try:
+            top = FileUtilities.extended_path_undo(_long_path(
+                FileUtilities.extended_path(os.path.abspath(
+                    FileUtilities.extended_path_undo(top))), pathname))
+            rel = os.path.relpath(parent, top)
+        except (OSError, ValueError):
+            # Gone, or on another drive
+            rel = os.pardir
+        if rel != os.pardir and not rel.startswith(os.pardir + os.sep):
+            anchor = top
+    if anchor is None:
+        anchor = os.path.splitdrive(parent)[0] + os.sep
+        rel = os.path.relpath(parent, anchor)
+    final = _final_path_of_directory(
+        FileUtilities.extended_path(anchor), pathname)
+    if rel == os.curdir:
+        return final
+    return final.rstrip('\\') + '\\' + rel
+
+
+def _check_delete_parent_path(handle, pathname, top=None):
+    """Refuse the parent locked by handle if a link above it was followed
+
+    None where the file system cannot tell; the lock itself still holds.
+    """
+    try:
+        final = _final_path_by_handle(handle, pathname)
+        expected = _expected_parent_path(pathname, top)
+    except _FinalPathUnsupported as e:
+        logger.debug('%s: %s', pathname, e)
+        return None
+    if os.path.normcase(final.rstrip('\\')) != \
+            os.path.normcase(expected.rstrip('\\')):
+        logger.debug('%s resolves to %s, not %s', pathname, final, expected)
+        raise OSError(errno.EACCES,
+                      "Refusing to delete through a directory link",
+                      pathname)
+
+
+def _lock_delete_parent(pathname, top=None):
     """
     Lock the parent directory of pathname to prevent it from being deleted.
 
-    This function does not perform the deletion.
+    This function does not perform the deletion. top is the directory
+    the walk that found pathname started from, if any.
     """
     # The parent lock is process-wide state.
     # pylint: disable-next=global-statement
@@ -453,7 +592,8 @@ def _lock_delete_parent(pathname):
     parent_key = os.path.normcase(parent)
     if _delete_parent_lock_handle is not None and _delete_parent_lock_key == parent_key:
         logger.debug('Reusing parent lock handle for %s', parent_key)
-        # The lock does not stop an empty parent becoming a junction
+        # The lock does not stop an empty parent becoming a junction. Its
+        # ancestors hold the open handle below them, so they cannot change.
         try:
             _check_delete_parent(_delete_parent_lock_handle, pathname)
         except Exception:
@@ -486,6 +626,7 @@ def _lock_delete_parent(pathname):
                       pathname)
     try:
         _check_delete_parent(handle, pathname)
+        _check_delete_parent_path(handle, pathname, top)
     except Exception:
         win32file.CloseHandle(handle)
         raise
@@ -494,7 +635,7 @@ def _lock_delete_parent(pathname):
     _delete_parent_lock_key = parent_key
 
 
-def with_parent_lock(pathname, func, *args, **kwargs):
+def with_parent_lock(pathname, func, *args, top=None, **kwargs):
     """
     Run a function with a lock on the parent directory of pathname.
 
@@ -502,12 +643,13 @@ def with_parent_lock(pathname, func, *args, **kwargs):
     while the function is running.
 
     If args/kwargs are provided, passes them to func.
-    Otherwise, calls func() with no arguments.
+    Otherwise, calls func() with no arguments. top is passed on to the
+    lock, see _lock_delete_parent().
     """
     if not _delete_parent_lock_needed(pathname):
         return func(*args, **kwargs)
     logger.debug('with_parent_lock(%s): acquiring lock', pathname)
-    _lock_delete_parent(pathname)
+    _lock_delete_parent(pathname, top)
     logger.debug('lock acquired: calling clean function with parent lock on %s',
                  _delete_parent_lock_key)
     try:

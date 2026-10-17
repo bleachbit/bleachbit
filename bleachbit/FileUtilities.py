@@ -95,23 +95,24 @@ def _remove_windows_readonly(path):
     return False
 
 
-def _delete_path(path, delete_func, dir_fd=None):
+def _delete_path(path, delete_func, dir_fd=None, top=None):
     """
     Delete a path with parent lock if on Windows.
     """
     if IS_WINDOWS:
-        return bleachbit.Windows.with_parent_lock(path, delete_func, path)
+        return bleachbit.Windows.with_parent_lock(
+            path, delete_func, path, top=top)
     return delete_func(path, dir_fd=dir_fd)
 
 
-def _run_with_delete_lock(path, func):
+def _run_with_delete_lock(path, func, top=None):
     """Run a function with a lock on the parent directory of pathname.
 
     This prevents race conditions where the parent directory is deleted
     while the function is running.
     """
     if IS_WINDOWS:
-        return bleachbit.Windows.with_parent_lock(path, func)
+        return bleachbit.Windows.with_parent_lock(path, func, top=top)
     return func()
 
 
@@ -924,9 +925,10 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
     return True
 
 
-def delete_file(path, shred, dir_fd=None, full_path=None):
+def delete_file(path, shred, dir_fd=None, full_path=None, top=None):
     return _run_with_delete_lock(
-        path, lambda: _delete_file_impl(path, shred, dir_fd, full_path))
+        path, lambda: _delete_file_impl(path, shred, dir_fd, full_path),
+        top=top)
 
 
 def truncate_file(path):
@@ -1003,14 +1005,16 @@ def delete(path, shred=False, ignore_missing=False, allow_shred=True,
        * Windows .lnk files
 
        top is a directory above path, as used with children_below(). On
-       POSIX no link between top and path is then followed.
+       POSIX no link between top and path is then followed. On Windows
+       the parent lock refuses a link between top and path.
 
        Returns True if the path was deleted, False otherwise.
     """
     from bleachbit.Options import options
     do_shred = allow_shred and (shred or options.get('shred'))
     if top is None or not IS_POSIX:
-        return _delete(path, extended_path(path), do_shred, ignore_missing)
+        return _delete(path, extended_path(path), do_shred, ignore_missing,
+                       top=top)
     parent, name = os.path.split(path.rstrip(os.sep))
     if not name:
         raise OSError(errno.EINVAL, os.strerror(errno.EINVAL), path)
@@ -1022,7 +1026,7 @@ def delete(path, shred=False, ignore_missing=False, allow_shred=True,
         # Name the whole path, not just the directory that failed
         raise OSError(e.errno, e.strerror, path) from e
     try:
-        return _delete(path, name, do_shred, ignore_missing, dir_fd)
+        return _delete(path, name, do_shred, ignore_missing, dir_fd, top)
     except OSError as e:
         # Name the whole path, not what was relative to dir_fd
         if isinstance(e.filename, int) or not (
@@ -1033,7 +1037,7 @@ def delete(path, shred=False, ignore_missing=False, allow_shred=True,
         os.close(dir_fd)
 
 
-def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
+def _delete(path, name, do_shred, ignore_missing, dir_fd=None, top=None):
     """Body of delete(), acting on name relative to dir_fd if given"""
     mode = _file_type(name, dir_fd)
     if mode is None:
@@ -1041,7 +1045,7 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
             return False
         raise OSError(2, 'No such file or directory', path)
     if stat.S_ISLNK(mode) or stat.S_ISFIFO(mode):
-        _delete_path(name, os.remove, dir_fd=dir_fd)
+        _delete_path(name, os.remove, dir_fd=dir_fd, top=top)
         return True
     if stat.S_ISDIR(mode):
         delpath = name
@@ -1055,11 +1059,11 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
                 return False
             # The lock left on this dir by its contents would block the rename
             delpath = _run_with_delete_lock(
-                name, lambda: wipe_name(name, dir_fd))
+                name, lambda: wipe_name(name, dir_fd), top=top)
         removed = False
         try:
             try:
-                _delete_path(delpath, os.rmdir, dir_fd=dir_fd)
+                _delete_path(delpath, os.rmdir, dir_fd=dir_fd, top=top)
             except OSError as e:
                 # [Errno 39] Directory not empty
                 # https://bugs.launchpad.net/bleachbit/+bug/1012930
@@ -1077,7 +1081,7 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
                 if IS_WINDOWS and errno.EACCES == e.errno:
                     # On Windows, read-only directories cause Access Denied
                     if _remove_windows_readonly(delpath):
-                        _delete_path(delpath, os.rmdir)
+                        _delete_path(delpath, os.rmdir, top=top)
                     else:
                         raise
                 else:
@@ -1107,7 +1111,7 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
                     raise OSError(e.errno, e.strerror, left, None, path) from e
         return True
     if stat.S_ISREG(mode):
-        delete_file(name, do_shred, dir_fd=dir_fd, full_path=path)
+        delete_file(name, do_shred, dir_fd=dir_fd, full_path=path, top=top)
         return True
     # TRANSLATORS: Log message where %s is the pathname.
     logger.info(_("Special file type cannot be deleted: %s"), path)
