@@ -1019,15 +1019,14 @@ def _appdata_acl_targets(options_dir):
     cleaners_dir = os.path.join(options_dir, 'cleaners')
     if os.path.isdir(cleaners_dir) and not os.path.islink(cleaners_dir):
         yield cleaners_dir
-        for root, dirs, files in os.walk(cleaners_dir, followlinks=False):
-            for name in dirs:
-                target = os.path.join(root, name)
-                if not os.path.islink(target):
-                    yield target
-            for name in files:
-                target = os.path.join(root, name)
-                if not os.path.islink(target) and _is_single_link_file(target):
-                    yield target
+        # os.walk() descends into junctions; children_in_directory() does not
+        targets = [target for target in FileUtilities.children_in_directory(
+            cleaners_dir, True) if not os.path.islink(target)]
+        # Parents first, so each child inherits from an already reset parent
+        targets.sort(key=lambda target: target.count(os.sep))
+        for target in targets:
+            if os.path.isdir(target) or _is_single_link_file(target):
+                yield target
 
 
 def has_broken_appdata_acl(options_dir=None, user_sid=None):

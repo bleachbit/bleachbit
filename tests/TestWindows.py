@@ -2015,3 +2015,25 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         # proves iteration continued past the failing file.
         self.assertIn(cleaners_dir, attempted)
         self.assertFalse(has_broken_appdata_acl(cleaners_dir, other_sid))
+
+    def test_appdata_acl_targets_skip_junction(self):
+        """The ACL repair does not reach through a junction under cleaners/"""
+        options_dir = os.path.join(self.tempdir, 'appdata_junction')
+        cleaners_dir = os.path.join(options_dir, 'cleaners')
+        real_dir = os.path.join(cleaners_dir, 'real')
+        os.makedirs(real_dir)
+        real_file = self.write_file(os.path.join(real_dir, 'a.xml'), b'<x/>')
+        outside_dir = os.path.join(self.tempdir, 'outside_junction')
+        os.makedirs(os.path.join(outside_dir, 'sub'))
+        self.write_file(os.path.join(outside_dir, 'sub', 'victim.txt'), b'x')
+        junction = os.path.join(cleaners_dir, 'j')
+        self._create_win_junction(outside_dir, junction)
+        # pylint: disable-next=protected-access
+        targets = list(bleachbit.Windows._appdata_acl_targets(options_dir))
+        self.assertIn(real_file, targets)
+        self.assertNotIn(junction, targets)
+        for target in targets:
+            self.assertFalse(target.startswith(junction + os.sep), target)
+        # Parents come before their children
+        self.assertLess(targets.index(cleaners_dir), targets.index(real_dir))
+        self.assertLess(targets.index(real_dir), targets.index(real_file))
