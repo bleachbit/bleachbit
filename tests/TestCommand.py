@@ -328,6 +328,7 @@ class CommandTestCase(common.BleachbitTestCase):
     def test_Shred(self):
         """Unit test for Shred"""
         self.test_Delete(Shred)
+        self.assertEqual(Shred('/a/b', top='/a').top, '/a')
 
     def test_Truncate(self):
         """Unit test for Truncate"""

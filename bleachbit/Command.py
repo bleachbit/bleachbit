@@ -361,9 +361,9 @@ class Shred(Delete):
 
     """Shred a single file"""
 
-    def __init__(self, path):
+    def __init__(self, path, top=None):
         """Create an instance to shred 'path'"""
-        Delete.__init__(self, path, shred=True)
+        Delete.__init__(self, path, shred=True, top=top)
 
     def __str__(self):
         return f'Command to shred {self.path}'

@@ -716,6 +716,13 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             self.assertEqual(len(results), 1)
             self.assertEqual(results[0]['path'], test_dirname)
 
+        # Children are deleted relative to the folder, the folder as itself
+        child = os.path.join(test_dirname, 'child')
+        common.touch_file(child)
+        tops = {cmd.path: cmd.top
+                for cmd in backends['system'].get_commands('custom')}
+        self.assertEqual(tops, {child: test_dirname, test_dirname: None})
+
         # Restore the original settings.
         options.set_custom_paths(original_custom_paths)
 
@@ -894,6 +901,15 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         """Real bin metadata cleanup also works with shredding enabled."""
         bleachbit.Options.options.set('shred', True)
         self.test_recycle_bin_keep_list_destructive()
+
+    def test_system_tmp_top(self):
+        """Temporary files are deleted relative to their temporary directory"""
+        for cmd in backends['system'].get_commands('tmp'):
+            self.assertIsNotNone(cmd.top, cmd.path)
+            top = os.path.normcase(os.path.normpath(cmd.top)) + os.sep
+            self.assertTrue(
+                os.path.normcase(os.path.normpath(cmd.path)).startswith(top),
+                (cmd.path, cmd.top))
 
     def test_system_options_platform(self):
         """Test that System cleaner options match the current platform"""

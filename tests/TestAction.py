@@ -635,6 +635,32 @@ class ActionTestCase(common.BleachbitTestCase):
                     list(cmd.execute(True))
         self.assertExists(inner)
 
+    def test_walk_top_for_delete(self):
+        """walk.* actions hand the walked directory to Command.Delete as top"""
+        dirname = self.mkdtemp(prefix='bleachbit-walk-top')
+        subdir = os.path.join(dirname, 'sub')
+        os.mkdir(subdir)
+        filename = os.path.join(subdir, 'file')
+        common.touch_file(filename)
+        for search in ('walk.all', 'walk.files', 'walk.top'):
+            with self.subTest(search=search):
+                action_str = f'<action command="delete" search="{search}" path="{dirname}" />'
+                tops = {cmd.path: cmd.top
+                        for cmd in _action_str_to_commands(action_str)}
+                self.assertEqual(tops[filename], dirname)
+                if search == 'walk.all':
+                    self.assertEqual(tops[subdir], dirname)
+                # The walked directory is not below itself
+                self.assertIsNone(tops.get(dirname))
+        # A single file or a glob match is not found by walking a directory
+        for search, path in (('file', filename),
+                             ('glob', os.path.join(subdir, 'f*'))):
+            with self.subTest(search=search):
+                action_str = f'<action command="delete" search="{search}" path="{path}" />'
+                tops = {cmd.path: cmd.top
+                        for cmd in _action_str_to_commands(action_str)}
+                self.assertEqual(tops, {filename: None})
+
     def test_walk_files_cache_survives_early_abandon(self):
         """An abandoned walk.files generator must not poison the cache"""
         dirname = self.mkdtemp(prefix='bleachbit-walk-cache')

@@ -394,7 +394,7 @@ class System(Cleaner):
                 for filename in children_in_directory(dirname, True,
                                                       same_device=True):
                     if not self.whitelisted(filename):
-                        yield Command.Delete(filename)
+                        yield Command.Delete(filename, top=dirname)
 
         # custom
         if 'custom' == option_id:
@@ -409,7 +409,7 @@ class System(Cleaner):
                     # pylint: disable-next=protected-access
                     if not FileUtilities._is_system_critical_posix(c_path):
                         for path in children_in_directory(c_path, True):
-                            yield Command.Delete(path)
+                            yield Command.Delete(path, top=c_path)
                     yield Command.Delete(c_path)
                 else:
                     raise RuntimeError(
@@ -422,7 +422,7 @@ class System(Cleaner):
                 for filename in children_in_directory(dirname, False):
                     # pylint: disable-next=possibly-used-before-assignment
                     if filename.endswith('.desktop') and Unix.is_broken_xdg_desktop(filename):
-                        yield Command.Delete(filename)
+                        yield Command.Delete(filename, top=dirname)
 
         # unwanted locales
         if IS_POSIX and not IS_MAC and 'localizations' == option_id:
@@ -431,7 +431,7 @@ class System(Cleaner):
                 # on the keep list, so delete the link without its contents.
                 if FileUtilities.is_normal_directory(path):
                     for f in FileUtilities.children_in_directory(path, True):
-                        yield Command.Delete(f)
+                        yield Command.Delete(f, top=path)
                 yield Command.Delete(path)
 
         # Windows logs
@@ -573,7 +573,7 @@ class System(Cleaner):
                             continue
                         if age < gdbus_nonce_max_age_seconds:
                             continue
-                    yield Command.Delete(filename)
+                    yield Command.Delete(filename, top=dirname)
 
         # trash
         if IS_POSIX and 'trash' == option_id:
@@ -849,7 +849,7 @@ class CustomFileAction(Action.ActionProvider):
             # pylint: disable-next=protected-access
             if stat.S_ISDIR(FileUtilities._file_type(path) or 0):
                 for child in children_in_directory(path, True):
-                    yield Command.Shred(child)
+                    yield Command.Shred(child, top=path)
             yield Command.Shred(path)
 
 

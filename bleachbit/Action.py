@@ -198,7 +198,12 @@ class FileActionProvider(ActionProvider):
         yield self.ds
 
     def get_paths(self):
-        """Dispatch to fast or filtered path retrieval based on filter configuration."""
+        """Yield each path the search finds"""
+        for path, _top in self.get_paths_with_top():
+            yield path
+
+    def get_paths_with_top(self):
+        """Yield (path, top), with top the directory walked, for delete()"""
         if self._use_fast_path:
             yield from self._get_paths()
         else:
@@ -239,7 +244,7 @@ class FileActionProvider(ActionProvider):
         else:
             nwholeregex_c_search = None
 
-        for path in self._get_paths():
+        for path, top in self._get_paths():
             if regex and not regex_c_search(basename(path)):
                 continue
 
@@ -258,14 +263,18 @@ class FileActionProvider(ActionProvider):
                 if 'd' == object_type and not os.path.isdir(path):
                     continue
 
-            yield path
+            yield path, top
 
     def _get_paths(self):
-        """Return a filtered list of files"""
+        """Yield (path, top) per path found, top being the directory walked"""
 
         def get_file(path):
             if os.path.lexists(path):
-                yield path
+                yield path, None
+
+        def get_glob(pattern):
+            for path in glob.iglob(pattern):
+                yield path, None
 
         def get_walk_all(top):
             """Delete files and directories inside a directory but not the top directory"""
@@ -275,7 +284,9 @@ class FileActionProvider(ActionProvider):
                 # pylint: disable-next=protected-access
                 if FileUtilities._is_system_critical_posix(expanded):
                     continue
-                yield from FileUtilities.children_in_directory(expanded, True)
+                for path in FileUtilities.children_in_directory(
+                        expanded, True):
+                    yield path, expanded
                 # This is a lint checker because this scenario may
                 # indicate the cleaner developer made a mistake.
                 if os.path.isfile(expanded):
@@ -294,20 +305,22 @@ class FileActionProvider(ActionProvider):
                 # pylint: disable-next=protected-access
                 if FileUtilities._is_system_critical_posix(expanded):
                     continue
-                yield from FileUtilities.children_in_directory(expanded, False)
+                for path in FileUtilities.children_in_directory(
+                        expanded, False):
+                    yield path, expanded
 
         def get_top(top):
             """Delete directory contents and the directory itself"""
             yield from get_walk_all(top)
             if os.path.exists(top):
-                yield top
+                yield top, None
 
         if 'deep' == self.search:
             return
 
         search_functions = {
             'file': get_file,
-            'glob': glob.iglob,
+            'glob': get_glob,
             'walk.all': get_walk_all,
             'walk.files': get_walk_files,
             'walk.top': get_top
@@ -340,10 +353,10 @@ class FileActionProvider(ActionProvider):
                 entries = []
                 self.__class__.cache = (
                     self.search, input_path, entries, False)
-                for path in func(input_path):
+                for entry in func(input_path):
                     # A replay comes later, so it reads the size again
-                    entries.append(str(path))
-                    yield path
+                    entries.append((str(entry[0]), entry[1]))
+                    yield entry
                 # Mark complete only once the walk finishes, so an
                 # early-abandoned generator doesn't poison the cache
                 self.__class__.cache = (self.search, input_path, entries, True)
@@ -539,8 +552,8 @@ class Delete(FileActionProvider):
     action_key = 'delete'
 
     def get_commands(self):
-        for path in self.get_paths():
-            yield Command.Delete(path)
+        for path, top in self.get_paths_with_top():
+            yield Command.Delete(path, top=top)
 
 
 class Ini(FileActionProvider):
@@ -688,8 +701,8 @@ class Shred(FileActionProvider):
     action_key = 'shred'
 
     def get_commands(self):
-        for path in self.get_paths():
-            yield Command.Shred(path)
+        for path, top in self.get_paths_with_top():
+            yield Command.Shred(path, top=top)
 
 
 class SqliteVacuum(FileActionProvider):
