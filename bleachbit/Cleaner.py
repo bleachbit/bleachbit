@@ -532,7 +532,7 @@ class System(Cleaner):
 
         if IS_POSIX and 'rotated_logs' == option_id:
             for path in Unix.rotated_logs():
-                yield Command.Delete(path)
+                yield Command.Delete(path, top='/var/log')
 
         # temporary files
         if IS_POSIX and 'tmp' == option_id:

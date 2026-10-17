@@ -895,7 +895,7 @@ PrefersNonDefaultGPU=false""")
     @mock.patch('os.access')
     @mock.patch('os.path.isdir')
     @mock.patch('bleachbit.FileUtilities.whitelisted')
-    @mock.patch('bleachbit.FileUtilities.children_in_directory')
+    @mock.patch('bleachbit.FileUtilities.children_below')
     def test_rotated_logs_mock(self, mock_cid, mock_whitelisted, mock_isdir, mock_access):
         # Simulate a writable /var/log so the macOS permission check in
         # rotated_logs() does not interfere with this test, which is
@@ -948,9 +948,15 @@ PrefersNonDefaultGPU=false""")
             '/var/log/whitelisted/foo.0',
             '/var/log/Xorg.0.log'
         ]
-        mock_cid.return_value = iter(expected_delete + expected_keep)
+        st = os.stat_result((0o100644,) + (0,) * 9)
+        link_st = os.stat_result((0o120777,) + (0,) * 9)
+        link = '/var/log/nginx-20240101'
+        mock_cid.return_value = iter(
+            [(path, st) for path in expected_delete + expected_keep]
+            + [(link, link_st)])
         result = list(rotated_logs())
         self.assertEqual(set(result), set(expected_delete))
+        self.assertNotIn(link, result)
         for path in expected_keep:
             self.assertNotIn(path, result)
         mock_cid.assert_called_once_with('/var/log')
@@ -960,7 +966,7 @@ PrefersNonDefaultGPU=false""")
     @mock.patch('os.access')
     @mock.patch('os.path.isdir')
     @mock.patch('bleachbit.FileUtilities.whitelisted')
-    @mock.patch('bleachbit.FileUtilities.children_in_directory')
+    @mock.patch('bleachbit.FileUtilities.children_below')
     def test_rotated_logs_macos_permission_check(
             self, mock_cid, mock_whitelisted, mock_isdir, mock_access):
         """On macOS, skip a path only if its parent dir exists and is
@@ -971,7 +977,8 @@ PrefersNonDefaultGPU=false""")
             '/var/log/protected/foo.0',
             '/var/log/missing_parent/foo.0',
         ]
-        mock_cid.return_value = iter(candidates)
+        st = os.stat_result((0o100644,) + (0,) * 9)
+        mock_cid.return_value = iter((path, st) for path in candidates)
         mock_isdir.side_effect = lambda p: p == '/var/log/protected'
         mock_access.return_value = False
 

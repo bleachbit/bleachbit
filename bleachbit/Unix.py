@@ -612,8 +612,12 @@ def rotated_logs():
     positive_re = re.compile(
         r'(\.(\d+|bz2|gz|lz4|xz|zst|old)|-\d{8}(\d{2})?)$')
 
-    for path in bleachbit.FileUtilities.children_in_directory('/var/log'):
-        if bleachbit.FileUtilities.whitelisted(path):
+    # Daemons own their own /var/log subdirectories, so walk and delete
+    # through descriptors like the tmp cleaner: see Cleaner.System
+    for path, st in bleachbit.FileUtilities.children_below('/var/log'):
+        # A link named like a rotated log may lead to a live directory
+        if stat.S_ISLNK(st.st_mode) or \
+                bleachbit.FileUtilities.whitelisted(path):
             continue
 
         # On macOS, skip a path only if its parent dir exists and we
