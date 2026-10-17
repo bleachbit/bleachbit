@@ -672,6 +672,37 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         finally:
             Windows._delete_parent_lock_admin = old_admin
 
+    def test_path_in_user_profile_short_names(self):
+        """A path spelled with 8.3 names is still inside the user profile"""
+        profile = self.mkdtemp(prefix='bleachbit-profile-long-name')
+        filename = os.path.join(profile, 'AppData', 'Local', 'Temp', 'file')
+        os.makedirs(os.path.dirname(filename))
+        common.touch_file(filename)
+        buf = ctypes.create_unicode_buffer(32768)
+        kernel32 = ctypes.windll.kernel32
+        if not kernel32.GetShortPathNameW(profile, buf, len(buf)) \
+                or buf.value == profile:
+            self.skipTest('no 8.3 names on this volume')
+        short_profile = buf.value
+        short_file = os.path.join(
+            short_profile, 'AppData', 'Local', 'Temp', 'file')
+        outside = os.path.join(self.tempdir, 'outside-profile')
+        for userprofile in (profile, short_profile):
+            with self.subTest(userprofile=userprofile), \
+                    mock.patch.dict(os.environ, {'USERPROFILE': userprofile}):
+                self.assertTrue(Windows._path_in_user_profile(filename))
+                self.assertTrue(Windows._path_in_user_profile(short_file))
+                self.assertFalse(Windows._path_in_user_profile(outside))
+
+    def test_path_for_comparison_past_max_path(self):
+        """8.3 names past MAX_PATH are looked up through \\\\?\\"""
+        parent = 'C:\\' + 'x' * 300
+        with mock.patch('bleachbit.Windows.win32file.GetLongPathName',
+                        return_value='\\\\?\\' + parent + '\\LongName') as get:
+            self.assertEqual(os.path.normcase(parent + '\\LongName'),
+                             Windows._path_for_comparison(parent + '\\LONGNA~1'))
+        get.assert_called_once_with('\\\\?\\' + parent + '\\LONGNA~1')
+
     def test_delete_with_parent_lock_reuses_handle(self):
         Windows._delete_parent_lock_handle = None
         Windows._delete_parent_lock_key = None

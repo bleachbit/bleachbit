@@ -356,8 +356,17 @@ def _path_for_comparison(pathname):
     """
     Normalize a path for comparison.
     """
-    return os.path.normcase(os.path.abspath(
-        FileUtilities.extended_path_undo(pathname)))
+    path = os.path.abspath(FileUtilities.extended_path_undo(pathname))
+    if '~' in path:
+        # 8.3 names, as in %TEMP% for a long user name, spell the same path
+        try:
+            # \\?\ so a path past MAX_PATH resolves too
+            # pylint: disable-next=possibly-used-before-assignment
+            path = FileUtilities.extended_path_undo(win32file.GetLongPathName(
+                FileUtilities.extended_path(path)))
+        except pywintypes.error:
+            pass
+    return os.path.normcase(path)
 
 
 def _path_in_user_profile(pathname):
