@@ -319,6 +319,38 @@ def _escape_nsis_text(text):
     return text
 
 
+# These become .lnk file names, so a translation must not carry a path
+# separator or an NSIS variable that expands at install time (NSIS strips
+# the other characters Win32 rejects)
+_FILENAME_KEYS = ('SHORTCUT_DEBUGGING_TERMINAL', 'SHORTCUT_NO_UAC')
+_FILENAME_REJECT = re.compile(r'[\\/$\x00-\x1f]')
+
+
+def _check_filename_text(key, text):
+    """Raise if a translation used as a file name could leave its folder"""
+    if key not in _FILENAME_KEYS:
+        return
+    plain = re.sub(r'\$\{[A-Za-z_][A-Za-z0-9_]*\}', '', text)
+    if _FILENAME_REJECT.search(plain):
+        raise RuntimeError(
+            f'{key} translation is not a plain file name: {text!r}')
+
+
+def _plain_filename_text(locale, key, text, english):
+    """Return text, or english when it could not be a plain file name
+
+    Like _checked_translation(): one bad translation must not stop the
+    .nsh for every other language.
+    """
+    try:
+        _check_filename_text(key, text)
+    except RuntimeError as e:
+        print(f'WARNING: {locale} {key}: {e}, using the English text',
+              file=sys.stderr)
+        return english
+    return text
+
+
 def write_nsis_pot():
     """Generate the template POT file using the English NSIS strings."""
     # Validate hints before generating POT
@@ -399,7 +431,11 @@ def write_nsis_langfile():
             if locale == 'en':
                 text = english_strings[key]
             else:
-                text = locale_entries.get(key) or english_strings[key]
+                text = _plain_filename_text(
+                    locale, key,
+                    locale_entries.get(key) or english_strings[key],
+                    english_strings[key])
+            _check_filename_text(key, text)
             lines.append(
                 f'\tLangString {key} ${{{lang_macro}}} "{_escape_nsis_text(text)}"\n')
         lines.append('!endif\n\n')
@@ -459,6 +495,28 @@ class TestNsisEscaping(unittest.TestCase):
         """Test escaping quotes for NSIS format."""
         self.assertEqual(_escape_nsis_text(
             'Text with "quotes"'), 'Text with $\\"quotes$\\"')
+
+    def test_check_filename_text(self):
+        """Shortcut names stay plain file names, other keys are free"""
+        _check_filename_text('SHORTCUT_NO_UAC', '${prodname} (No UAC).')
+        _check_filename_text('SHORTCUT_NO_UAC', '${prodname} (Ei UAC:ta).')
+        _check_filename_text('WELCOME_TEXT', r'..\$INSTDIR')
+        for bad in (r'..\..\Startup\x', 'a/b', '$INSTDIR', 'a\nb',
+                    '${prodname}/x'):
+            with self.assertRaises(RuntimeError):
+                _check_filename_text('SHORTCUT_NO_UAC', bad)
+
+    def test_plain_filename_text(self):
+        """A bad shortcut translation falls back to English"""
+        english = '${prodname} (No UAC)'
+        good = '${prodname} (ohne UAC)'
+        self.assertEqual(
+            _plain_filename_text('de', 'SHORTCUT_NO_UAC', good, english), good)
+        self.assertEqual(
+            _plain_filename_text('de', 'SHORTCUT_NO_UAC', 'a/b', english),
+            english)
+        self.assertEqual(
+            _plain_filename_text('de', 'WELCOME_TEXT', 'a/b', english), 'a/b')
 
     def test_escape_nsis_no_dollar_escaping(self):
         """Regression test: ensure we don't escape literal $ as $$."""
