@@ -242,16 +242,25 @@ class WipeTestCase(common.BleachbitTestCase):
         """wipe_contents() must not reopen a symlink after a successful wipe
 
         On Windows when running as admin, a successful WindowsWipe.file_wipe()
-        is followed by a plain reopen to truncate the file to zero. That
-        reopen must not follow a symlink planted at the path in the meantime.
+        is followed by a reopen to truncate the file to zero. That reopen
+        must not follow a symlink planted at the path in the meantime.
         """
         filename = self.write_file('wipe_contents_reopen', b'abc')
+        target = self.write_file('wipe_contents_reopen_target', b'keepme')
+
+        def plant_link(path):
+            os.remove(path)
+            try:
+                os.symlink(target, path)
+            except OSError as exc:
+                self.skipTest(f'Cannot create Windows symlink: {exc}')
         with mock.patch('bleachbit.Wipe.IsUserAnAdmin', return_value=True), \
-                mock.patch('bleachbit.WindowsWipe.file_wipe'), \
-                mock.patch('bleachbit.Wipe.os.path.islink',
-                           side_effect=lambda p: p == filename):
+                mock.patch('bleachbit.WindowsWipe.file_wipe',
+                           side_effect=plant_link):
             with self.assertRaises(OSError):
                 wipe_contents(filename)
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme')
 
     @common.skipUnlessWindows
     def test_wipe_contents_windows_admin_locked_fallback_refuses_symlink(self):

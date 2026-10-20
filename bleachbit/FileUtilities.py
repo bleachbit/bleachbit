@@ -715,11 +715,14 @@ def _open_nofollow_fd(path, flags, mode=0o600, dir_fd=None):
 
     Adds O_NOFOLLOW to flags on POSIX so a symlink raced in after the
     islink() check is also refused, instead of redirecting the open to
-    its target. Windows has no O_NOFOLLOW; the islink() check is the
-    only protection there. Returns a raw file descriptor.
+    its target. Windows opens through CreateFileW with
+    FILE_FLAG_OPEN_REPARSE_POINT for the same effect. Returns a raw
+    file descriptor.
     """
     if _islink(path, dir_fd):
         raise OSError(errno.EACCES, 'refusing to open a link', path)
+    if IS_WINDOWS:
+        return bleachbit.Windows.open_nofollow_fd(path, flags, mode)
     if hasattr(os, 'O_NOFOLLOW'):
         flags |= os.O_NOFOLLOW
     return os.open(path, flags, mode, dir_fd=dir_fd)
@@ -727,16 +730,6 @@ def _open_nofollow_fd(path, flags, mode=0o600, dir_fd=None):
 
 def open_for_overwrite(path, mode='w', **kwargs):
     """Open path for overwriting without following a final symlink."""
-    if not hasattr(os, 'O_NOFOLLOW'):
-        # Windows gains nothing from os.open() here, and O_TRUNC would empty
-        # the file before a write error could be reported, losing the old
-        # contents. islink() (which also catches junctions) is the only
-        # protection available either way.
-        if os.path.islink(path):
-            raise OSError(errno.EACCES, 'refusing to open a link', path)
-        # encoding comes via **kwargs (e.g. utf-8-sig); don't hardcode it.
-        # pylint: disable-next=unspecified-encoding
-        return open(path, mode, **kwargs)
     fd = _open_nofollow_fd(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     try:
         # pylint: disable-next=unspecified-encoding
@@ -850,16 +843,21 @@ def _truncate_locked_file(path):
     Returns True if truncation succeeded, False otherwise.
     Shared locks allow truncation, exclusive locks prevent it.
     """
-    if os.path.islink(path):
-        logger.debug("refusing to truncate a link: %s", path)
-        return False
     try:
-        with open(path, 'r+b') as handle:
-            handle.truncate(0)
-        return True
-    except (OSError, PermissionError):
+        # Refuses a link, so the truncation cannot be redirected; write
+        # access alone, since the holder may deny read sharing
+        fd = _open_nofollow_fd(path, os.O_WRONLY)
+    except OSError:
         logger.debug("Unable to truncate locked file %s", path)
         return False
+    try:
+        os.ftruncate(fd, 0)
+    except OSError:
+        logger.debug("Unable to truncate locked file %s", path)
+        return False
+    finally:
+        os.close(fd)
+    return True
 
 
 def _delete_file_impl(path, shred, dir_fd=None, full_path=None):

@@ -11,6 +11,7 @@ module-naming-style=any
 ignored-modules=gi,
                 winreg,
                 winsound,
+                msvcrt,
                 gi.repository,
                 bleachbit.GtkShim,
                 certifi,

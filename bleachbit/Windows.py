@@ -88,6 +88,8 @@ IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
 # IsReparseTagNameSurrogate(): set for symlinks and junctions
 IO_REPARSE_TAG_NAME_SURROGATE = 0x20000000
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 SPLASH_ICON_SIZE_PX = 256  # 256x256 pixels
 SPLASH_CLOSE_TIMEOUT_MS = 1000
@@ -650,6 +652,12 @@ def _kernel32_api():
     kernel32.GetLongPathNameW.argtypes = [
         wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
     kernel32.GetLongPathNameW.restype = wintypes.DWORD
+    kernel32.GetFileInformationByHandleEx.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD]
+    kernel32.GetFileInformationByHandleEx.restype = wintypes.BOOL
+    kernel32.GetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE, wintypes.LPVOID]
+    kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
     return kernel32
 
 
@@ -718,6 +726,93 @@ def _final_path_of_directory(path, pathname):
         return _final_path_by_handle(handle, pathname)
     finally:
         kernel32.CloseHandle(handle)
+
+
+class _FILE_ATTRIBUTE_TAG_INFO(ctypes.Structure):
+    _fields_ = [('FileAttributes', wintypes.DWORD),
+                ('ReparseTag', wintypes.DWORD)]
+
+
+class _BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+    _fields_ = [('dwFileAttributes', wintypes.DWORD),
+                ('ftCreationTime', wintypes.FILETIME),
+                ('ftLastAccessTime', wintypes.FILETIME),
+                ('ftLastWriteTime', wintypes.FILETIME),
+                ('dwVolumeSerialNumber', wintypes.DWORD),
+                ('nFileSizeHigh', wintypes.DWORD),
+                ('nFileSizeLow', wintypes.DWORD),
+                ('nNumberOfLinks', wintypes.DWORD),
+                ('nFileIndexHigh', wintypes.DWORD),
+                ('nFileIndexLow', wintypes.DWORD)]
+
+
+def _last_error(pathname):
+    """Return the OSError for the last Win32 error, with errno mapped"""
+    code = ctypes.get_last_error()
+    return OSError(0, ctypes.FormatError(code).strip(), pathname, code)
+
+
+def _handle_attributes_and_tag(handle, pathname):
+    """Return the attributes and reparse tag of an open handle"""
+    kernel32 = _kernel32_api()
+    info = _FILE_ATTRIBUTE_TAG_INFO()
+    if kernel32.GetFileInformationByHandleEx(
+            handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
+        return info.FileAttributes, info.ReparseTag
+    # Some devices have no tag (invalid function/parameter, not supported)
+    if ctypes.get_last_error() not in (1, 50, 87):
+        raise _last_error(pathname)
+    basic = _BY_HANDLE_FILE_INFORMATION()
+    if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(basic)):
+        raise _last_error(pathname)
+    # Without a tag, treat any reparse point as a link
+    return basic.dwFileAttributes, IO_REPARSE_TAG_NAME_SURROGATE
+
+
+def open_nofollow_fd(path, flags, _mode=0o600):
+    """os.open() that refuses a link at path itself
+
+    os.open() has no O_NOFOLLOW on Windows. CreateFileW with
+    FILE_FLAG_OPEN_REPARSE_POINT opens a link as the link, and the
+    handle tells what it is before anything is done to it.
+    """
+    # pylint: disable-next=import-outside-toplevel
+    import msvcrt
+    access = 0x80  # FILE_READ_ATTRIBUTES, for the tag
+    if flags & (os.O_WRONLY | os.O_RDWR):
+        access |= win32con.GENERIC_WRITE
+    if not flags & os.O_WRONLY:
+        access |= win32con.GENERIC_READ
+    if flags & os.O_CREAT:
+        disposition = win32con.CREATE_NEW if flags & os.O_EXCL \
+            else win32con.OPEN_ALWAYS
+    else:
+        disposition = win32con.OPEN_EXISTING
+    kernel32 = _kernel32_api()
+    handle = kernel32.CreateFileW(
+        FileUtilities.extended_path(path), access,
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE, None,
+        disposition,
+        win32con.FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, None)
+    if handle is None or handle == INVALID_HANDLE_VALUE:
+        raise _last_error(path)
+    try:
+        attrs, tag = _handle_attributes_and_tag(handle, path)
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
+                tag & IO_REPARSE_TAG_NAME_SURROGATE:
+            raise OSError(errno.EACCES, 'refusing to open a link', path)
+        # the descriptor owns the handle from here
+        fd = msvcrt.open_osfhandle(handle, flags & os.O_APPEND)
+    except BaseException:
+        kernel32.CloseHandle(handle)
+        raise
+    if flags & os.O_TRUNC:
+        try:
+            os.ftruncate(fd, 0)
+        except BaseException:
+            os.close(fd)
+            raise
+    return fd
 
 
 def _expected_parent_path(pathname, top=None):

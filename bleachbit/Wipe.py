@@ -266,7 +266,7 @@ def wipe_contents(path, dir_fd=None):
 
     dir_fd is POSIX only.
     """
-    from bleachbit.FileUtilities import truncate_f
+    from bleachbit.FileUtilities import truncate_f, _open_nofollow_fd
 
     # pylint: disable-next=possibly-used-before-assignment
     if IS_WINDOWS and IsUserAnAdmin():
@@ -284,17 +284,8 @@ def wipe_contents(path, dir_fd=None):
                 raise
             # Try to truncate the file. This makes the behavior consistent
             # with Linux and with Windows when IsUserAdmin=False.
-            if os.path.islink(path):
-                logger.debug('refusing to truncate a link: %s', path)
-            else:
-                try:
-                    with open(path, 'wb') as f:
-                        truncate_f(f)
-                except IOError as e2:
-                    if errno.EACCES == e2.errno:
-                        # Common when the file is locked
-                        # Errno 13 Permission Denied
-                        pass
+            from bleachbit.FileUtilities import _truncate_locked_file
+            _truncate_locked_file(path)
             # translate exception to mark file to deletion in Command.py
             # WindowsError is a real builtin, reachable only under IS_WINDOWS.
             # pylint: disable-next=undefined-variable
@@ -305,15 +296,9 @@ def wipe_contents(path, dir_fd=None):
             f = wipe_write(path)
         else:
             # The wipe succeeded and already overwrote the file in place.
-            # Reopen with 'wb' to truncate it to zero. Re-check for a link:
-            # file_wipe() checked before the wipe, so one could have been
-            # planted since.
-            if os.path.islink(path):
-                raise OSError(
-                    errno.EACCES, 'refusing to truncate a link', path)
-            # f is closed by the try/finally below.
-            # pylint: disable-next=consider-using-with
-            f = open(path, 'wb')
+            # Reopen to truncate it to zero, refusing a link planted
+            # since file_wipe() checked
+            f = os.fdopen(_open_nofollow_fd(path, os.O_WRONLY), 'wb')
     else:
         f = wipe_write(path, dir_fd)
     try:

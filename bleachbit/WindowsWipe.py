@@ -101,7 +101,8 @@ from win32file import (CreateFile, CreateFileW,
                        DeviceIoControl, SetFilePointer,
                        WriteFile,
                        LockFile, DeleteFile,
-                       SetEndOfFile, FlushFileBuffers)
+                       SetEndOfFile, FlushFileBuffers,
+                       GetFileInformationByHandleEx, FileAttributeTagInfo)
 from win32file import (GENERIC_READ, GENERIC_WRITE, FILE_BEGIN,
                        FILE_SHARE_DELETE,
                        FILE_SHARE_READ, FILE_SHARE_WRITE,
@@ -129,6 +130,10 @@ from win32con import (FILE_ATTRIBUTE_ENCRYPTED,
 # local import
 from bleachbit import IS_WINDOWS
 from bleachbit.FileUtilities import extended_path, extended_path_undo, pywinerror
+
+FILE_READ_ATTRIBUTES = 0x80
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+IO_REPARSE_TAG_NAME_SURROGATE = 0x20000000
 
 # Constants.
 VER_SUITE_PERSONAL = 0x200   # doesn't seem to be present in win32con.
@@ -534,8 +539,29 @@ def open_file(file_name, mode=GENERIC_READ):
     """
     if os.path.islink(file_name):
         raise OSError(errno.EACCES, 'refusing to wipe a link', file_name)
-    return CreateFileW(file_name, mode, 0, None,
-                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None)
+    # Open a link as the link, then the handle tells, in case one was
+    # swapped in after the check above
+    handle = CreateFileW(
+        file_name, mode | FILE_READ_ATTRIBUTES, 0, None, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None)
+    try:
+        try:
+            info = GetFileInformationByHandleEx(handle, FileAttributeTagInfo)
+            attrs, tag = info['FileAttributes'], info['ReparseTag']
+        except pywinerror as e:
+            # Some devices have no tag (invalid function/parameter, not
+            # supported), so treat any reparse point there as a link
+            if e.winerror not in (1, 50, 87):
+                raise
+            attrs = GetFileAttributesW(file_name)
+            tag = IO_REPARSE_TAG_NAME_SURROGATE
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
+                tag & IO_REPARSE_TAG_NAME_SURROGATE:
+            raise OSError(errno.EACCES, 'refusing to wipe a link', file_name)
+    except BaseException:
+        CloseHandle(handle)
+        raise
+    return handle
 
 
 def close_file(file_handle):

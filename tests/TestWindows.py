@@ -1061,6 +1061,53 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.assertIsNone(Windows._delete_parent_lock_handle)
         self.assertExists(victim)
 
+    def test_open_for_overwrite_refuses_link(self):
+        """open_for_overwrite() goes through the checked handle here too"""
+        path = self.write_file('overwrite-target', b'keep')
+        link = os.path.join(self.tempdir, 'overwrite-link')
+        self._create_win_file_symlink(path, link)
+        with self.assertRaises(OSError):
+            FileUtilities.open_for_overwrite(link)
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), b'keep')
+        with FileUtilities.open_for_overwrite(path) as f:
+            f.write('new')
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), b'new')
+
+    def test_open_nofollow_fd(self):
+        """open_nofollow_fd() opens a file but never a link"""
+        path = self.write_file('nofollow', b'hello')
+        fd = Windows.open_nofollow_fd(path, os.O_RDWR)
+        try:
+            os.ftruncate(fd, 0)
+        finally:
+            os.close(fd)
+        self.assertEqual(os.path.getsize(path), 0)
+        for data in (b'ab', b'cd'):
+            fd = Windows.open_nofollow_fd(path, os.O_WRONLY | os.O_APPEND)
+            os.write(fd, data)
+            os.close(fd)
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), b'abcd')
+        new = os.path.join(self.tempdir, 'nofollow-new')
+        os.close(Windows.open_nofollow_fd(
+            new, os.O_WRONLY | os.O_CREAT | os.O_EXCL))
+        self.assertExists(new)
+        with self.assertRaises(FileExistsError):
+            Windows.open_nofollow_fd(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        with self.assertRaises(FileNotFoundError):
+            Windows.open_nofollow_fd(
+                os.path.join(self.tempdir, 'nofollow-missing'), os.O_RDWR)
+        link = os.path.join(self.tempdir, 'nofollow-link')
+        self._create_win_file_symlink(path, link)
+        with self.assertRaises(OSError) as cm:
+            Windows.open_nofollow_fd(link, os.O_RDWR | os.O_TRUNC)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        self.assertFalse(FileUtilities._truncate_locked_file(link))
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), b'abcd')
+
     def test_delete_registry_key(self):
         """Unit test for delete_registry_key"""
         # (return value, key, really_delete)

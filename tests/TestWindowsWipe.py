@@ -94,6 +94,17 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         with self.assertRaises(OSError):
             open_file(link)
 
+    def test_open_file_refuses_symlink_by_handle(self):
+        """open_file() refuses a symlink the path check did not see"""
+        base = self.mkdtemp()
+        target = self.write_file(os.path.join(base, 'target'), b'keepme')
+        link = os.path.join(base, 'link')
+        self._create_win_file_symlink(target, link)
+        with mock.patch('bleachbit.WindowsWipe.os.path.islink',
+                        return_value=False), \
+                self.assertRaises(OSError):
+            open_file(link)
+
     def test_get_extents_system32(self):
         """Unit test for get_extents() with system32 files"""
 
