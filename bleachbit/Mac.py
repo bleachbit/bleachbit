@@ -20,6 +20,7 @@ import xml.parsers.expat
 from pathlib import Path
 
 from bleachbit import APP_NAME, FileUtilities, IS_MAC
+from bleachbit.General import resolve_exe, sanitize_root_env
 from bleachbit.Language import normalize_locale_code
 
 logger = logging.getLogger(__name__)
@@ -96,8 +97,10 @@ def _get_apple_locale_via_defaults():
     """
     try:
         result = subprocess.run(
-            ['defaults', 'read', '-g', 'AppleLocale'],
-            capture_output=True, text=True, timeout=2, check=False)
+            [resolve_exe('defaults', '/usr/bin/defaults'),
+             'read', '-g', 'AppleLocale'],
+            capture_output=True, text=True, timeout=2, check=False,
+            env=sanitize_root_env(dict(os.environ)))
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         # SubprocessError covers TimeoutExpired, which is not an OSError.
         logger.debug('failed to read AppleLocale: %s', e)
@@ -227,8 +230,9 @@ def notify_macos(msg):
     script = 'display notification "{}" with title "{}"'.format(
         _escape(msg), _escape(APP_NAME))
     try:
-        subprocess.run(['osascript', '-e', script],
-                       capture_output=True, timeout=5, check=False)
+        subprocess.run([resolve_exe('osascript', '/usr/bin/osascript'),
+                        '-e', script], capture_output=True, timeout=5,
+                       check=False, env=sanitize_root_env(dict(os.environ)))
     except (OSError, subprocess.SubprocessError) as e:
         logger.debug('osascript notification failed: %s', e)
 

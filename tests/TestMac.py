@@ -42,7 +42,9 @@ class MacTestCase(common.BleachbitTestCase):
 
         self.assertEqual(mock_run.call_count, 1)
         args = mock_run.call_args[0][0]
-        self.assertEqual(args[0], 'osascript')
+        # resolved like every other tool a root run may spawn
+        self.assertEqual(args[0], '/usr/bin/osascript')
+        self.assertIn('env', mock_run.call_args[1])
         self.assertEqual(args[1], '-e')
         self.assertIn('display notification', args[2])
         self.assertIn('hello world', args[2])
