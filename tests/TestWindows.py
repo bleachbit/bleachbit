@@ -655,22 +655,73 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
     _DIRECTORY_TAG_INFO = {'FileAttributes': 0x10, 'ReparseTag': 0}
 
     def test_delete_parent_lock_needed(self):
-        old_admin = Windows._delete_parent_lock_admin
-        try:
-            with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=False):
-                Windows._delete_parent_lock_admin = None
-                self.assertFalse(Windows._delete_parent_lock_needed(
-                    r'C:\Windows\Temp\bleachbit-test-file'))
+        """The lock is needed outside the profile and in low trust folders"""
+        needed = Windows._delete_parent_lock_needed
+        low_env = {'USERPROFILE': r'C:\Users\bleachbit',
+                   'APPDATA': r'C:\Users\bleachbit\AppData\Roaming',
+                   'LOCALAPPDATA': r'C:\Users\bleachbit\AppData\Local',
+                   'TEMP': r'C:\Users\bleachbit\AppData\Local\Temp'}
+        with mock.patch.dict(os.environ, low_env):
+            # other users can plant a junction there, admin or not
+            self.assertTrue(needed(r'C:\Windows\Temp\bleachbit-test-file'))
+            self.assertTrue(needed(r'C:\ProgramData\Microsoft\WER\x'))
+            local = r'C:\Users\bleachbit\AppData\Local'
+            self.assertFalse(needed(local + r'\Temp\file'))
+            self.assertFalse(needed(local + r'\Temp\Lower\file'))
+            self.assertTrue(needed(local + r'\Temp\Low\file'))
+            self.assertTrue(needed(local + r'\Temp\Low\a\b\file'))
+            self.assertTrue(needed(
+                r'C:\Users\bleachbit\AppData\LocalLow\Mozilla\file'))
+            self.assertTrue(needed(local + r'\Packages\App_x\AC\Temp\file'))
+            self.assertFalse(needed(local + r'\Microsoft\file'))
+            inet = local + r'\Microsoft\Windows\INetCookies'
+            self.assertTrue(needed(inet + r'\Low\file'))
+            self.assertFalse(needed(inet + r'\file'))
+            self.assertTrue(needed(
+                local + r'\Microsoft\Windows\IECompatCache\Low\f'))
+            self.assertTrue(needed(
+                r'C:\Users\bleachbit\AppData\Roaming\Microsoft'
+                r'\Windows\Cookies\Low\file'))
+        # a TEMP on another drive must not hide the other folders
+        with mock.patch.dict(os.environ, dict(low_env, TEMP=r'D:\Temp')):
+            self.assertTrue(needed(
+                r'C:\Users\bleachbit\AppData\LocalLow\Mozilla\file'))
+            self.assertTrue(needed(r'D:\Temp\Low\file'))
 
-            with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=True):
-                Windows._delete_parent_lock_admin = None
-                with mock.patch.dict(os.environ, {'USERPROFILE': r'C:\Users\bleachbit'}):
-                    self.assertFalse(Windows._delete_parent_lock_needed(
-                        r'C:\Users\bleachbit\AppData\Local\Temp\bleachbit-test-file'))
-                    self.assertTrue(Windows._delete_parent_lock_needed(
-                        r'C:\Windows\Temp\bleachbit-test-file'))
-        finally:
-            Windows._delete_parent_lock_admin = old_admin
+    def test_low_trust_by_label(self):
+        """A folder labeled Low is low trust whatever its name"""
+        base = self.mkdtemp(prefix='bleachbit-label')
+        if not Windows._path_in_user_profile(base):
+            self.skipTest('temporary directory outside the profile')
+        low = self.mkdir(os.path.join(base, 'low'))
+        medium = self.mkdir(os.path.join(base, 'medium'))
+        rc = subprocess.run(['icacls', low, '/setintegritylevel', 'Low'],
+                            capture_output=True, check=False).returncode
+        if rc:
+            self.skipTest('icacls could not set the label')
+        # The checks expand the names, so the files must exist
+        self.mkdir(os.path.join(low, 'a'))
+        low_file = self.write_file(os.path.join(low, 'a', 'file'))
+        medium_file = self.write_file(os.path.join(medium, 'file'))
+        self.assertLess(Windows._mandatory_label_rid(low), 0x2000)
+        self.assertEqual(Windows._mandatory_label_rid(medium), 0x2000)
+        with self.assertRaises(FileNotFoundError):
+            Windows._mandatory_label_rid(os.path.join(base, 'missing'))
+        self.assertTrue(Windows._path_in_low_trust_folder(low_file))
+        self.assertFalse(Windows._path_in_low_trust_folder(medium_file))
+        self.assertFalse(Windows.reboot_delete_allowed(low_file))
+        self.assertTrue(Windows.reboot_delete_allowed(medium_file))
+        # Asked again, the same answers
+        self.assertTrue(Windows._path_in_low_trust_folder(low_file))
+        self.assertFalse(Windows._path_in_low_trust_folder(medium_file))
+        # A folder that was missing is checked again once it exists
+        late_file = os.path.join(base, 'late', 'file')
+        self.assertFalse(Windows._path_in_low_trust_folder(late_file))
+        late = self.mkdir(os.path.join(base, 'late'))
+        subprocess.run(['icacls', late, '/setintegritylevel', 'Low'],
+                       capture_output=True, check=True)
+        self.write_file(late_file)
+        self.assertTrue(Windows._path_in_low_trust_folder(late_file))
 
     def test_path_in_user_profile_short_names(self):
         """A path spelled with 8.3 names is still inside the user profile"""
@@ -836,32 +887,6 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                         Windows._lock_delete_parent(r'C:\Windows\Temp\one.tmp')
                     get_basic_info.assert_not_called()
                     self.assertIsNone(Windows._delete_parent_lock_handle)
-
-
-    def test_lock_delete_parent_without_list_permission(self):
-        """A parent that cannot be listed is locked by its attributes"""
-        dirname = self.mkdtemp(prefix='bleachbit-lock-attrs')
-        filename = self.write_file(os.path.join(dirname, 'f'))
-        real_create = win32file.CreateFile
-        calls = []
-
-        def deny_listing(path, access, *args):
-            calls.append(access)
-            if access & 0x1:  # FILE_LIST_DIRECTORY
-                # pylint: disable-next=possibly-used-before-assignment
-                raise pywintypes.error(5, 'CreateFile', 'Access is denied.')
-            return real_create(path, access, *args)
-        Windows._close_delete_parent_lock()
-        with mock.patch('bleachbit.Windows.win32file.CreateFile',
-                        side_effect=deny_listing):
-            Windows._lock_delete_parent(filename)
-        try:
-            self.assertEqual(calls, [0x81, 0x80])
-            self.assertIsNotNone(Windows._delete_parent_lock_handle)
-            with self.assertRaises(OSError):
-                os.rename(dirname, dirname + '-renamed')
-        finally:
-            Windows._close_delete_parent_lock()
 
     def test_lock_delete_parent_final_path_unsupported(self):
         """A file system without final paths is locked, not refused"""

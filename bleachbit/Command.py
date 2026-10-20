@@ -117,8 +117,8 @@ class Delete:
                     # Another user could redirect the path with a junction
                     # before SYSTEM deletes it at boot
                     logger.warning(
-                        'Locked file outside the user profile was not marked '
-                        'for deletion at reboot: %s', self.path)
+                        'Locked file in a folder others can write to was not '
+                        'marked for deletion at reboot: %s', self.path)
                     ret['label'] = _('Skip')
                     ret['n_deleted'] = 0
                     ret['size'] = 0

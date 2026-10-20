@@ -96,7 +96,6 @@ WINDOWS_SYSTEM_VAR = 'WindowsSystem'
 _WINDOWS_SYSTEM_VAR_RE = re.compile(
     rf'%{WINDOWS_SYSTEM_VAR}%', flags=re.IGNORECASE)
 
-_delete_parent_lock_admin = None
 _delete_parent_lock_handle = None
 _delete_parent_lock_key = None
 
@@ -330,26 +329,220 @@ def csidl_to_environ(varname, csidl):
     set_environ(varname, sppath)
 
 
+def _low_trust_folders():
+    """Folders in the profile that low-integrity or AppContainer code writes"""
+    folders = []
+    temp = os.environ.get('TEMP')
+    if temp:
+        folders.append(os.path.join(temp, 'Low'))
+    userprofile = os.environ.get('USERPROFILE')
+    if userprofile:
+        folders.append(os.path.join(userprofile, 'AppData', 'LocalLow'))
+    localappdata = os.environ.get('LOCALAPPDATA')
+    if localappdata:
+        folders.append(os.path.join(localappdata, 'Packages'))
+        # Protected Mode Internet Explorer
+        for name in ('INetCache', 'INetCookies', 'History',
+                     'Temporary Internet Files', 'IECompatCache',
+                     'IECompatUaCache'):
+            folders.append(os.path.join(
+                localappdata, 'Microsoft', 'Windows', name, 'Low'))
+    appdata = os.environ.get('APPDATA')
+    if appdata:
+        folders.append(os.path.join(
+            appdata, 'Microsoft', 'Windows', 'Cookies', 'Low'))
+    return folders
+
+
+_SE_FILE_OBJECT = 1
+_LABEL_SECURITY_INFORMATION = 0x10
+_ACL_SIZE_INFORMATION_CLASS = 2
+_SYSTEM_MANDATORY_LABEL_ACE_TYPE = 0x11
+_SECURITY_MANDATORY_MEDIUM_RID = 0x2000
+# Directory -> labeled below Medium; never changes upwards for Low code
+_low_label_cache = {}
+# (profile, directory) -> answer of _low_label_below_profile() taken only
+# from _low_label_cache, so it cannot change either
+_low_label_verdicts = {}
+# (variables, working directory) -> _low_trust_folders() for comparison
+_low_trust_folders_compared = (None, ())
+
+
+def _low_trust_folders_for_comparison():
+    """Return _low_trust_folders() as _path_for_comparison() spells them"""
+    # pylint: disable-next=global-statement
+    global _low_trust_folders_compared
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = None
+    key = (tuple(os.environ.get(name) for name in
+                 ('TEMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA')), cwd)
+    if cwd is not None and _low_trust_folders_compared[0] == key:
+        return _low_trust_folders_compared[1]
+    folders = []
+    for folder in _low_trust_folders():
+        try:
+            folders.append(_path_for_comparison(folder))
+        except (OSError, ValueError):
+            continue
+    if cwd is not None:
+        _low_trust_folders_compared = (key, tuple(folders))
+    return folders
+
+
+class _ACE_HEADER(ctypes.Structure):
+    _fields_ = [('AceType', ctypes.c_ubyte), ('AceFlags', ctypes.c_ubyte),
+                ('AceSize', wintypes.WORD)]
+
+
+class _ACL_SIZE_INFORMATION(ctypes.Structure):
+    _fields_ = [('AceCount', wintypes.DWORD),
+                ('AclBytesInUse', wintypes.DWORD),
+                ('AclBytesFree', wintypes.DWORD)]
+
+
+@functools.lru_cache(maxsize=None)
+def _advapi32():
+    """Return advapi32 with the prototypes of the label check"""
+    advapi32 = ctypes.WinDLL('advapi32', use_last_error=True)
+    advapi32.GetNamedSecurityInfoW.argtypes = [
+        wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.GetNamedSecurityInfoW.restype = wintypes.DWORD
+    advapi32.GetAclInformation.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_int]
+    advapi32.GetAclInformation.restype = wintypes.BOOL
+    advapi32.GetAce.argtypes = [ctypes.c_void_p, wintypes.DWORD,
+                                ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.GetAce.restype = wintypes.BOOL
+    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
+    return advapi32
+
+
+def _mandatory_label_rid(path):
+    """Return the integrity level of the mandatory label on path
+
+    A missing label means Medium. A missing path raises
+    FileNotFoundError, other failures OSError.
+    """
+    advapi32 = _advapi32()
+    sacl = ctypes.c_void_p()
+    descriptor = ctypes.c_void_p()
+    rc = advapi32.GetNamedSecurityInfoW(
+        FileUtilities.extended_path(path), _SE_FILE_OBJECT,
+        _LABEL_SECURITY_INFORMATION, None, None, None,
+        ctypes.byref(sacl), ctypes.byref(descriptor))
+    if rc in (2, 3):
+        raise FileNotFoundError(errno.ENOENT, 'no such directory', path)
+    if rc:
+        raise OSError(0, f'GetNamedSecurityInfo failed: {rc}', path, rc)
+    try:
+        if not sacl:
+            return _SECURITY_MANDATORY_MEDIUM_RID
+        info = _ACL_SIZE_INFORMATION()
+        if not advapi32.GetAclInformation(
+                sacl, ctypes.byref(info), ctypes.sizeof(info),
+                _ACL_SIZE_INFORMATION_CLASS):
+            raise _last_error(path)
+        for index in range(info.AceCount):
+            ace = ctypes.c_void_p()
+            if not advapi32.GetAce(sacl, index, ctypes.byref(ace)):
+                raise _last_error(path)
+            header = ctypes.cast(ace, ctypes.POINTER(_ACE_HEADER)).contents
+            if header.AceType != _SYSTEM_MANDATORY_LABEL_ACE_TYPE:
+                continue
+            # The SID follows the header and the access mask
+            sid = ace.value + ctypes.sizeof(_ACE_HEADER) + 4
+            count = advapi32.GetSidSubAuthorityCount(sid).contents.value
+            return advapi32.GetSidSubAuthority(sid, count - 1).contents.value
+        return _SECURITY_MANDATORY_MEDIUM_RID
+    finally:
+        ctypes.windll.kernel32.LocalFree(descriptor)
+
+
+def _low_label_below_profile(directory):
+    """Return True if directory, or one between it and the profile, has
+    a mandatory label below Medium, where low-integrity code may write
+
+    The list in _low_trust_folders() names the known ones; the label is
+    what gives the access, so it decides. A label that cannot be read
+    counts as low.
+    """
+    userprofile = os.environ.get('USERPROFILE')
+    if not userprofile:
+        return False
+    try:
+        profile = _path_for_comparison(userprofile)
+        rel = os.path.relpath(_path_for_comparison(directory), profile)
+    except (OSError, ValueError):
+        return False
+    if rel == os.curdir or rel == os.pardir or \
+            rel.startswith(os.pardir + os.sep):
+        return False
+    verdict = _low_label_verdicts.get((profile, rel))
+    if verdict is not None:
+        return verdict
+    prefix = profile
+    for part in rel.split(os.sep):
+        prefix = os.path.join(prefix, part)
+        key = os.path.normcase(prefix)
+        low = _low_label_cache.get(key)
+        if low is None:
+            try:
+                low = _mandatory_label_rid(prefix) < \
+                    _SECURITY_MANDATORY_MEDIUM_RID
+            except FileNotFoundError:
+                return False
+            except OSError:
+                return True
+            _low_label_cache[key] = low
+        if low:
+            _low_label_verdicts[(profile, rel)] = True
+            return True
+    _low_label_verdicts[(profile, rel)] = False
+    return False
+
+
+def _path_in_low_trust_folder(pathname):
+    """Check if a path is under one of the low trust folders"""
+    try:
+        compare_path = _path_for_comparison(pathname)
+    except (OSError, ValueError):
+        return False
+    for folder_path in _low_trust_folders_for_comparison():
+        # Both are spelled the same way, so commonpath() can only give
+        # folder_path when the path starts with it
+        if not compare_path.startswith(folder_path):
+            continue
+        try:
+            common = os.path.commonpath((folder_path, compare_path))
+        except (OSError, ValueError):
+            # commonpath() raises for paths on different drives
+            continue
+        if common == folder_path:
+            return True
+    # Folders the list does not name, such as Favorites
+    return _low_label_below_profile(os.path.dirname(compare_path))
+
+
 def _delete_parent_lock_needed(pathname):
     """
     Check if a parent directory lock is needed.
 
-    This is only needed on Windows for administrator users
-    when the path is not in the user's profile directory.
+    This is needed on Windows outside the user's profile directory,
+    where other users can plant a junction, and under the folders in
+    the profile that sandboxed processes can write to.
     """
     if not IS_WINDOWS:
         return False
-    # The admin check is cached for the process.
-    # pylint: disable-next=global-statement
-    global _delete_parent_lock_admin
-    if _delete_parent_lock_admin is None:
-        try:
-            _delete_parent_lock_admin = shell.IsUserAnAdmin()
-        except Exception:
-            logger.exception(
-                'error checking whether current user is an administrator')
-            _delete_parent_lock_admin = True
-    return _delete_parent_lock_admin and not _path_in_user_profile(pathname)
+    if _path_in_low_trust_folder(pathname):
+        return True
+    return not _path_in_user_profile(pathname)
 
 
 def reboot_delete_allowed(pathname):

@@ -381,7 +381,15 @@ class WorkerTestCase(common.BleachbitTestCase):
     def test_Locked(self):
         """Test Worker using Action.LockedAction"""
         from win32com.shell import shell
-        if shell.IsUserAnAdmin():
+        from bleachbit import Windows
+        if not Windows.reboot_delete_allowed(self.tempdir):
+            # Under LocalLow, as in the low integrity CI job, the first
+            # attempt (locked) truncates and is skipped instead of being
+            # marked for deletion at reboot.
+            errors_expected = 0
+            bytes_expected = 0
+            total_deleted = 1
+        elif shell.IsUserAnAdmin():
             # If an admin, the first attempt, with locking, will mark for
             # delete (3 bytes), and the second attempt will actually delete
             # it (0 bytes, already truncated).
