@@ -88,6 +88,7 @@ IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
 # IsReparseTagNameSurrogate(): set for symlinks and junctions
 IO_REPARSE_TAG_NAME_SURROGATE = 0x20000000
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+FILE_ATTRIBUTE_DIRECTORY = 0x10
 FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
@@ -769,6 +770,38 @@ def _handle_attributes_and_tag(handle, pathname):
     return basic.dwFileAttributes, IO_REPARSE_TAG_NAME_SURROGATE
 
 
+def directory_final_path(path, follow=False):
+    """Return the final path of the directory at path, else None
+
+    A missing path, a file, and a junction or symlink unless follow is
+    set, give None.
+    """
+    kernel32 = _kernel32_api()
+    flags = win32con.FILE_FLAG_BACKUP_SEMANTICS
+    if not follow:
+        flags |= FILE_FLAG_OPEN_REPARSE_POINT
+    handle = kernel32.CreateFileW(
+        FileUtilities.extended_path(path),
+        0x80,  # FILE_READ_ATTRIBUTES
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE |
+        win32con.FILE_SHARE_DELETE,
+        None, win32con.OPEN_EXISTING, flags, None)
+    if handle is None or handle == INVALID_HANDLE_VALUE:
+        return None
+    try:
+        attrs, tag = _handle_attributes_and_tag(handle, path)
+        if not attrs & FILE_ATTRIBUTE_DIRECTORY:
+            return None
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
+                tag & IO_REPARSE_TAG_NAME_SURROGATE:
+            return None
+        return _final_path_by_handle(handle, path)
+    except OSError:
+        return None
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def open_nofollow_fd(path, flags, _mode=0o600):
     """os.open() that refuses a link at path itself
 
@@ -818,12 +851,14 @@ def open_nofollow_fd(path, flags, _mode=0o600):
 def _expected_parent_path(pathname, top=None):
     """Return the parent of pathname as reached following no link below top
 
-    Links at or above top are followed, as the walk did. Without a top
-    above the parent, the drive is the top.
+    Links at or above top are followed, as the walk did, except that a
+    top pinned by FileUtilities.pin_top() keeps the final path it had
+    then. Without a top above the parent, the drive is the top.
     """
     parent = FileUtilities.extended_path_undo(
         _long_path(_delete_parent_directory(pathname), pathname))
     anchor = None
+    pinned = getattr(top, 'ident', None)
     if top is not None:
         try:
             top = FileUtilities.extended_path_undo(_long_path(
@@ -836,10 +871,14 @@ def _expected_parent_path(pathname, top=None):
         if rel != os.pardir and not rel.startswith(os.pardir + os.sep):
             anchor = top
     if anchor is None:
+        pinned = None
         anchor = os.path.splitdrive(parent)[0] + os.sep
         rel = os.path.relpath(parent, anchor)
-    final = _final_path_of_directory(
-        FileUtilities.extended_path(anchor), pathname)
+    if pinned is not None:
+        final = pinned
+    else:
+        final = _final_path_of_directory(
+            FileUtilities.extended_path(anchor), pathname)
     if rel == os.curdir:
         return final
     return final.rstrip('\\') + '\\' + rel

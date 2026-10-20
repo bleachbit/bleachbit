@@ -722,6 +722,8 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         tops = {cmd.path: cmd.top
                 for cmd in backends['system'].get_commands('custom')}
         self.assertEqual(tops, {child: test_dirname, test_dirname: None})
+        # pinned, so a swap of the folder during the walk is refused
+        self.assertIsInstance(tops[child], bleachbit.FileUtilities.WalkTop)
 
         # Restore the original settings.
         options.set_custom_paths(original_custom_paths)
@@ -901,6 +903,20 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         """Real bin metadata cleanup also works with shredding enabled."""
         bleachbit.Options.options.set('shred', True)
         self.test_recycle_bin_keep_list_destructive()
+
+    @common.skipUnlessWindows
+    def test_system_tmp_junction(self):
+        """Temporary files behind a junction at %TEMP% are still cleaned"""
+        target = self.mkdir('tmp-junction-target')
+        inside = os.path.join(target, 'file.tmp')
+        common.touch_file(inside)
+        link = os.path.join(self.tempdir, 'tmp-junction')
+        self._create_win_junction(target, link)
+        with mock.patch.dict(os.environ, {'TEMP': link}):
+            paths = [cmd.path for cmd in
+                     backends['system'].get_commands('tmp')]
+        self.assertIn(os.path.join(link, 'file.tmp'), paths)
+        self.assertExists(inside)
 
     def test_system_tmp_top(self):
         """Temporary files are deleted relative to their temporary directory"""

@@ -62,6 +62,8 @@ from bleachbit.FileUtilities import (
     get_filesystem_type,
     getsize,
     getsizedir,
+    pin_top,
+    WalkTop,
     globex,
     guess_overwrite_paths,
     human_to_bytes,
@@ -1046,6 +1048,56 @@ State=AAAA/wA...
                 self.assertNotExists(inside)
                 self.assertTrue(delete(sub + os.sep, shred=shred, top=top))
                 self.assertNotExists(sub)
+
+    def test_pin_top(self):
+        """pin_top() records a directory and refuses a link unless asked"""
+        base = self.mkdtemp()
+        top = self.mkdir(os.path.join(base, 'top'))
+        pinned = pin_top(top)
+        self.assertIsInstance(pinned, WalkTop)
+        self.assertEqual(pinned, top)
+        self.assertIsNotNone(pinned.ident)
+        self.assertIsNone(pin_top(self.write_file(os.path.join(top, 'file'))))
+        self.assertIsNone(pin_top(os.path.join(top, 'missing')))
+        link = os.path.join(base, 'link')
+        if IS_WINDOWS:
+            self._create_win_junction(top, link)
+        else:
+            os.symlink(top, link)
+        self.assertIsNone(pin_top(link))
+        # A trailing separator must not make the stat follow the link
+        self.assertIsNone(pin_top(link + os.sep))
+        self.assertEqual(pin_top(top + os.sep), top)
+        followed = pin_top(link, follow=True)
+        self.assertEqual(followed, link)
+        self.assertEqual(os.path.normcase(str(followed.ident)),
+                         os.path.normcase(str(pinned.ident)))
+
+    @common.skipIfWindows
+    def test_delete_top_replaced(self):
+        """delete() refuses a pinned top swapped for a link during the walk"""
+        base = self.mkdir('delete-top-replaced')
+        top = self.mkdir(os.path.join(base, 'top'))
+        sub = self.mkdir(os.path.join(top, 'sub'))
+        inside = self.write_file(os.path.join(sub, 'file'))
+        outside = self.mkdir('delete-top-replaced-outside')
+        self.mkdir(os.path.join(outside, 'sub'))
+        secret = self.write_file(
+            os.path.join(outside, 'sub', 'file'), b'secret')
+        pinned = pin_top(top)
+        found = [p for p, _st in children_below(
+            top, list_directories=True, top=pinned)]
+        self.assertEqual(found, [inside, sub])
+        os.rename(top, os.path.join(base, 'moved'))
+        os.symlink(outside, top)
+        for shred in (False, True):
+            with self.subTest(shred=shred):
+                with self.assertRaises(OSError) as cm:
+                    delete(inside, shred=shred, top=pinned)
+                self.assertEqual(cm.exception.errno, errno.EACCES)
+        self.assertEqual([], list(children_below(top, top=pinned)))
+        with open(secret, 'rb') as f:
+            self.assertEqual(f.read(), b'secret')
 
     @common.skipIfWindows
     def test_delete_top_error_filename(self):

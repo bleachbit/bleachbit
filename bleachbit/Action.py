@@ -284,9 +284,14 @@ class FileActionProvider(ActionProvider):
                 # pylint: disable-next=protected-access
                 if FileUtilities._is_system_critical_posix(expanded):
                     continue
+                # A link at the walked directory is not followed: a
+                # sandboxed app could have planted it in its own tree
+                pinned = FileUtilities.pin_top(expanded)
+                if pinned is None and os.path.islink(expanded):
+                    logger.debug('not walking a link: %s', expanded)
                 for path in FileUtilities.children_in_directory(
-                        expanded, True):
-                    yield path, expanded
+                        expanded, True) if pinned else ():
+                    yield path, pinned
                 # This is a lint checker because this scenario may
                 # indicate the cleaner developer made a mistake.
                 if os.path.isfile(expanded):
@@ -305,9 +310,10 @@ class FileActionProvider(ActionProvider):
                 # pylint: disable-next=protected-access
                 if FileUtilities._is_system_critical_posix(expanded):
                     continue
+                pinned = FileUtilities.pin_top(expanded)
                 for path in FileUtilities.children_in_directory(
-                        expanded, False):
-                    yield path, expanded
+                        expanded, False) if pinned else ():
+                    yield path, pinned
 
         def get_top(top):
             """Delete directory contents and the directory itself"""

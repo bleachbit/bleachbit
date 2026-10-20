@@ -1108,6 +1108,48 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         with open(path, 'rb') as f:
             self.assertEqual(f.read(), b'abcd')
 
+    def test_directory_final_path(self):
+        """directory_final_path() names a directory, not a junction"""
+        target = self.mkdtemp(prefix='bleachbit-final-target')
+        expected = os.path.normcase(extended_path(os.path.realpath(target)))
+        self.assertEqual(os.path.normcase(
+            Windows.directory_final_path(target)), expected)
+        filename = os.path.join(target, 'file')
+        common.touch_file(filename)
+        self.assertIsNone(Windows.directory_final_path(filename))
+        self.assertIsNone(Windows.directory_final_path(
+            os.path.join(target, 'missing')))
+        junction = os.path.join(self.tempdir, 'final-junction')
+        self._create_win_junction(target, junction)
+        self.assertIsNone(Windows.directory_final_path(junction))
+        self.assertEqual(os.path.normcase(
+            Windows.directory_final_path(junction, follow=True)), expected)
+        self.assertIsNone(FileUtilities.pin_top(junction))
+        pinned = FileUtilities.pin_top(target)
+        self.assertEqual(pinned, target)
+        self.assertEqual(os.path.normcase(pinned.ident), expected)
+
+    def test_lock_delete_parent_refuses_replaced_top(self):
+        """A pinned top swapped for a junction fails the parent path check"""
+        base = self.mkdtemp(prefix='bleachbit-replaced-top')
+        top = os.path.join(base, 'top')
+        os.makedirs(os.path.join(top, 'sub'))
+        target = os.path.join(base, 'target')
+        os.makedirs(os.path.join(target, 'sub'))
+        common.touch_file(os.path.join(target, 'sub', 'file'))
+        pathname = os.path.join(top, 'sub', 'file')
+        pinned = FileUtilities.pin_top(top)
+        common.touch_file(pathname)
+        Windows._lock_delete_parent(pathname, pinned)
+        self.assertIsNotNone(Windows._delete_parent_lock_handle)
+        Windows._close_delete_parent_lock()
+        os.rename(top, os.path.join(base, 'moved'))
+        self._create_win_junction(target, top)
+        with self.assertRaises(OSError) as cm:
+            Windows._lock_delete_parent(pathname, pinned)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        self.assertIsNone(Windows._delete_parent_lock_handle)
+
     def test_delete_registry_key(self):
         """Unit test for delete_registry_key"""
         # (return value, key, really_delete)

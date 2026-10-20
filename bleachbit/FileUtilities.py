@@ -587,8 +587,56 @@ def _path_max(path):
     return path_max if path_max > 0 else 4096
 
 
+class WalkTop(str):
+    """The directory a walk started from, with the identity it had then
+
+    delete() opens top by path for every entry, so a user who owns a
+    directory above it could swap it for a link in between. The identity
+    recorded here, device and inode on POSIX and the final path on
+    Windows, refuses that.
+    """
+    ident = None
+
+
+def strip_trailing_sep(path):
+    """Return path without trailing separators, a bare root kept
+
+    With one, lstat() and O_NOFOLLOW resolve a link at the end, so the
+    link is never seen.
+    """
+    drive, tail = os.path.splitdrive(path)
+    stripped = tail.rstrip(os.sep + (os.altsep or ''))
+    return drive + (stripped or tail[:1])
+
+
+def pin_top(path, follow=False):
+    """Return path as a WalkTop, or None if it is not a directory
+
+    A link at path is refused unless follow is set, for a directory the
+    user may have linked elsewhere on purpose.
+    """
+    path = strip_trailing_sep(path)
+    if IS_WINDOWS:
+        ident = bleachbit.Windows.directory_final_path(path, follow)
+    else:
+        try:
+            st = os.stat(path, follow_symlinks=follow)
+        except OSError:
+            return None
+        ident = (st.st_dev, st.st_ino) if stat.S_ISDIR(st.st_mode) else None
+    if ident is None:
+        return None
+    top = WalkTop(path)
+    top.ident = ident
+    return top
+
+
 def _open_dir_below(top, dirname):
-    """Return a dir_fd for dirname, following no link below top (POSIX)"""
+    """Return a dir_fd for dirname, following no link below top (POSIX)
+
+    A WalkTop that no longer names the directory it was pinned to is
+    refused.
+    """
     try:
         if os.path.isabs(top) != os.path.isabs(dirname):
             raise ValueError
@@ -603,6 +651,12 @@ def _open_dir_below(top, dirname):
     flags = getattr(os, 'O_PATH', os.O_RDONLY) | os.O_DIRECTORY
     fd = os.open(top, flags)
     try:
+        ident = getattr(top, 'ident', None)
+        if ident is not None:
+            st = os.fstat(fd)
+            if (st.st_dev, st.st_ino) != ident:
+                raise OSError(errno.EACCES, 'top directory was replaced',
+                              str(top))
         for part in parts:
             parent_fd = fd
             fd = os.open(part, flags | os.O_NOFOLLOW, dir_fd=parent_fd)

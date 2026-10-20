@@ -533,6 +533,27 @@ PrefersNonDefaultGPU=false""")
         })
 
     @common.skipIfWindows
+    def test_get_trash_paths_snap_link(self):
+        """get_trash_paths() follows the user's own link at ~/snap, root not"""
+        home = self.mkdtemp(prefix='bleachbit-test-trash-home')
+        real_snap = self.mkdtemp(prefix='bleachbit-test-trash-snap')
+        os.symlink(real_snap, os.path.join(home, 'snap'))
+        trash = os.path.join(real_snap, 'app', '1', '.local', 'share', 'Trash')
+        self.mkdir(os.path.join(trash, 'files'))
+        self.write_file(os.path.join(trash, 'files', 'a.txt'))
+        snap_dir = os.path.join(home, 'snap')
+        with mock.patch('os.path.expanduser',
+                        side_effect=lambda p: p.replace('~', home, 1)), \
+                mock.patch('bleachbit.Unix.get_mount_points', return_value=[]):
+            found = {cmd.path: cmd.top for cmd in get_trash_paths()}
+            with mock.patch('os.geteuid', return_value=0):
+                found_root = list(get_trash_paths())
+        self.assertEqual(found, {
+            os.path.join(snap_dir, 'app', '1', '.local', 'share', 'Trash',
+                         'files', 'a.txt'): snap_dir})
+        self.assertEqual(found_root, [])
+
+    @common.skipIfWindows
     def test_get_trash_paths_home_trash_links(self):
         """get_trash_paths() follows a linked home trash but no link in it"""
         home = self.mkdtemp(prefix='bleachbit-test-trash-home')

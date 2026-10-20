@@ -517,6 +517,16 @@ def get_trash_paths():
         elif not _is_own_dir(trash_dir, uid):
             # A snap, another user or a removable disk may control it
             continue
+        elif top == snap_dir:
+            # The user's own link at ~/snap is followed, root follows none
+            top = bleachbit.FileUtilities.pin_home_top(top)
+            if top is None:
+                continue
+        else:
+            # Others write below the mount point, so keep its identity
+            top = bleachbit.FileUtilities.pin_top(top)
+            if top is None:
+                continue
         real_path = os.path.realpath(trash_dir)
         if real_path in seen:
             continue

@@ -10,6 +10,7 @@ Test cases for module Action
 """
 
 # standard imports
+import itertools
 import logging
 import os
 import shutil
@@ -660,6 +661,29 @@ class ActionTestCase(common.BleachbitTestCase):
                 tops = {cmd.path: cmd.top
                         for cmd in _action_str_to_commands(action_str)}
                 self.assertEqual(tops, {filename: None})
+
+    def test_walk_top_link_not_walked(self):
+        """A walked directory that is a link is skipped, not followed"""
+        target = self.mkdtemp(prefix='bleachbit-walk-link-target')
+        common.touch_file(os.path.join(target, 'file'))
+        link = os.path.join(self.tempdir, 'walk-link')
+        if IS_WINDOWS:
+            import _winapi
+            _winapi.CreateJunction(target, link)
+        else:
+            os.symlink(target, link)
+        for search, suffix in itertools.product(
+                ('walk.all', 'walk.files'), ('', os.sep)):
+            with self.subTest(search=search, suffix=suffix):
+                action_str = (f'<action command="delete" search="{search}"'
+                              f' path="{link}{suffix}" />')
+                self.assertEqual([], list(_action_str_to_commands(action_str)))
+        # walk.top still removes the link itself
+        action_str = (f'<action command="delete" search="walk.top"'
+                      f' path="{link}" />')
+        self.assertEqual(
+            [cmd.path for cmd in _action_str_to_commands(action_str)], [link])
+        self.assertExists(os.path.join(target, 'file'))
 
     def test_walk_files_cache_survives_early_abandon(self):
         """An abandoned walk.files generator must not poison the cache"""
