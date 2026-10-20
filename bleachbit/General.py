@@ -40,20 +40,47 @@ from bleachbit.PathUtils import path_startswith
 logger = logging.getLogger(__name__)
 
 
-def _path_dir_is_root_safe(dirpath):
-    """Return True if dirpath is absolute, root-owned, and not writable by others."""
-    if not os.path.isabs(dirpath):
-        return False
+def _lstat_root_safe(path, sticky_ok=False):
+    """Return True if path itself is root-owned and not writable by others
+
+    With sticky_ok a sticky directory passes, since others can add entries
+    there but not replace root's: /tmp or the Nix store above a PATH entry.
+    """
     try:
-        st = os.stat(dirpath)
+        st = os.lstat(path)
     except OSError:
         return False
     if st.st_uid != 0:
         return False
+    if stat.S_ISLNK(st.st_mode):
+        # the mode bits of a link are not used
+        return True
+    if sticky_ok and st.st_mode & stat.S_ISVTX:
+        return True
     if st.st_mode & stat.S_IWOTH:
         return False
-    if (st.st_mode & stat.S_IWGRP) and st.st_gid != 0:
+    return not (st.st_mode & stat.S_IWGRP and st.st_gid != 0)
+
+
+def _path_dir_is_root_safe(dirpath):
+    """Return True if dirpath is absolute and every component of it and of
+    its resolved path, links included, is root-owned and not writable by
+    others
+
+    A user-owned link or parent lets the user retarget the entry later.
+    """
+    if not os.path.isabs(dirpath):
         return False
+    for path in (os.path.normpath(dirpath), os.path.realpath(dirpath)):
+        entry = True
+        while True:
+            if not _lstat_root_safe(path, sticky_ok=not entry):
+                return False
+            entry = False
+            parent = os.path.dirname(path)
+            if parent == path:
+                break
+            path = parent
     return True
 
 
@@ -66,8 +93,9 @@ _UNSAFE_ROOT_ENV_PREFIXES = ('LD_', 'DYLD_')
 _UNSAFE_ROOT_ENV_VARS = (
     'GCONV_PATH', 'LOCPATH', 'NLSPATH', 'HOSTALIASES',
     'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONEXECUTABLE',
+    'PYTHONUSERBASE', 'PYTHONPYCACHEPREFIX',
     'BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'IFS',
-    'PERL5LIB', 'PERL5OPT', 'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS')
+    'PERL5LIB', 'PERLLIB', 'PERL5OPT', 'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS')
 
 
 def sanitize_root_env(env):
@@ -82,10 +110,15 @@ def sanitize_root_env(env):
     env = {key: value for key, value in env.items()
            if key not in _UNSAFE_ROOT_ENV_VARS
            and not key.startswith(_UNSAFE_ROOT_ENV_PREFIXES)}
+    # With HOME kept the user's, site would import ~/.local/lib/python*/
+    # site-packages into a Python child, since sudo sets both uids
+    env['PYTHONNOUSERSITE'] = '1'
     path = env.get('PATH')
     if path:
+        # Empty, a bare name would run from the working directory
         env['PATH'] = os.pathsep.join(
-            d for d in path.split(os.pathsep) if _path_dir_is_root_safe(d))
+            d for d in path.split(os.pathsep)
+            if _path_dir_is_root_safe(d)) or os.defpath
     return env
 
 
@@ -117,7 +150,7 @@ def resolve_exe(name, *candidates):
     if hasattr(os, 'geteuid') and 0 == os.geteuid():
         search_path = os.pathsep.join(
             d for d in search_path.split(os.pathsep)
-            if _path_dir_is_root_safe(d))
+            if _path_dir_is_root_safe(d)) or os.defpath
     return shutil.which(name, path=search_path) or name
 
 
