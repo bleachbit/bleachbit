@@ -12,6 +12,7 @@ import atexit
 import os
 import re
 import sys
+import tempfile
 import time
 
 from bleachbit import Log
@@ -200,6 +201,9 @@ for lf in license_filenames:
         break
 
 
+_fallback_home = []
+
+
 def _home_dir():
     """Return home directory with fallback for missing HOME and passwd entry."""
     home = os.getenv('HOME')
@@ -209,7 +213,16 @@ def _home_dir():
     home = os.path.expanduser('~')
     if home != '~':
         return home
-    return '/tmp'
+    # A shared /tmp is no home: anyone could have planted the config there
+    if not _fallback_home:
+        try:
+            _fallback_home.append(tempfile.mkdtemp(prefix='bleachbit-home-'))
+        except OSError as e:
+            logger.warning('Cannot create a home directory: %s', e)
+            _fallback_home.append('/tmp')
+        logger.warning('HOME not set and no passwd entry; using %s',
+                       _fallback_home[0])
+    return _fallback_home[0]
 
 
 # configuration
