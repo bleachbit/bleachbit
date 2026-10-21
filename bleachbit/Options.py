@@ -127,6 +127,25 @@ def _option_sort_key(option_name):
     return (1, 0, option_name.lower(), option_name)
 
 
+# A leading space continues the previous value, ; and # comment out
+_INVALID_KEY = re.compile(r'[\r\n=]|^[\s;#\[]|\s$')
+
+
+def _check_key(key):
+    """Refuse a key that would be read back as another line or option"""
+    if _INVALID_KEY.search(key):
+        raise ValueError(f'invalid option key: {key!r}')
+
+
+def _warning_key(key):
+    """Encode a warning key, which may carry a path, so that it is read
+    back as the one option it was written as"""
+    key = key.replace('=', '%3D').replace('\r', '%0D').replace('\n', '%0A')
+    if key.startswith('['):
+        key = '%5B' + key[1:]
+    return key
+
+
 def path_to_option(pathname):
     """Change a pathname to a .ini option name (a key)"""
     # On Windows change to lowercase and use backwards slashes.
@@ -624,6 +643,7 @@ class Options:
     def get_warning_preference(self, key):
         """Return whether a specific warning is already confirmed."""
         section = "warnings"
+        key = _warning_key(key)
         if not self.config.has_section(section):
             return False
         if not self.config.has_option(section, key):
@@ -637,6 +657,7 @@ class Options:
     def remember_warning_preference(self, key):
         """Persist that a specific warning was confirmed once."""
         section = "warnings"
+        key = _warning_key(key)
         with self._flush_lock:
             if not self.config.has_section(section):
                 self.config.add_section(section)
@@ -772,6 +793,7 @@ class Options:
         """Set a general option"""
         assert isinstance(key, str), f"key must be a string: {key}"
         assert isinstance(section, str), f"section must be a string: {section}"
+        _check_key(key)
         override_key = (section, key)
         if override_key not in self.overrides:
             value = str(value)
@@ -811,9 +833,9 @@ class Options:
     def set_hashpath(self, pathname, hashvalue):
         """Remember the hash of a path"""
         option = path_to_option(pathname)
-        if ('=' in option or '\n' in option or '\r' in option
-                or option != option.strip()):
-            # ConfigParser cannot read such a key back unchanged
+        if _INVALID_KEY.search(option):
+            # ConfigParser cannot read such a key back unchanged, and one
+            # odd file name must not stop the other cleaners from loading
             logger.warning("Cannot remember the hash of this path: %r",
                            pathname)
             return
@@ -864,6 +886,9 @@ class Options:
 
     def set_language(self, langid, value):
         """Set the value for a locale (whether to preserve it)"""
+        if _INVALID_KEY.search(langid):
+            logger.warning("Cannot remember the language: %r", langid)
+            return
         with self._flush_lock:
             if not self.config.has_section('preserve_languages'):
                 self.config.add_section('preserve_languages')
@@ -881,6 +906,7 @@ class Options:
             option = parent
             if child is not None:
                 option = option + "." + child
+            _check_key(option)
             if self.config.has_option('tree', option) and not value:
                 self.config.remove_option('tree', option)
             else:

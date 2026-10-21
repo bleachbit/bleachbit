@@ -12,6 +12,7 @@ Create cleaners from CleanerML (markup language)
 # standard library
 import logging
 import os
+import re
 import sys
 import time
 import xml.etree.ElementTree
@@ -206,7 +207,7 @@ class CleanerML:
 
     def handle_cleaner(self, cleaner):
         """<cleaner> element"""
-        self.cleaner.id = cleaner.attrib.get('id', '')
+        self.cleaner.id = _checked_id(cleaner.attrib.get('id', ''))
         if not self.os_match(cleaner.attrib.get('os', '')):
             return
 
@@ -268,7 +269,7 @@ class CleanerML:
         """<option> element"""
         if not self.os_match(option.attrib.get('os', '')):
             return
-        self.option_id = option.attrib.get('id', '')
+        self.option_id = _checked_id(option.attrib.get('id', ''))
         self.option_description = None
         self.option_name = None
 
@@ -461,6 +462,16 @@ def is_trusted_cleaner(pathname):
         if path_startswith(pathname, trusted_dir):
             return True
     return False
+
+
+_ID_RE = re.compile(r'[A-Za-z0-9_.-]*')
+
+
+def _checked_id(value):
+    """Return a cleaner or option id, which becomes a configuration key"""
+    if not _ID_RE.fullmatch(value):
+        raise RuntimeError(f'invalid id: {value!r}')
+    return value
 
 
 def load_cleaners(cb_progress=lambda x: None, allow_local=True):

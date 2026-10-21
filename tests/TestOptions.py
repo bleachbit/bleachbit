@@ -107,6 +107,35 @@ check_online_updates=True
                 keys.append(line.split('=')[0].strip())
         return keys
 
+    def test_set_rejects_invalid_key(self):
+        """A key that would read back as another line or option is refused"""
+        options = bleachbit.Options.options
+        for key in ('a\nb', 'a=b', '[x]', 'a\rb', ' a', 'a ', ';a', '#a'):
+            with self.subTest(key=key):
+                with self.assertRaises(ValueError):
+                    options.set(key, 'v')
+                with self.assertRaises(ValueError):
+                    options.set_tree(key, None, True)
+                # A locale name comes from the system, so it is skipped
+                options.set_language(key, True)
+                self.assertFalse(options.get_language(key))
+                # A warning key may carry a path, so it is encoded instead
+                options.remember_warning_preference(key)
+                self.assertTrue(options.get_warning_preference(key))
+        options.set_tree('ok.key', 'child', True)
+        options.set_tree('ok.key', 'child', False)
+
+    def test_set_hashpath_skips_invalid_key(self):
+        """A path that cannot be a key is logged and skipped, not raised"""
+        options = bleachbit.Options.options
+        bad = os.path.join(self.tempdir, 'a=b.xml')
+        with self.assertLogs('bleachbit.Options', level='WARNING'):
+            options.set_hashpath(bad, 'abc')
+        self.assertIsNone(options.get_hashpath(bad))
+        good = os.path.join(self.tempdir, 'ok.xml')
+        options.set_hashpath(good, 'abc')
+        self.assertEqual(options.get_hashpath(good), 'abc')
+
     def test_option_sort_key(self):
         """Unit test for _option_sort_key"""
         self.assertEqual(

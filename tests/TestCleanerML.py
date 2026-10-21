@@ -254,6 +254,28 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                 self.assertEqual(
                     'system', Cleaner.backends['test_same_id'].name)
 
+    def test_load_cleaners_bad_id(self):
+        """A cleaner whose id cannot be a configuration key is skipped"""
+        xml_str = ('<cleaner id="{cid}"><label>L</label>'
+                   '<option id="o"><label>O</label><description>D</description>'
+                   '<action command="delete" search="file" path="{base}/none"/>'
+                   '</option></cleaner>')
+        self.addCleanup(Cleaner.backends.pop, 'test_good_id', None)
+        base = self.mkdtemp(prefix='bleachbit-cleanerml-bad-id')
+        personal = self.mkdir(os.path.join(base, 'personal'))
+        os.chmod(personal, 0o700)
+        for name, cid in (('bad.xml', 'a=b'), ('good.xml', 'test_good_id')):
+            fn = os.path.join(personal, name)
+            self.write_file(fn, text=xml_str.format(cid=cid, base=base))
+            os.chmod(fn, 0o600)
+        with mock.patch.multiple(bleachbit, personal_cleaners_dir=personal,
+                                 system_cleaners_dir=os.path.join(base, 'x'),
+                                 local_cleaners_dir=None), \
+                self.assertLogs('bleachbit.CleanerML', level='ERROR'):
+            list(load_cleaners())
+        self.assertIn('test_good_id', Cleaner.backends)
+        self.assertNotIn('a=b', Cleaner.backends)
+
     def test_load_cleaners_invalid_utf8(self):
         """Unit test for load_cleaners() with invalid UTF-8 encoding"""
         pcd = bleachbit.personal_cleaners_dir
