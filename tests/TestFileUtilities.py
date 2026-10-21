@@ -1021,7 +1021,11 @@ State=AAAA/wA...
         e = PermissionError(13, 'Access is denied', path)
         if IS_WINDOWS:
             e.winerror = 5
-        with unittest.mock.patch('os.remove', side_effect=e):
+            # delete() removes through a checked handle on Windows
+            remove = 'bleachbit.Windows.remove_file'
+        else:
+            remove = 'os.remove'
+        with unittest.mock.patch(remove, side_effect=e):
             with self.assertRaises(PermissionError):
                 delete(path, shred=False)
         self.assertExists(path)
@@ -1137,11 +1141,12 @@ State=AAAA/wA...
         self.assertIn(f'of {path}:', cm.output[0])
         self.assertNotExists(path)
 
-        # When os.remove() also fails (e.g. a locked file), do not emit a
+        # When the removal also fails (e.g. a locked file), do not emit a
         # duplicate overwrite warning before raising the removal error.
         path2 = self.write_file('test_delete_shred_both_fail', b'secret')
+        remove = 'bleachbit.Windows.remove_file' if IS_WINDOWS else 'os.remove'
         with unittest.mock.patch('bleachbit.FileUtilities.wipe_contents', side_effect=e), \
-                unittest.mock.patch('os.remove', side_effect=e), \
+                unittest.mock.patch(remove, side_effect=e), \
                 unittest.mock.patch('bleachbit.FileUtilities.logger.warning') as mock_warn:
             with self.assertRaises(PermissionError):
                 delete(path2, shred=True)

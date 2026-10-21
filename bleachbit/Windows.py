@@ -101,6 +101,8 @@ _WINDOWS_SYSTEM_VAR_RE = re.compile(
 
 _delete_parent_lock_handle = None
 _delete_parent_lock_key = None
+# Final path of the locked parent; leaf handles are checked against it
+_delete_parent_lock_final = None
 
 
 class _POINT(ctypes.Structure):
@@ -608,6 +610,8 @@ def _close_delete_parent_lock():
     global _delete_parent_lock_handle
     # pylint: disable-next=global-statement
     global _delete_parent_lock_key
+    # pylint: disable-next=global-statement
+    global _delete_parent_lock_final
     if _delete_parent_lock_handle is not None:
         logger.debug('Closing parent lock handle for %s',
                      _delete_parent_lock_key)
@@ -615,6 +619,7 @@ def _close_delete_parent_lock():
         handle = _delete_parent_lock_handle
         _delete_parent_lock_handle = None
         _delete_parent_lock_key = None
+        _delete_parent_lock_final = None
         # pylint: disable-next=possibly-used-before-assignment
         win32file.CloseHandle(handle)
 
@@ -659,6 +664,9 @@ def _kernel32_api():
     kernel32.GetFileInformationByHandle.argtypes = [
         wintypes.HANDLE, wintypes.LPVOID]
     kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    kernel32.SetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD]
+    kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
     return kernel32
 
 
@@ -802,6 +810,138 @@ def directory_final_path(path, follow=False):
         kernel32.CloseHandle(handle)
 
 
+class _FILE_DISPOSITION_INFO(ctypes.Structure):
+    _fields_ = [('DeleteFile', ctypes.c_ubyte)]
+
+
+class _FILE_DISPOSITION_INFO_EX(ctypes.Structure):
+    _fields_ = [('Flags', wintypes.DWORD)]
+
+
+def check_leaf_handle(handle, path):
+    """Refuse a handle opened by path that left the locked parent
+
+    The lock keeps the parent from being renamed, not from being made a
+    junction once it is empty, so what the path reached is compared with
+    where the lock says it is.
+    """
+    if _delete_parent_lock_final is None:
+        return
+    if os.path.normcase(_delete_parent_directory(path)) != \
+            _delete_parent_lock_key:
+        return
+    # The handle spells the leaf by its long name, like the parent
+    plain = FileUtilities.strip_trailing_sep(
+        FileUtilities.extended_path_undo(path))
+    name = os.path.basename(FileUtilities.extended_path_undo(
+        _long_path(FileUtilities.extended_path(plain), path)))
+    expected = _delete_parent_lock_final.rstrip('\\') + '\\' + name
+    final = _final_path_by_handle(handle, path)
+    if os.path.normcase(final) != os.path.normcase(expected):
+        logger.debug('%s resolves to %s, not %s', path, final, expected)
+        raise OSError(errno.EACCES,
+                      "Refusing to act through a directory link", path)
+
+
+class _FILE_BASIC_INFO(ctypes.Structure):
+    _fields_ = [('CreationTime', ctypes.c_longlong),
+                ('LastAccessTime', ctypes.c_longlong),
+                ('LastWriteTime', ctypes.c_longlong),
+                ('ChangeTime', ctypes.c_longlong),
+                ('FileAttributes', wintypes.DWORD)]
+
+
+def clear_readonly(handle, path):
+    """Clear the read-only attribute through handle, opened with
+    FILE_WRITE_ATTRIBUTES; return whether it was set"""
+    attrs, _tag = _handle_attributes_and_tag(handle, path)
+    if not attrs & win32con.FILE_ATTRIBUTE_READONLY:
+        return False
+    # Zero times leave them unchanged, and so would zero attributes
+    info = _FILE_BASIC_INFO(0, 0, 0, 0,
+                            attrs & ~win32con.FILE_ATTRIBUTE_READONLY
+                            or win32con.FILE_ATTRIBUTE_NORMAL)
+    if not _kernel32_api().SetFileInformationByHandle(
+            handle, 0, ctypes.byref(info), ctypes.sizeof(info)):
+        raise _last_error(path)
+    return True
+
+
+def _open_leaf(path, access):
+    """Open path as itself with access, checked against the parent lock"""
+    kernel32 = _kernel32_api()
+    handle = kernel32.CreateFileW(
+        FileUtilities.extended_path(path),
+        access | 0x80,  # FILE_READ_ATTRIBUTES
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE |
+        win32con.FILE_SHARE_DELETE,
+        None, win32con.OPEN_EXISTING,
+        win32con.FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        None)
+    if handle is None or handle == INVALID_HANDLE_VALUE:
+        raise _last_error(path)
+    try:
+        check_leaf_handle(handle, path)
+    except BaseException:
+        kernel32.CloseHandle(handle)
+        raise
+    return handle
+
+
+def remove_file(path):
+    """Delete a file, link or empty directory through a checked handle
+
+    Stands in for os.remove() and os.rmdir() under the parent lock, which
+    would look the path up again.
+    """
+    kernel32 = _kernel32_api()
+    handle = _open_leaf(path, 0x10000)  # DELETE
+    try:
+        # POSIX semantics drop the name at once, as os.remove() does,
+        # even while another handle holds the file open; older systems
+        # and file systems only know delete-on-close
+        info_ex = _FILE_DISPOSITION_INFO_EX(0x1 | 0x2)
+        if kernel32.SetFileInformationByHandle(
+                handle, 21, ctypes.byref(info_ex), ctypes.sizeof(info_ex)):
+            return
+        # ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER
+        if ctypes.get_last_error() not in (50, 87):
+            raise _last_error(path)
+        info = _FILE_DISPOSITION_INFO(1)
+        if not kernel32.SetFileInformationByHandle(
+                handle, 4, ctypes.byref(info), ctypes.sizeof(info)):
+            raise _last_error(path)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def rename_in_place(src, dst):
+    """Rename src to dst, in the same directory, through a checked handle"""
+    kernel32 = _kernel32_api()
+    name = os.path.basename(FileUtilities.extended_path_undo(dst))
+    handle = _open_leaf(src, 0x10000)  # DELETE
+    try:
+        if _delete_parent_lock_final is not None and os.path.normcase(
+                _delete_parent_directory(src)) == _delete_parent_lock_key:
+            new = _delete_parent_lock_final.rstrip('\\') + '\\' + name
+        else:
+            new = FileUtilities.extended_path(dst)
+
+        class _FILE_RENAME_INFO(ctypes.Structure):
+            _fields_ = [('Flags', wintypes.DWORD),
+                        ('RootDirectory', wintypes.HANDLE),
+                        ('FileNameLength', wintypes.DWORD),
+                        ('FileName', ctypes.c_wchar * (len(new) + 1))]
+        info = _FILE_RENAME_INFO()
+        info.FileNameLength = len(new) * 2
+        info.FileName = new
+        if not kernel32.SetFileInformationByHandle(
+                handle, 3, ctypes.byref(info), ctypes.sizeof(info)):
+            raise _last_error(src)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def open_nofollow_fd(path, flags, _mode=0o600):
     """os.open() that refuses a link at path itself
 
@@ -834,6 +974,7 @@ def open_nofollow_fd(path, flags, _mode=0o600):
         if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
                 tag & IO_REPARSE_TAG_NAME_SURROGATE:
             raise OSError(errno.EACCES, 'refusing to open a link', path)
+        check_leaf_handle(handle, path)
         # the descriptor owns the handle from here
         fd = msvcrt.open_osfhandle(handle, flags & os.O_APPEND)
     except BaseException:
@@ -901,6 +1042,7 @@ def _check_delete_parent_path(handle, pathname, top=None):
         raise OSError(errno.EACCES,
                       "Refusing to delete through a directory link",
                       pathname)
+    return final
 
 
 def _lock_delete_parent(pathname, top=None):
@@ -915,6 +1057,8 @@ def _lock_delete_parent(pathname, top=None):
     global _delete_parent_lock_handle
     # pylint: disable-next=global-statement
     global _delete_parent_lock_key
+    # pylint: disable-next=global-statement
+    global _delete_parent_lock_final
     parent = _delete_parent_directory(pathname)
     parent_key = os.path.normcase(parent)
     if _delete_parent_lock_handle is not None and _delete_parent_lock_key == parent_key:
@@ -953,13 +1097,14 @@ def _lock_delete_parent(pathname, top=None):
                       pathname)
     try:
         _check_delete_parent(handle, pathname)
-        _check_delete_parent_path(handle, pathname, top)
+        final = _check_delete_parent_path(handle, pathname, top)
     except Exception:
         win32file.CloseHandle(handle)
         raise
     logger.debug('Opened parent lock handle for %s', parent_key)
     _delete_parent_lock_handle = handle
     _delete_parent_lock_key = parent_key
+    _delete_parent_lock_final = final
 
 
 def with_parent_lock(pathname, func, *args, top=None, **kwargs):

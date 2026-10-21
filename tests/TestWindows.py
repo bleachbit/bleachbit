@@ -19,6 +19,7 @@ import itertools
 import os
 import platform
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -271,6 +272,27 @@ class WindowsLinksMixIn():
         link_path = Path(linkname)
         self.assertTrue(link_path.is_symlink())
         self.assertTrue(link_path.is_file())
+
+    def _set_mount_point(self, directory, target):
+        """Turn an existing empty directory into a junction, as an attacker"""
+        subst = ('\\??\\' + target).encode('utf-16-le')
+        prnt = target.encode('utf-16-le')
+        names = subst + b'\0\0' + prnt + b'\0\0'
+        data = struct.pack('<HHHH', 0, len(subst), len(subst) + 2,
+                           len(prnt)) + names
+        buf = struct.pack('<IHH', 0xA0000003, len(data), 0) + data
+        win = bleachbit.Windows
+        handle = win.win32file.CreateFile(
+            directory, win.win32con.GENERIC_WRITE,
+            win.win32con.FILE_SHARE_READ | win.win32con.FILE_SHARE_WRITE |
+            win.win32con.FILE_SHARE_DELETE, None, win.win32con.OPEN_EXISTING,
+            win.win32con.FILE_FLAG_BACKUP_SEMANTICS | 0x00200000, None)
+        try:
+            # FSCTL_SET_REPARSE_POINT
+            win.win32file.DeviceIoControl(handle, 0x900A4, buf, None)
+        finally:
+            handle.Close()
+        self.assertTrue(Windows.is_junction(directory))
 
     def _create_win_hard_link(self, target, linkname):
         """Create a hard link to a file"""
@@ -1149,6 +1171,118 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             Windows._lock_delete_parent(pathname, pinned)
         self.assertEqual(cm.exception.errno, errno.EACCES)
         self.assertIsNone(Windows._delete_parent_lock_handle)
+
+    def test_clear_readonly_only_attribute(self):
+        """Read-only as the only attribute is cleared too"""
+        filename = self.write_file(os.path.join(self.mkdtemp(), 'ro'))
+        # pylint: disable-next=possibly-used-before-assignment
+        win32api.SetFileAttributes(filename, win32con.FILE_ATTRIBUTE_READONLY)
+        # pylint: disable-next=protected-access
+        handle = Windows._open_leaf(filename, 0x100)  # FILE_WRITE_ATTRIBUTES
+        try:
+            self.assertTrue(Windows.clear_readonly(handle, filename))
+            self.assertFalse(Windows.clear_readonly(handle, filename))
+        finally:
+            # pylint: disable-next=protected-access
+            Windows._kernel32_api().CloseHandle(handle)
+        self.assertEqual(win32api.GetFileAttributes(filename),
+                         win32con.FILE_ATTRIBUTE_NORMAL)
+
+    def test_remove_file(self):
+        """remove_file() deletes files, links and empty directories"""
+        dirname = self.mkdtemp(prefix='bleachbit-remove-file')
+        filename = self.write_file(os.path.join(dirname, 'f'))
+        Windows.remove_file(filename)
+        self.assertNotExists(filename)
+        sub = os.path.join(dirname, 'sub')
+        os.mkdir(sub)
+        inside = os.path.join(sub, 'x')
+        common.touch_file(inside)
+        with self.assertRaises(OSError) as cm:
+            Windows.remove_file(sub)
+        self.assertEqual(cm.exception.winerror, 145)
+        Windows.remove_file(inside)
+        Windows.remove_file(sub)
+        self.assertNotExists(sub)
+        target = self.mkdtemp(prefix='bleachbit-remove-target')
+        keep = os.path.join(target, 'keep')
+        common.touch_file(keep)
+        junction = os.path.join(dirname, 'j')
+        self._create_win_junction(target, junction)
+        Windows.remove_file(junction)
+        self.assertNotLExists(junction)
+        self.assertExists(keep)
+        # A handle with delete sharing keeps the file, not its name
+        shared = self.write_file(os.path.join(dirname, 'shared'))
+        shared_dir = os.path.dirname(shared)
+        handle = Windows.win32file.CreateFile(
+            shared, Windows.win32con.GENERIC_READ,
+            Windows.win32con.FILE_SHARE_READ |
+            Windows.win32con.FILE_SHARE_WRITE |
+            Windows.win32con.FILE_SHARE_DELETE, None,
+            Windows.win32con.OPEN_EXISTING, 0, None)
+        try:
+            Windows.remove_file(shared)
+            self.assertNotExists(shared)
+            self.assertEqual(
+                [n for n in os.listdir(shared_dir) if n == 'shared'], [])
+        finally:
+            handle.Close()
+        held = self.write_file(os.path.join(dirname, 'held'))
+        with open(held, 'rb'):
+            with self.assertRaises(PermissionError) as cm:
+                Windows.remove_file(held)
+        self.assertEqual(cm.exception.winerror, 32)
+        renamed = os.path.join(dirname, 'renamed')
+        Windows.rename_in_place(held, renamed)
+        self.assertNotExists(held)
+        self.assertExists(renamed)
+
+    def test_leaf_check_short_name(self):
+        """Under the lock a leaf named by its 8.3 name is still itself"""
+        dirname = self.mkdtemp(prefix='bleachbit-leaf-short')
+        filename = self.write_file(os.path.join(dirname, 'longleafname.txt'))
+        buf = ctypes.create_unicode_buffer(32768)
+        if not ctypes.windll.kernel32.GetShortPathNameW(
+                filename, buf, len(buf)) or buf.value == filename:
+            self.skipTest('no 8.3 names on this volume')
+        Windows._lock_delete_parent(filename)
+        try:
+            handle = Windows._open_leaf(buf.value, 0x80)
+            Windows._kernel32_api().CloseHandle(handle)
+        finally:
+            Windows._close_delete_parent_lock()
+
+    def test_checked_handles_refuse_replaced_parent(self):
+        """Under the lock a parent turned into a junction is refused"""
+        base = self.mkdtemp(prefix='bleachbit-lock-swap')
+        parent = os.path.join(base, 'parent')
+        os.mkdir(parent)
+        target = os.path.join(base, 'target')
+        os.mkdir(target)
+        victim = self.write_file(os.path.join(target, 'victim'), b'victim')
+        pathname = os.path.join(parent, 'victim')
+        common.touch_file(pathname)
+        Windows._lock_delete_parent(pathname, base)
+        try:
+            Windows.remove_file(pathname)
+            self.assertNotExists(pathname)
+            # the lock stops a rename of the parent, not this
+            self._set_mount_point(parent, target)
+            self.assertExists(pathname)
+            calls = (lambda: Windows.remove_file(pathname),
+                     lambda: Windows.rename_in_place(
+                         pathname, os.path.join(parent, 'moved')),
+                     lambda: Windows.open_nofollow_fd(
+                         pathname, os.O_RDWR | os.O_TRUNC))
+            for call in calls:
+                with self.assertRaises(OSError) as cm:
+                    call()
+                self.assertEqual(cm.exception.errno, errno.EACCES)
+            with open(victim, 'rb') as f:
+                self.assertEqual(f.read(), b'victim')
+        finally:
+            Windows._close_delete_parent_lock()
 
     def test_delete_registry_key(self):
         """Unit test for delete_registry_key"""

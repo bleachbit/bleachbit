@@ -393,8 +393,12 @@ def wipe_name(pathname1, dir_fd=None):
         if _lexists(pathname2, dir_fd):
             continue
         try:
-            os.rename(pathname1, pathname2,
-                      src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            if IS_WINDOWS:
+                # Through a handle checked against the parent lock
+                bleachbit.Windows.rename_in_place(pathname1, pathname2)
+            else:
+                os.rename(pathname1, pathname2,
+                          src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
             break
         except OSError as e:
             if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):

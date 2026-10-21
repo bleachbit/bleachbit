@@ -100,9 +100,17 @@ def _delete_path(path, delete_func, dir_fd=None, top=None):
     Delete a path with parent lock if on Windows.
     """
     if IS_WINDOWS:
+        # Through a handle checked against the lock, not a second lookup
         return bleachbit.Windows.with_parent_lock(
-            path, delete_func, path, top=top)
+            path, bleachbit.Windows.remove_file, path, top=top)
     return delete_func(path, dir_fd=dir_fd)
+
+
+def _remove(path, dir_fd=None):
+    """os.remove(), through a checked handle under the Windows parent lock"""
+    if IS_WINDOWS:
+        return bleachbit.Windows.remove_file(path)
+    return os.remove(path, dir_fd=dir_fd)
 
 
 def _run_with_delete_lock(path, func, top=None):
@@ -941,7 +949,7 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
             overwrite_err = e
     if shred:
         # wipe name
-        os.remove(wipe_name(path, dir_fd), dir_fd=dir_fd)
+        _remove(wipe_name(path, dir_fd), dir_fd)
         if overwrite_err is not None:
             # Warn only when the file was still removed; if os.remove() also
             # failed (e.g. a locked file), the caller reports that failure.
@@ -954,7 +962,7 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
         return True
     # Code below is shred == False
     try:
-        os.remove(path, dir_fd=dir_fd)
+        _remove(path, dir_fd)
     except PermissionError as e:
         if IS_WINDOWS and hasattr(e, 'winerror'):
             if e.winerror == 32:
@@ -966,7 +974,7 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
             if e.errno == errno.EACCES and e.winerror == 5 and \
                     _remove_windows_readonly(path):
                 # If read-only attribute was removed, try again.
-                os.remove(path)
+                _remove(path)
                 return True
         raise
     except WindowsError as e:
@@ -1130,8 +1138,10 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None, top=None):
                         # TRANSLATORS: Log message where %s is the pathname.
                         logger.info(_("Device or resource is busy: %s"), path)
                     return False
-                if IS_WINDOWS and errno.EACCES == e.errno:
-                    # On Windows, read-only directories cause Access Denied
+                if IS_WINDOWS and errno.EACCES == e.errno and \
+                        getattr(e, 'winerror', None) == 5:
+                    # On Windows, read-only directories cause Access Denied;
+                    # a guard's refusal has no winerror and stands
                     if _remove_windows_readonly(delpath):
                         _delete_path(delpath, os.rmdir, top=top)
                     else:

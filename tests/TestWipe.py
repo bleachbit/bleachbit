@@ -22,7 +22,7 @@ import psutil
 import bleachbit
 from bleachbit.FileUtilities import FilesystemInfo, get_filesystem_type
 from bleachbit.Options import options
-from bleachbit import IS_MAC, Wipe
+from bleachbit import IS_MAC, IS_WINDOWS, Wipe
 from bleachbit.Wipe import (
     detect_orphaned_wipe_files,
     sync,
@@ -463,11 +463,15 @@ class WipeTestCase(common.BleachbitTestCase):
         expected = os.path.join(self.tempdir, 'good')
 
         bad_list = ['bad.', 'bad ', 'COM1', 'bad?']
-        with mock.patch.object(Wipe, 'IS_WINDOWS', True), \
-                mock.patch.object(
-                    Wipe,
-                    '__random_string',
-                    side_effect=bad_list + ['good']):
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.object(Wipe, 'IS_WINDOWS', True))
+            stack.enter_context(mock.patch.object(
+                Wipe, '__random_string', side_effect=bad_list + ['good']))
+            if not IS_WINDOWS:
+                # The Windows rename goes through a handle
+                stack.enter_context(mock.patch(
+                    'bleachbit.Windows.rename_in_place',
+                    side_effect=os.rename))
             newname = wipe_name(filename)
 
         self.assertEqual(expected, newname)
@@ -496,14 +500,19 @@ class WipeTestCase(common.BleachbitTestCase):
                 filename = self.write_file(f'orig{errnum}')
                 expected = os.path.join(self.tempdir, f'fail{errnum}')
                 rename_error = OSError(errnum, os.strerror(errnum))
+                if IS_WINDOWS:
+                    rename_patch = mock.patch(
+                        'bleachbit.Windows.rename_in_place',
+                        side_effect=rename_error)
+                else:
+                    rename_patch = mock.patch.object(
+                        Wipe.os, 'rename', side_effect=rename_error)
 
                 self.assertNotExists(expected)
                 with mock.patch.object(
                         Wipe, '__random_string',
                         return_value=f'fail{errnum}'), \
-                        mock.patch.object(
-                            Wipe.os, 'rename',
-                            side_effect=rename_error) as rename_mock:
+                        rename_patch as rename_mock:
                     newname = wipe_name(filename)
 
                 self.assertEqual(filename, newname)

@@ -97,7 +97,6 @@ from win32file import (CreateFile, CreateFileW,
                        CloseHandle, GetDriveType,
                        GetVolumePathName, GetVolumeNameForVolumeMountPoint,
                        GetFileSize, GetFileAttributesW,
-                       SetFileAttributesW,
                        DeviceIoControl, SetFilePointer,
                        WriteFile,
                        LockFile, DeleteFile,
@@ -121,7 +120,6 @@ from win32con import (FILE_ATTRIBUTE_ENCRYPTED,
                       FILE_ATTRIBUTE_COMPRESSED,
                       FILE_ATTRIBUTE_SPARSE_FILE,
                       FILE_ATTRIBUTE_HIDDEN,
-                      FILE_ATTRIBUTE_READONLY,
                       FILE_FLAG_RANDOM_ACCESS,
                       FILE_FLAG_NO_BUFFERING,
                       FILE_FLAG_WRITE_THROUGH,
@@ -133,6 +131,7 @@ from bleachbit import IS_WINDOWS
 from bleachbit.FileUtilities import extended_path, extended_path_undo, pywinerror
 
 FILE_READ_ATTRIBUTES = 0x80
+FILE_WRITE_ATTRIBUTES = 0x100
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 IO_REPARSE_TAG_NAME_SURROGATE = 0x20000000
 
@@ -559,6 +558,9 @@ def open_file(file_name, mode=GENERIC_READ):
         if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
                 tag & IO_REPARSE_TAG_NAME_SURROGATE:
             raise OSError(errno.EACCES, 'refusing to wipe a link', file_name)
+        # pylint: disable-next=import-outside-toplevel
+        from bleachbit import Windows
+        Windows.check_leaf_handle(int(handle), file_name)
     except BaseException:
         CloseHandle(handle)
         raise
@@ -1167,6 +1169,10 @@ def wipe_extent_by_defrag(volume_handle, lcn_start, lcn_end, cluster_size,
                              FILE_ATTRIBUTE_HIDDEN |
                              FILE_FLAG_OPEN_REPARSE_POINT, None)
     try:
+        # The emptied folder may have become a junction meanwhile
+        # pylint: disable-next=import-outside-toplevel
+        from bleachbit import Windows
+        Windows.check_leaf_handle(int(file_handle), tmp_file_path)
         # In a compressed folder the file is compressed too, and NTFS stores
         # compressed zeros without any clusters to move.
         if GetFileAttributesW(tmp_file_path) & FILE_ATTRIBUTE_COMPRESSED:
@@ -1301,10 +1307,15 @@ def file_wipe(file_name):
         # logger.debug('Original extents: %s', orig_extents)
 
         volume_handle = obtain_readwrite(volume)
-        attrs = GetFileAttributesW(file_name)
-        if attrs & FILE_ATTRIBUTE_READONLY:
-            # Remove read-only attribute to avoid "access denied" in CreateFileW().
-            SetFileAttributesW(file_name, attrs & ~FILE_ATTRIBUTE_READONLY)
+        # Clear read-only through a checked handle, not the name, so
+        # CreateFileW() for writing works
+        file_handle = open_file(file_name, FILE_WRITE_ATTRIBUTES)
+        refuse_hard_link(file_handle, file_name, identity)
+        # pylint: disable-next=import-outside-toplevel
+        from bleachbit import Windows
+        Windows.clear_readonly(int(file_handle), file_name)
+        CloseHandle(file_handle)
+        file_handle = None
         file_handle = open_file(file_name, GENERIC_READ | GENERIC_WRITE)
         refuse_hard_link(file_handle, file_name, identity)
 
