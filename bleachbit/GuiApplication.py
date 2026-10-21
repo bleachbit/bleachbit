@@ -72,6 +72,13 @@ class Bleachbit(Gtk.Application):
         if shred_paths:
             # The paths would never reach an already running instance
             flags |= Gio.ApplicationFlags.NON_UNIQUE
+        if IS_WINDOWS:
+            if Windows.shell.IsUserAnAdmin():
+                # The session bus is shared with unelevated processes:
+                # NON_UNIQUE drops only the well-known name, so keep the
+                # elevated instance off the bus altogether
+                flags |= Gio.ApplicationFlags.NON_UNIQUE
+                os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
         Gtk.Application.__init__(
             self, application_id=application_id, flags=flags)
         GLib.set_prgname('org.bleachbit.BleachBit')
