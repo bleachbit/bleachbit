@@ -653,14 +653,40 @@ class ActionTestCase(common.BleachbitTestCase):
                     self.assertEqual(tops[subdir], dirname)
                 # The walked directory is not below itself
                 self.assertIsNone(tops.get(dirname))
-        # A single file or a glob match is not found by walking a directory
+        # A single file or a glob match is not found by walking a directory;
+        # on Windows the parent lock judges it from the named directory
         for search, path in (('file', filename),
                              ('glob', os.path.join(subdir, 'f*'))):
             with self.subTest(search=search):
                 action_str = f'<action command="delete" search="{search}" path="{path}" />'
                 tops = {cmd.path: cmd.top
                         for cmd in _action_str_to_commands(action_str)}
-                self.assertEqual(tops, {filename: None})
+                self.assertEqual(tops, {filename: subdir if IS_WINDOWS
+                                        else None})
+                if IS_WINDOWS:
+                    self.assertIsNotNone(tops[filename].ident)
+
+    @common.skipUnlessWindows
+    def test_glob_pins_directory_once(self):
+        """A glob pins its directory once for all its matches"""
+        dirname = self.mkdtemp(prefix='bleachbit-glob-pin')
+        for i in range(3):
+            common.touch_file(os.path.join(dirname, f'file{i}'))
+        action_str = ('<action command="delete" search="glob" '
+                      f'path={quoteattr(os.path.join(dirname, "file*"))} />')
+        with mock.patch('bleachbit.FileUtilities.pin_top',
+                        wraps=FileUtilities.pin_top) as mock_pin:
+            cmds = list(_action_str_to_commands(action_str))
+        self.assertEqual(mock_pin.call_count, 1)
+        self.assertEqual(len(cmds), 3)
+        self.assertEqual(len({id(cmd.top) for cmd in cmds}), 1)
+        self.assertIsNotNone(cmds[0].top.ident)
+        # A directory that could not be pinned is tried again
+        with mock.patch('bleachbit.FileUtilities.pin_top',
+                        return_value=None) as mock_pin:
+            cmds = list(_action_str_to_commands(action_str))
+        self.assertEqual(mock_pin.call_count, 3)
+        self.assertEqual([cmd.top for cmd in cmds], [None] * 3)
 
     def test_walk_top_link_not_walked(self):
         """A walked directory that is a link is skipped, not followed"""
@@ -684,6 +710,80 @@ class ActionTestCase(common.BleachbitTestCase):
         self.assertEqual(
             [cmd.path for cmd in _action_str_to_commands(action_str)], [link])
         self.assertExists(os.path.join(target, 'file'))
+
+    @common.skipIfWindows
+    def test_sandbox_glob_and_file_pinned(self):
+        """glob and file searches in a sandboxed app refuse a planted link"""
+        home = self.mkdtemp(prefix='bleachbit-sandbox-home')
+        app = os.path.join(home, '.var', 'app', 'org.example.App')
+        profile = os.path.join(app, '.mozilla', 'firefox', 'P')
+        os.makedirs(profile)
+        outside = self.mkdir(os.path.join(home, '.config', 'Code'))
+        secret = self.write_file(os.path.join(outside, 'settings.json'))
+        os.symlink(outside, os.path.join(profile, 'bookmarkbackups'))
+        store = self.mkdir(os.path.join(profile, 'sessionstore'))
+        real = self.write_file(os.path.join(store, 'a.json'))
+        with mock.patch('os.path.expanduser',
+                        side_effect=lambda p: p.replace('~', home, 1)):
+            pattern = os.path.join(app, '.mozilla', 'firefox', '*',
+                                   'bookmarkbackups', '*.json')
+            action_str = (f'<action command="delete" search="glob"'
+                          f' path="{pattern}"/>')
+            self.assertEqual([], list(_action_str_to_commands(action_str)))
+            pattern = os.path.join(app, '.mozilla', 'firefox', '*',
+                                   'sessionstore', '*.json')
+            action_str = (f'<action command="delete" search="glob"'
+                          f' path="{pattern}"/>')
+            cmds = list(_action_str_to_commands(action_str))
+            self.assertEqual([cmd.path for cmd in cmds], [real])
+            self.assertEqual(cmds[0].top, app)
+            through = os.path.join(profile, 'bookmarkbackups', 'settings.json')
+            action_str = (f'<action command="delete" search="file"'
+                          f' path="{through}"/>')
+            self.assertEqual([], list(_action_str_to_commands(action_str)))
+            # outside a sandbox a user's own glob has no top
+            downloads = self.mkdir(os.path.join(home, 'Downloads'))
+            plain = self.write_file(os.path.join(downloads, 'a.log'))
+            pattern = os.path.join(downloads, '*.log')
+            action_str = (f'<action command="delete" search="glob"'
+                          f' path="{pattern}"/>')
+            cmds = list(_action_str_to_commands(action_str))
+            self.assertEqual([(cmd.path, cmd.top) for cmd in cmds],
+                             [(plain, None)])
+        self.assertExists(secret)
+
+    @common.skipIfWindows
+    def test_sandbox_walk_pinned(self):
+        """walk.* in a sandboxed app refuses a link at any component"""
+        home = self.mkdtemp(prefix='bleachbit-sandbox-walk')
+        app = os.path.join(home, '.var', 'app', 'org.example.App')
+        outside = self.mkdir(os.path.join(home, '.config', 'victim', 'sub'))
+        secret = self.write_file(os.path.join(outside, 'secret'))
+        os.makedirs(os.path.join(app, 'cache', 'real'))
+        real = self.write_file(os.path.join(app, 'cache', 'real', 'x'))
+        # A link at an intermediate component and at the walked leaf
+        os.symlink(outside, os.path.join(app, 'config'))
+        os.symlink(outside, os.path.join(app, 'leaf'))
+        with mock.patch('os.path.expanduser',
+                        side_effect=lambda p: p.replace('~', home, 1)):
+            for search, tail in itertools.product(
+                    ('walk.all', 'walk.files'),
+                    ('config/sub', 'config/sub/', 'leaf', 'leaf/')):
+                with self.subTest(search=search, tail=tail):
+                    action_str = (f'<action command="delete" search="{search}"'
+                                  f' path="{app}/{tail}"/>')
+                    self.assertEqual(
+                        [], list(_action_str_to_commands(action_str)))
+            action_str = (f'<action command="delete" search="walk.all"'
+                          f' path="{app}/cache/"/>')
+            cmds = list(_action_str_to_commands(action_str))
+        self.assertEqual([cmd.path for cmd in cmds],
+                         [real, os.path.join(app, 'cache', 'real')])
+        self.assertEqual({cmd.top for cmd in cmds}, {app})
+        for cmd in cmds:
+            list(cmd.execute(True))
+        self.assertNotExists(real)
+        self.assertExists(secret)
 
     def test_walk_files_cache_survives_early_abandon(self):
         """An abandoned walk.files generator must not poison the cache"""

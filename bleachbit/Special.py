@@ -272,6 +272,7 @@ def delete_chrome_favicons(path):
     """Delete Google Chrome and Chromium favicons not use in in history for bookmarks"""
 
     path_history = os.path.join(os.path.dirname(path), 'History')
+    FileUtilities.check_below(os.path.dirname(path), path_history)
     if os.path.exists(path_history):
         ver = __get_chrome_history(path)
     else:
@@ -519,6 +520,8 @@ def delete_mozilla_favicons(path):
     cmds = ""
 
     places_path = os.path.join(os.path.dirname(path), 'places.sqlite')
+    # A link at the sibling is refused like one at the path itself
+    FileUtilities.check_below(os.path.dirname(path), places_path)
     cmds += f"attach database '{_escape_sqlite_str_literal(places_path)}' as places;"
 
     bookmarked_urls_query = ("select url from {db}moz_places where id in "

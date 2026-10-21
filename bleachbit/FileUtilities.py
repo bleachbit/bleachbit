@@ -639,6 +639,73 @@ def pin_top(path, follow=False):
     return top
 
 
+# Per-app directories that a sandboxed app owns, below the home directory
+_SANDBOX_HOMES = (('.var', 'app'), ('snap',), ('Library', 'Containers'))
+
+
+def sandbox_root(path):
+    """Return the per-app sandbox directory above path, or None
+
+    A Flatpak, snap or macOS App Sandbox app owns ~/.var/app/<id>,
+    ~/snap/<app> or ~/Library/Containers/<id>, so a link it puts there
+    must not reach the rest of the home directory.
+    """
+    home = os.path.expanduser('~')
+    for parts in _SANDBOX_HOMES:
+        base = os.path.join(home, *parts)
+        if not path_startswith(path, base) or path == base:
+            continue
+        rel = os.path.relpath(path, base)
+        app = rel.split(os.sep, 1)[0]
+        if app in (os.curdir, os.pardir) or rel == app:
+            continue
+        return os.path.join(base, app)
+    return None
+
+
+def check_below(top, path):
+    """Refuse a link at or below top on the way to path
+
+    For commands that then open path by name. A link planted before the
+    run is refused; a race is not, which delete() covers with
+    descriptors. top may be a WalkTop, whose identity is checked.
+    """
+    ident = getattr(top, 'ident', None)
+    if isinstance(ident, tuple):
+        st = os.stat(top)
+        if (st.st_dev, st.st_ino) != ident:
+            raise OSError(errno.EACCES, 'top directory was replaced',
+                          str(top))
+    rel = os.path.relpath(path, top)
+    if rel == os.curdir or rel.split(os.sep, 1)[0] == os.pardir:
+        raise ValueError(f'{path} is not below {top}')
+    current = str(top)
+    for part in rel.split(os.sep):
+        current = os.path.join(current, part)
+        try:
+            st = os.lstat(current)
+        except FileNotFoundError:
+            return
+        if stat.S_ISLNK(st.st_mode) or getattr(st, 'st_reparse_tag', 0) & \
+                _IO_REPARSE_TAG_NAME_SURROGATE:
+            raise OSError(errno.EACCES, 'refusing to go through a link',
+                          current)
+
+
+def stable_path_below(top, path):
+    """Return (path, dir_fd) for an opener that takes path by name
+
+    On Linux, with a top, the path runs through a descriptor of its
+    directory, so a link swapped in above the name after check_below()
+    is not followed. Close dir_fd when done; it is None elsewhere.
+    """
+    if top is None or not IS_LINUX or not os.path.isdir('/proc/self/fd'):
+        # Without /proc the name is the only way, as check_below() left it
+        return path, None
+    dir_fd = _open_dir_below(top, os.path.dirname(path))
+    return f'/proc/self/fd/{dir_fd}/{os.path.basename(path)}', dir_fd
+
+
 def _open_dir_below(top, dirname):
     """Return a dir_fd for dirname, following no link below top (POSIX)
 
@@ -991,18 +1058,31 @@ def delete_file(path, shred, dir_fd=None, full_path=None, top=None):
         top=top)
 
 
-def truncate_file(path):
+def truncate_file(path, top=None):
     """Truncate a file to zero length.
 
     Runs under the same parent lock as delete() and refuses a symlink
     (or Windows reparse point) so the truncation is not redirected
-    through a link to another file.
+    through a link to another file. With top, no link below it is
+    followed either, like delete().
     """
     def _truncate():
         # No O_CREAT: if the file went away, do not recreate it as an empty one
-        os.close(_open_nofollow_fd(path, os.O_WRONLY | os.O_TRUNC))
+        flags = os.O_WRONLY | os.O_TRUNC
+        if top is None or not IS_POSIX:
+            if top is not None:
+                # No dir_fd here, so the path is checked under the lock
+                check_below(top, path)
+            os.close(_open_nofollow_fd(path, flags))
+            return
+        dir_fd = _open_dir_below(top, os.path.dirname(path))
+        try:
+            os.close(_open_nofollow_fd(os.path.basename(path), flags,
+                                       dir_fd=dir_fd))
+        finally:
+            os.close(dir_fd)
 
-    _run_with_delete_lock(path, _truncate)
+    _run_with_delete_lock(path, _truncate, top=top)
 
 
 def _file_type(path, dir_fd=None):
@@ -1268,6 +1348,14 @@ def execute_sqlite3(path, cmds):
     import sqlite3
     assert isinstance(path, str)
     assert isinstance(cmds, str)
+    if IS_POSIX:
+        # sqlite3 follows a link at the file
+        try:
+            is_link = stat.S_ISLNK(os.lstat(path).st_mode)
+        except FileNotFoundError:
+            is_link = False
+        if is_link:
+            raise OSError(errno.EACCES, 'refusing to open a link', path)
     try:
         conn = sqlite3.connect(path, timeout=SQLITE_BUSY_TIMEOUT)
     except sqlite3.OperationalError as exc:

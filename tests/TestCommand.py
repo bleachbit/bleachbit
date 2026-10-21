@@ -30,7 +30,7 @@ from unittest import mock
 
 from tests import common
 import bleachbit.Command
-from bleachbit import FileUtilities, IS_WINDOWS
+from bleachbit import FileUtilities, IS_LINUX, IS_WINDOWS
 from bleachbit.Command import Delete, DeleteRecycleBinMetadata, Fail, Function, Shred, Truncate
 from bleachbit.Language import get_text as _
 from bleachbit.Options import options
@@ -284,6 +284,41 @@ class CommandTestCase(common.BleachbitTestCase):
         self.assertGreater(ret['size'], 0)
         self.assertEqual(ret['path'], path)
         self.assertNotExists(path)
+
+    def test_Function_top_refuses_link(self):
+        """A by-name command with a top refuses a link below it"""
+        top = self.mkdtemp(prefix='bleachbit-function-top')
+        outside = self.mkdtemp(prefix='bleachbit-function-outside')
+        secret = self.write_file(os.path.join(outside, 'secret.db'), b'db')
+        link = os.path.join(top, 'link')
+        if IS_WINDOWS:
+            import _winapi
+            _winapi.CreateJunction(outside, link)
+        else:
+            os.symlink(outside, link)
+        pinned = FileUtilities.pin_top(top)
+        through = os.path.join(link, 'secret.db')
+        touched = []
+
+        def func(path):
+            touched.append((path, os.stat(path).st_ino))
+        for cmd in (Function(through, func, 'test', top=pinned),
+                    bleachbit.Command.Ini(through, 's', 'p', top=pinned),
+                    bleachbit.Command.Json(through, 'a', top=pinned),
+                    Truncate(through, top=pinned)):
+            with self.subTest(cmd=str(cmd)):
+                with self.assertRaises(OSError):
+                    list(cmd.execute(True))
+        self.assertEqual(touched, [])
+        with open(secret, 'rb') as f:
+            self.assertEqual(f.read(), b'db')
+        inside = self.write_file(os.path.join(top, 'inside.db'), b'db')
+        list(Function(inside, func, 'test', top=pinned).execute(True))
+        self.assertEqual([ino for _p, ino in touched],
+                         [os.stat(inside).st_ino])
+        if IS_LINUX:
+            # Through a descriptor of the directory
+            self.assertTrue(touched[0][0].startswith('/proc/self/fd/'))
 
     def test_Function_no_collation(self):
         """Unit test for Function with no collation

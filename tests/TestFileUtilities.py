@@ -62,7 +62,9 @@ from bleachbit.FileUtilities import (
     get_filesystem_type,
     getsize,
     getsizedir,
+    check_below,
     pin_top,
+    sandbox_root,
     WalkTop,
     globex,
     guess_overwrite_paths,
@@ -1102,6 +1104,65 @@ State=AAAA/wA...
         self.assertEqual([], list(children_below(top, top=pinned)))
         with open(secret, 'rb') as f:
             self.assertEqual(f.read(), b'secret')
+
+    def test_sandbox_root(self):
+        """sandbox_root() names the per-app directory, not what is above"""
+        home = self.mkdtemp(prefix='bleachbit-sandbox-root')
+        app = os.path.join(home, '.var', 'app', 'org.example.App')
+
+        def expand(path):
+            return path.replace('~', home, 1)
+        with unittest.mock.patch('os.path.expanduser', side_effect=expand):
+            self.assertEqual(sandbox_root(os.path.join(app, 'cache', 'x')),
+                             app)
+            self.assertIsNone(sandbox_root(app))
+            self.assertIsNone(sandbox_root(os.path.join(home, '.var', 'app')))
+            snap = os.path.join(home, 'snap', 'foo')
+            self.assertEqual(sandbox_root(os.path.join(snap, 'common', 'x')),
+                             snap)
+            self.assertIsNone(
+                sandbox_root(os.path.join(home, 'Documents', 'x')))
+
+    def test_check_below(self):
+        """check_below() refuses a link between top and the path"""
+        top = self.mkdir('check-below')
+        sub = self.mkdir(os.path.join(top, 'sub'))
+        inside = self.write_file(os.path.join(sub, 'file'))
+        check_below(top, inside)
+        check_below(top, os.path.join(sub, 'missing'))
+        outside = self.mkdir('check-below-outside')
+        target = self.write_file(os.path.join(outside, 'file'))
+        link = os.path.join(top, 'link')
+        if IS_WINDOWS:
+            self._create_win_junction(outside, link)
+        else:
+            os.symlink(outside, link)
+        with self.assertRaises(OSError) as cm:
+            check_below(top, os.path.join(link, 'file'))
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        with self.assertRaises(ValueError):
+            check_below(top, outside)
+        self.assertExists(target)
+        pinned = pin_top(top)
+        check_below(pinned, inside)
+        # A name that starts with two dots is below top
+        dots = self.mkdir(os.path.join(top, '..dots'))
+        check_below(top, os.path.join(dots, 'file'))
+
+    @common.skipIfWindows
+    def test_truncate_file_top(self):
+        """truncate_file() with top does not go through a link below it"""
+        top = self.mkdir('truncate-top')
+        outside = self.mkdir('truncate-top-outside')
+        secret = self.write_file(os.path.join(outside, 'secret'), b'secret')
+        os.symlink(outside, os.path.join(top, 'link'))
+        with self.assertRaises(OSError):
+            truncate_file(os.path.join(top, 'link', 'secret'), top=top)
+        with open(secret, 'rb') as f:
+            self.assertEqual(f.read(), b'secret')
+        inside = self.write_file(os.path.join(top, 'inside'), b'abc')
+        truncate_file(inside, top=top)
+        self.assertEqual(os.path.getsize(inside), 0)
 
     @common.skipIfWindows
     def test_delete_top_error_filename(self):
