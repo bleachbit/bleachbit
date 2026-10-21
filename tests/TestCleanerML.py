@@ -128,13 +128,32 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                  if option_id == 'memory' for path in action.get_paths()]
         self.assertEqual([memory, os.path.dirname(memory)], paths)
 
+    def test_pot_fragment_one_line(self):
+        """A newline in a string or a translator note cannot add a .pot line"""
+        fragment = pot_fragment('a\nb "c"', 'x.xml', 'note\nmore')
+        self.assertEqual(fragment,
+                         '#. note more\n#: x.xml\nmsgid "a\\nb \\"c\\""\n'
+                         'msgstr ""\n\n')
+
+    @common.skipIfWindows
+    def test_create_pot_refuses_root(self):
+        """create_pot() is a developer option, not for root"""
+        with mock.patch('os.geteuid', return_value=0):
+            with self.assertRaises(RuntimeError):
+                create_pot()
+
     def test_create_pot(self):
         """Unit test for create_pot()"""
         os.chdir('po')
         try:
             create_pot()
+            with open('cleanerml.pot', encoding='utf-8') as f:
+                refs = [line for line in f if line.startswith('#: ')]
         finally:
             os.chdir('..')
+        self.assertTrue(refs)
+        for ref in refs:
+            self.assertTrue(ref.startswith('#: ../cleaners/'), ref)
 
     def test_default_vars_windows_system(self):
         """Unit test WindowsSystem in default_vars()"""

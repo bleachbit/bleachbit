@@ -481,6 +481,16 @@ class CLITestCase(common.BleachbitTestCase):
                 self.assertEqual(cm.exception.code, 0)
             self.assertIn('BleachBit version', mock_stdout.getvalue())
 
+    def test_process_cmd_line_pot_as_root(self):
+        """--pot as root exits with an error, not a traceback"""
+        with patch('sys.argv', ['bleachbit', '--pot']), \
+                patch('bleachbit.CleanerML.create_pot',
+                      side_effect=RuntimeError('not for root')), \
+                self.assertLogs('bleachbit.CLI', level='ERROR'):
+            with self.assertRaises(SystemExit) as cm:
+                process_cmd_line()
+        self.assertEqual(cm.exception.code, 1)
+
     def test_process_cmd_line_list_cleaners(self):
         """Unit test for process_cmd_line() with --list-cleaners"""
         with patch('bleachbit.CLI.list_cleaners') as mock_list:

@@ -447,7 +447,11 @@ There is NO WARRANTY, to the extent permitted by law.
         sys.exit(0)
     if options.pot:
         from bleachbit.CleanerML import create_pot
-        create_pot()
+        try:
+            create_pot()
+        except RuntimeError as e:
+            logger.error(str(e))
+            sys.exit(1)
         sys.exit(0)
     if options.wipe_empty_space:
         if len(args) < 1:
