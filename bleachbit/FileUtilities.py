@@ -1874,7 +1874,30 @@ def whitelisted_posix(path, check_realpath=True, _followed_link=False):
     return False
 
 
-_WINDIR_TEMP = os.path.expandvars(r'%windir%\temp').lower()
+_windir_cache = {}
+
+
+def _windir_path(name):
+    """%windir%\\name in lower case, from the API: the variable is only
+    reset from it in setup_environment(), after this module is imported"""
+    if 'windir' not in _windir_cache:
+        windir = None
+        try:
+            # Tests patch IS_WINDOWS elsewhere, where this import fails
+            # pylint: disable-next=import-outside-toplevel
+            import win32api
+        except ImportError:
+            pass
+        else:
+            try:
+                # pylint: disable-next=assignment-from-no-return
+                windir = win32api.GetWindowsDirectory()
+            # pylint: disable-next=possibly-used-before-assignment
+            except pywinerror:
+                pass
+        _windir_cache['windir'] = (
+            windir or os.path.expandvars('%windir%')).lower()
+    return _windir_cache['windir'].rstrip('\\') + '\\' + name
 
 
 def _windows_preserved_temp_dir(path):
@@ -1882,7 +1905,7 @@ def _windows_preserved_temp_dir(path):
     path = extended_path_undo(os.path.normpath(path)).lower()
     parts = path.split(os.sep)
 
-    if path == _WINDIR_TEMP:
+    if path == _windir_path('temp'):
         return True
 
     if len(parts) >= 3 and parts[-3:] == ['appdata', 'local', 'temp']:
@@ -1894,8 +1917,6 @@ def _windows_preserved_temp_dir(path):
     return False
 
 
-_WINDIR_SYSNATIVE = os.path.expandvars(r'%windir%\sysnative').lower()
-_WINDIR_SYSTEM32 = os.path.expandvars(r'%windir%\system32').lower()
 # Long names of 8.3 directories, so a walk asks Windows once per directory
 _long_dir_names = {}
 # The keep list as spelled last, with the spelling of each settled entry
@@ -1941,9 +1962,10 @@ def _windows_spelling(path):
                 settled = False
             else:
                 path = long_path
-    if (path.lower() == _WINDIR_SYSNATIVE
-            or path_startswith(path, _WINDIR_SYSNATIVE, case_sensitive=False)):
-        path = _WINDIR_SYSTEM32 + path[len(_WINDIR_SYSNATIVE):]
+    sysnative = _windir_path('sysnative')
+    if (path.lower() == sysnative
+            or path_startswith(path, sysnative, case_sensitive=False)):
+        path = _windir_path('system32') + path[len(sysnative):]
     return path, settled
 
 

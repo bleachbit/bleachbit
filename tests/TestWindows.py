@@ -94,6 +94,28 @@ class WindowsSystemPathsTestCase(common.BleachbitTestCase):
             [r'C:\Windows\System32'],
             get_windows_system_paths(env, process_bits=32))
 
+    @common.skipUnlessWindows
+    def test_get_windows_system_paths_api(self):
+        """Without an environment the Windows directory comes from the API"""
+        windir = bleachbit.Windows.win32api.GetWindowsDirectory()
+        paths = get_windows_system_paths()
+        self.assertTrue(paths)
+        for path in paths:
+            self.assertTrue(path.lower().startswith(windir.lower()), path)
+        with mock.patch.dict(os.environ, {'WINDIR': r'C:\Users\x\fake',
+                                          'SYSTEMROOT': r'C:\Users\x\fake'}):
+            self.assertEqual(get_windows_system_paths(), paths)
+
+    @common.skipUnlessWindows
+    def test_setup_environment_windir(self):
+        """setup_environment() takes the Windows directory from the API"""
+        windir = bleachbit.Windows.win32api.GetWindowsDirectory()
+        with mock.patch.dict(os.environ, {'WINDIR': r'C:\Users\x\fake',
+                                          'SYSTEMROOT': r'C:\Users\x\fake'}):
+            bleachbit.Windows.setup_environment()
+            self.assertEqual(os.environ['WINDIR'], windir)
+            self.assertEqual(os.environ['SYSTEMROOT'], windir)
+
     def test_get_windows_system_paths_64_bit_process(self):
         """Unit test get_windows_system_paths() for 64-bit Python."""
         env = {

@@ -202,10 +202,18 @@ def get_windows_system_paths(environ=None, process_bits=None):
               Windows directory cannot be determined.
 
     """
-    environ = environ or os.environ
+    windir = None
+    if environ is None:
+        environ = os.environ
+        if IS_WINDOWS:
+            # The API, not a variable the user can override in HKCU
+            try:
+                windir = win32api.GetWindowsDirectory()
+            except pywintypes.error:
+                windir = None
     process_bits = process_bits or ARCH_BITS
-    windir = (_get_environ_case_insensitive(environ, 'WinDir') or
-              _get_environ_case_insensitive(environ, 'SystemRoot'))
+    windir = windir or (_get_environ_case_insensitive(environ, 'WinDir') or
+                        _get_environ_case_insensitive(environ, 'SystemRoot'))
     if not windir:
         return []
     windir = windir.rstrip('\\/')
@@ -2086,6 +2094,16 @@ def set_environ(varname, path):
 
 def setup_environment():
     """Define any extra environment variables"""
+
+    # The API value, so a user's HKCU copy of the variable does not steer
+    # where cleaners expand %windir% to when elevated
+    try:
+        windir = win32api.GetWindowsDirectory()
+    except pywintypes.error:
+        logger.exception('GetWindowsDirectory() failed')
+    else:
+        os.environ['WINDIR'] = windir
+        os.environ['SYSTEMROOT'] = windir
 
     # These variables are for use in CleanerML and Winapp2.ini.
     csidl_to_environ('commonappdata', shellcon.CSIDL_COMMON_APPDATA)

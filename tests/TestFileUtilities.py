@@ -42,6 +42,8 @@ from bleachbit.FileUtilities import (
     _posix_keep_list_spelling,
     _remove_windows_readonly,
     _truncate_locked_file,
+    _windir_path,
+    _windows_spelling,
     bytes_to_human,
     children_below,
     children_in_directory,
@@ -3151,6 +3153,18 @@ State=AAAA/wA...
         self.assertEqual(short_dir, win32api.GetShortPathName(long_dir))
         self.write_file(candidate)
         self.assert_is_whitelisted(candidate)
+
+    @common.skipUnlessWindows
+    def test_windir_from_api(self):
+        """A WINDIR variable set before startup does not steer the
+        Windows directory the keep list and spelling use"""
+        api = win32api.GetWindowsDirectory().lower()
+        with unittest.mock.patch.dict(os.environ, {'WINDIR': r'C:\fakewin'}), \
+                unittest.mock.patch.dict(
+                    'bleachbit.FileUtilities._windir_cache', clear=True):
+            self.assertEqual(_windir_path('temp'), os.path.join(api, 'temp'))
+            self.assertEqual(_windows_spelling(api + r'\Sysnative\x.dll'),
+                             (api + r'\system32\x.dll', True))
 
     @common.skipUnlessWindows
     def test_whitelisted_windows_spelling_cache(self):
