@@ -159,7 +159,7 @@ def _fstab_swap_options(fstab='/etc/fstab'):
     return options
 
 
-def enable_swap_linux(proc_swaps):
+def enable_swap_linux(proc_swaps, identities=None):
     """Enable the Linux swap listed in proc_swaps that is now off
 
     'swapon -a' would miss swap that is not in /etc/fstab, such as zram
@@ -175,6 +175,15 @@ def enable_swap_linux(proc_swaps):
     for device, _size_kb, priority in _parse_swap_summary(proc_swaps):
         real_device = os.path.realpath(device)
         if real_device in active:
+            continue
+        try:
+            # The file the admin had on comes back whatever its directory
+            # looks like; one swapped in since must pass the checks
+            identity = (identities or {}).get(device)
+            if identity is None or identity != _swap_file_identity(device):
+                _check_swap_file(device)
+        except (RuntimeError, OSError) as e:
+            errors.append(str(e))
             continue
         args = [General.resolve_exe('swapon')]
         # Negative priorities are assigned by the kernel and cannot be set
@@ -404,10 +413,55 @@ def swap_device_node(device):
         raise RuntimeError(
             f'refusing to follow a swap link outside /dev: {device}')
     node = os.path.realpath(device)
-    if not node.startswith('/dev/') or not stat.S_ISBLK(os.stat(node).st_mode):
+    try:
+        is_block = stat.S_ISBLK(os.stat(node).st_mode)
+    except OSError:
+        is_block = False
+    if not node.startswith('/dev/') or not is_block:
         raise RuntimeError(
             f'swap link does not point to a block device: {device} -> {node}')
     return node
+
+
+def _check_swap_file(device):
+    """Raise unless a swap file is root's and nobody else can replace it
+
+    The path comes from swapon -s before swapoff ran; a block device is
+    fine as it is, a missing path is left for swapon to report.
+    """
+    node = swap_device_node(device)
+    try:
+        st = os.lstat(node)
+    except FileNotFoundError:
+        return
+    if stat.S_ISBLK(st.st_mode):
+        return
+    if not stat.S_ISREG(st.st_mode):
+        raise RuntimeError(f'swap {node} is neither a file nor a device')
+    if st.st_uid != 0 or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise RuntimeError(f'swap file {node} is not root-owned and private')
+    # pylint: disable-next=protected-access
+    if not General._path_dir_is_root_safe(os.path.dirname(node)):
+        raise RuntimeError(
+            f'the directory of swap file {node} is writable by others')
+
+
+def _swap_file_identity(device):
+    """(device, inode, owner, mode) of a swap file, None for a device
+    node or a path that cannot be looked at"""
+    try:
+        st = os.lstat(swap_device_node(device))
+    except (OSError, RuntimeError):
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    return (st.st_dev, st.st_ino, st.st_uid, stat.S_IMODE(st.st_mode))
+
+
+def swap_identities(proc_swaps):
+    """Map each active swap path to its identity, taken before swapoff"""
+    return {device: _swap_file_identity(device)
+            for device, _size_kb, _priority in _parse_swap_summary(proc_swaps)}
 
 
 def get_swap_uuid(device):
@@ -542,33 +596,47 @@ def wipe_swap_linux(devices, proc_swaps):
         return
     if 0 < count_swap_linux():
         raise RuntimeError('Cannot wipe swap while it is in use')
+    errors = []
     for device in devices:
-        # TRANSLATORS: The variable is a device like /dev/sda2
-        logger.info(_("Wiping the swap device %s."), device)
-        safety_limit_bytes = 29 * 1024 ** 3  # 29 gibibytes
-        actual_size_bytes = get_swap_size_linux(device, proc_swaps)
-        if actual_size_bytes > safety_limit_bytes:
-            raise RuntimeError(
-                f'swap device {device} is larger ({actual_size_bytes})'
-                f' than expected ({safety_limit_bytes})')
-        node = swap_device_node(device)
-        uuid = get_swap_uuid(node)
-        label = get_swap_label(node)
-        # overwrite with zeros without truncating the device
-        wipe_write(node).close()
-        # reinitialize
-        # TRANSLATORS: The variable is a device like /dev/sda2
-        logger.debug(_("Reinitializing the swap device %s."), node)
-        args = [General.resolve_exe('mkswap'), node]
-        if uuid:
-            args.append("-U")
-            args.append(uuid)
-        if label:
-            args.append("-L")
-            args.append(label)
-        (rc, _stdout, stderr) = General.run_external(args)
-        if 0 != rc:
-            raise RuntimeError(stderr.replace("\n", ""))
+        try:
+            _wipe_swap_device(device, proc_swaps)
+        except (OSError, RuntimeError) as e:
+            # The other devices are still wiped and turned back on
+            logger.error('Error wiping swap %s: %s', device, e)
+            errors.append(f'{device}: {e}')
+    if errors:
+        raise RuntimeError(' '.join(errors))
+
+
+def _wipe_swap_device(device, proc_swaps):
+    """Shred one swap device or file and reinitialize it"""
+    # TRANSLATORS: The variable is a device like /dev/sda2
+    logger.info(_("Wiping the swap device %s."), device)
+    safety_limit_bytes = 29 * 1024 ** 3  # 29 gibibytes
+    actual_size_bytes = get_swap_size_linux(device, proc_swaps)
+    if actual_size_bytes > safety_limit_bytes:
+        raise RuntimeError(
+            f'swap device {device} is larger ({actual_size_bytes})'
+            f' than expected ({safety_limit_bytes})')
+    node = swap_device_node(device)
+    _check_swap_file(node)
+    uuid = get_swap_uuid(node)
+    label = get_swap_label(node)
+    # overwrite with zeros without truncating the device
+    wipe_write(node).close()
+    # reinitialize
+    # TRANSLATORS: The variable is a device like /dev/sda2
+    logger.debug(_("Reinitializing the swap device %s."), node)
+    args = [General.resolve_exe('mkswap'), node]
+    if uuid:
+        args.append("-U")
+        args.append(uuid)
+    if label:
+        args.append("-L")
+        args.append(label)
+    (rc, _stdout, stderr) = General.run_external(args)
+    if 0 != rc:
+        raise RuntimeError(stderr.replace("\n", ""))
 
 
 def wipe_memory():
@@ -582,6 +650,7 @@ def wipe_memory():
             raise RuntimeError(f"wipe_memory: Command {cmd} not found")
     # cache the file because 'swapoff' changes it
     proc_swaps = get_proc_swaps()
+    identities = swap_identities(proc_swaps)
     # Turn swap back on also after an error, a partial swapoff or an abort
     try:
         devices = disable_swap_linux()
@@ -602,9 +671,9 @@ def wipe_memory():
     except BaseException:
         # Keep the original error if swapon fails too
         try:
-            enable_swap_linux(proc_swaps)
+            enable_swap_linux(proc_swaps, identities)
         except Exception as e:
             logger.error('Error when re-enabling swap: %s', e)
         raise
-    enable_swap_linux(proc_swaps)
+    enable_swap_linux(proc_swaps, identities)
     yield 0  # how much disk space was recovered

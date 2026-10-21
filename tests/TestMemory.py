@@ -8,6 +8,9 @@
 Test case for module Memory
 """
 
+# These tests reach into internals on purpose.
+# pylint: disable=protected-access
+
 import os
 import re
 import subprocess
@@ -258,6 +261,31 @@ Swapouts:                              20258188.
         self.assertEqual(size, size2)
 
     @common.skipIfWindows
+    def test_check_swap_file(self):
+        """A swap file must be root's and in a root-safe directory"""
+        from bleachbit import Memory as memory_module
+        swapfile = self.write_file('swapfile', b'\0' * 4096)
+        # owned by the test user, in the test user's directory
+        with self.assertRaises(RuntimeError):
+            memory_module._check_swap_file(swapfile)
+        # missing: left for swapon to report
+        memory_module._check_swap_file(os.path.join(self.tempdir, 'missing'))
+        # a device node as it is
+        if os.path.exists('/dev/null'):
+            with mock.patch('bleachbit.Memory.stat.S_ISBLK',
+                            return_value=True):
+                memory_module._check_swap_file('/dev/null')
+        root_file = os.stat_result((0o100600, 0, 0, 1, 0, 0, 4096, 0, 0, 0))
+        with mock.patch('os.lstat', return_value=root_file), \
+                mock.patch('bleachbit.General._path_dir_is_root_safe',
+                           return_value=True):
+            memory_module._check_swap_file(swapfile)
+        with mock.patch('os.lstat', return_value=root_file), \
+                mock.patch('bleachbit.General._path_dir_is_root_safe',
+                           return_value=False):
+            with self.assertRaises(RuntimeError):
+                memory_module._check_swap_file(swapfile)
+
     def test_get_swap_uuid(self):
         """Test for method get_swap_uuid"""
         if not exe_exists(General.resolve_exe('blkid')):
@@ -520,6 +548,52 @@ Swapouts:                              20258188.
                 mock.patch('os.path.realpath', return_value='/tmp/x'):
             self.assertRaisesRegex(RuntimeError, 'not point to a block device',
                                    swap_device_node, '/dev/mapper/vg-swap')
+        # A dangling link is reported, not raised past the swap loops
+        with mock.patch('os.path.islink', return_value=True), \
+                mock.patch('os.path.realpath',
+                           return_value='/dev/bleachbit-gone'):
+            self.assertRaisesRegex(RuntimeError, 'not point to a block device',
+                                   swap_device_node, '/dev/mapper/vg-swap')
+
+    def test_enable_swap_linux_identities(self):
+        """A swap file that is still the one that was on comes back"""
+        from bleachbit import Memory as memory_module
+        header = 'Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n'
+        before = header + '/home/u/swapfile\tfile\t1048572\t0\t-2\n'
+        swapon = General.resolve_exe('swapon')
+        ident = (1, 2, 0, 0o600)
+        with mock.patch('bleachbit.Memory._', side_effect=lambda s: s), \
+                mock.patch('bleachbit.Memory.get_proc_swaps',
+                           return_value=header), \
+                mock.patch('bleachbit.Memory._fstab_swap_options',
+                           return_value={}), \
+                mock.patch('bleachbit.Memory._check_swap_file',
+                           side_effect=RuntimeError('writable by others')), \
+                mock.patch('bleachbit.Memory._swap_file_identity',
+                           return_value=ident), \
+                mock.patch('bleachbit.Memory.General.run_external',
+                           return_value=(0, '', '')) as mock_run:
+            # No record of what was on: the checks decide
+            self.assertRaisesRegex(RuntimeError, 'writable by others',
+                                   enable_swap_linux, before)
+            mock_run.assert_not_called()
+            # The same file as before swapoff: turned back on
+            enable_swap_linux(before, {'/home/u/swapfile': ident})
+            mock_run.assert_called_once_with([swapon, '/home/u/swapfile'])
+            # A different file at the same path: the checks decide
+            self.assertRaisesRegex(
+                RuntimeError, 'writable by others', enable_swap_linux,
+                before, {'/home/u/swapfile': (1, 3, 0, 0o600)})
+        # swap_identities() records only files
+        with mock.patch('bleachbit.Memory.swap_device_node',
+                        side_effect=lambda d: d), \
+                mock.patch('os.lstat', return_value=os.stat_result(
+                    (0o100600, 7, 8, 1, 0, 0, 4096, 0, 0, 0))):
+            self.assertEqual(memory_module.swap_identities(before),
+                             {'/home/u/swapfile': (8, 7, 0, 0o600)})
+        partition = header + '/dev/sda1\tpartition\t1\t0\t-1\n'
+        self.assertEqual(memory_module.swap_identities(partition),
+                         {'/dev/sda1': None})
 
     @common.skipIfWindows
     def test_wipe_swap_linux(self):
@@ -575,6 +649,26 @@ Swapouts:                              20258188.
                 mock.patch('bleachbit.Memory.General.run_external', return_value=(0, '', '')):
             wipe_swap_linux(['/dev/mapper/vg-swap'], '')
             mock_wipe.assert_called_once_with('/dev/dm-0')
+
+        # One device failing does not stop the others
+        with mock.patch('bleachbit.Memory.count_swap_linux', return_value=0), \
+                mock.patch('bleachbit.Memory.get_swap_size_linux',
+                           return_value=1024 ** 2), \
+                mock.patch('bleachbit.Memory.get_swap_uuid',
+                           return_value=None), \
+                mock.patch('bleachbit.Memory.get_swap_label',
+                           return_value=None), \
+                mock.patch('bleachbit.Memory.wipe_write', side_effect=[
+                    OSError(13, 'refusing to overwrite'),
+                    mock.Mock()]) as mock_wipe, \
+                mock.patch('bleachbit.Memory.General.run_external',
+                           return_value=(0, '', '')) as mock_run:
+            self.assertRaisesRegex(
+                RuntimeError, '/dev/sda1: .*refusing to overwrite',
+                wipe_swap_linux, ['/dev/sda1', '/dev/sda2'], '')
+            self.assertEqual(mock_wipe.call_count, 2)
+            mock_run.assert_called_once()
+            self.assertEqual(mock_run.call_args[0][0][-1], '/dev/sda2')
 
         # mkswap failure
         with mock.patch('bleachbit.Memory.count_swap_linux', return_value=0):
@@ -838,7 +932,7 @@ Swapouts:                              20258188.
             cleanup_path, stage, error_name = sys.argv[1:]
             parent_pid = os.getpid()
 
-            def record_cleanup(_swaps):
+            def record_cleanup(_swaps, _identities=None):
                 with open(cleanup_path, 'a', encoding='ascii') as stream:
                     stream.write(str(os.getpid()) + '\\n')
 
