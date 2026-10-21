@@ -466,12 +466,17 @@ PrefersNonDefaultGPU=false""")
             return real_expanduser(p)
 
         with mock.patch('os.path.expanduser', side_effect=fake_expanduser):
-            paths = [p.path for p in get_trash_paths()]
+            cmds = list(get_trash_paths())
 
+        paths = [p.path for p in cmds]
         self.assertIn(file_path, paths)
         self.assertIn(
             sub_dir, paths,
             'the emptied folder itself must also be yielded for deletion')
+        # deleted relative to the trash, so a swapped-in link is not followed
+        for cmd in cmds:
+            if cmd.path in (file_path, sub_dir):
+                self.assertEqual(cmd.top, trash_dir)
 
     @common.skipIfWindows
     def test_get_trash_paths_refuses_links_and_foreign_dirs(self):

@@ -22,7 +22,7 @@ import subprocess
 
 import bleachbit
 from bleachbit import FileUtilities, General, IS_MAC, IS_POSIX
-from bleachbit.FileUtilities import children_below, children_in_directory, exe_exists
+from bleachbit.FileUtilities import children_below, exe_exists
 from bleachbit.Language import get_text as _, native_locale_names, \
     LocaleCode
 from bleachbit.VFS import RealVFS
@@ -476,8 +476,13 @@ def get_trash_paths():
     # deleted; with False, only files inside it are yielded and the now-
     # empty folder is left behind forever.
     dirname = os.path.expanduser("~/.Trash")
-    for filename in children_in_directory(dirname, True):
-        yield Command.Delete(filename)
+    top = bleachbit.FileUtilities.pin_home_top(dirname)
+    if top is None:
+        logger.info('not walking a link: %s', dirname)
+    else:
+        for filename, _st in children_below(dirname, list_directories=True,
+                                            top=top):
+            yield Command.Delete(filename, top=top)
     # Freedesktop trash spec directories
     # https://specifications.freedesktop.org/trash-spec/trashspec-1.0.html
     home_trash = os.path.join(
@@ -708,8 +713,9 @@ def orphaned_framework_versions(versions_dir):
         # yielding any nested subdirectories, once emptied) -- it never
         # yields full_path itself, so that is yielded explicitly last,
         # once its own contents have all been accounted for above.
-        yield from bleachbit.FileUtilities.children_in_directory(
-            full_path, list_directories=True)
+        for path, _st in children_below(full_path, list_directories=True,
+                                        top=versions_dir):
+            yield path
         yield full_path
 
 

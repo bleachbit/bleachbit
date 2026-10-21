@@ -596,8 +596,11 @@ class ChromeOrphanedFrameworkVersions(FileActionProvider):
             # 'Unix' may not even be imported on other platforms.
             return
         for versions_dir in self.get_paths():
+            top = FileUtilities.pin_top(versions_dir)
+            if top is None:
+                continue
             for orphan_path in Unix.orphaned_framework_versions(versions_dir):
-                yield Command.Delete(orphan_path)
+                yield Command.Delete(orphan_path, top=top)
 
 
 class ChromeHistory(FileActionProvider):
