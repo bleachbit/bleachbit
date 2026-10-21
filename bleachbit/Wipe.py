@@ -188,14 +188,9 @@ def fitrim(pathname):
 
 def sync():
     """Flush file system buffers. sync() is different than fsync()"""
-    if IS_LINUX:
-        rc = ctypes.cdll.LoadLibrary('libc.so.6').sync()
-        if 0 != rc:
-            logger.error('sync() returned code %d', rc)
-    elif IS_MAC:
-        # On macOS, sync() is in libSystem.B.dylib
-        libc = ctypes.cdll.LoadLibrary('libSystem.B.dylib')
-        libc.sync()
+    if IS_LINUX or IS_MAC:
+        # dlopen() of a bare name searches the working directory on macOS
+        os.sync()
     elif IS_WINDOWS:
         # pylint: disable=protected-access
         ctypes.cdll.LoadLibrary('msvcrt.dll')._flushall()

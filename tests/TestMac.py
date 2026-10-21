@@ -592,6 +592,40 @@ class MacTestCase(common.BleachbitTestCase):
             b'bleachbit', b'UTF-8')
         fake_lib.libintl_textdomain.assert_called_once_with(b'bleachbit')
 
+    def test_bind_libintl_domain_absolute_paths(self):
+        """bind_libintl_domain() never asks dlopen for a bare name"""
+        from bleachbit.Mac import bind_libintl_domain
+        names = []
+
+        def record(name):
+            names.append(name)
+            raise OSError('not found')
+        with mock.patch('ctypes.CDLL', side_effect=record), \
+                mock.patch('ctypes.util.find_library', return_value=None), \
+                mock.patch.dict(os.environ,
+                                {'DYLD_LIBRARY_PATH': '/bundle/lib'}):
+            self.assertFalse(bind_libintl_domain('bleachbit', '/some/locale'))
+        self.assertTrue(all(os.path.isabs(n) for n in names), names)
+        self.assertIn(os.path.join('/bundle/lib', 'libintl.8.dylib'), names)
+
+    def test_bind_libintl_domain_root(self):
+        """As root only a library in a root-owned directory is loaded"""
+        from bleachbit.Mac import bind_libintl_domain
+        names = []
+
+        def record(name):
+            names.append(name)
+            raise OSError('not found')
+        with mock.patch('ctypes.CDLL', side_effect=record), \
+                mock.patch('ctypes.util.find_library',
+                           return_value='/Users/me/lib/libintl.dylib'), \
+                mock.patch('os.geteuid', return_value=0, create=True), \
+                mock.patch('bleachbit.Mac._path_dir_is_root_safe',
+                           side_effect=lambda d: d == '/usr/local/lib'), \
+                mock.patch.dict(os.environ, {'DYLD_LIBRARY_PATH': '/bundle/lib'}):
+            self.assertFalse(bind_libintl_domain('bleachbit', '/some/locale'))
+        self.assertEqual(names, ['/usr/local/lib/libintl.8.dylib'])
+
     def test_bind_libintl_domain_library_missing(self):
         """bind_libintl_domain() returns False when libintl cannot be loaded."""
         from bleachbit.Mac import bind_libintl_domain
