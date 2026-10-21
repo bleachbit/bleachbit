@@ -132,6 +132,16 @@ class DeepScanTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.assertCountEqual(expected, found)
         self.assertGreater(idle_yields, 0)
 
+    def test_scan_pins_top(self):
+        """Matches are deleted relative to the scanned directory"""
+        top = self.mkdtemp(prefix='bleachbit-deepscan-top')
+        match = self.write_file(os.path.join(top, 'a.bak'))
+        ds = DeepScan({top: [Search(command='delete', regex='bak$')]})
+        cmds = [cmd for cmd in ds.scan() if cmd is not True]
+        self.assertEqual([cmd.path for cmd in cmds], [match])
+        self.assertEqual(cmds[0].top, top)
+        self.assertIsNotNone(cmds[0].top.ident)
+
     def test_compiled_search_path_prefix(self):
         """CompiledSearch.match should preserve root path semantics."""
         from bleachbit.DeepScan import CompiledSearch, directory_prefix
