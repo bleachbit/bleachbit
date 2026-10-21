@@ -269,7 +269,7 @@ class FileActionProvider(ActionProvider):
         """Yield (path, top) per path found, top being the directory walked"""
 
         def top_for(path, pattern, pinned=None):
-            """Pin the directory a by-name match is trusted from
+            """Return (path, top) for a by-name match, or None to skip it
 
             Inside a sandboxed app's own directory every component below
             it is checked, so a link the app planted is not followed. As
@@ -281,26 +281,68 @@ class FileActionProvider(ActionProvider):
             """
             root = anchor(path, pattern)
             if root is None and IS_WINDOWS:
+                # pylint: disable-next=protected-access
+                if not bleachbit.Windows._delete_parent_lock_needed(path):
+                    # The user's own files, acted on by name as before
+                    return path, None
                 # The parent lock judges the path from what the cleaner
                 # names, so a junction above that is the user's business
+                # unless another process could have put it there
                 prefix = fixed_prefix(pattern) or os.path.dirname(path)
                 top = pinned.get(prefix) if pinned is not None else None
                 if top is None:
-                    top = FileUtilities.pin_top(prefix, follow=True)
+                    # Unpinned, the lock anchors at the drive instead
+                    top = FileUtilities.pin_top(
+                        prefix,
+                        follow=not bleachbit.Windows.untrusted_chain(prefix))
                     if pinned is not None and top is not None:
                         pinned[prefix] = top
                 return path, top
             if root is None or os.path.dirname(path) == root:
-                return None
-            top = FileUtilities.pin_top(root)
+                return path, None
+            top = FileUtilities.pin_system_top(root)
             if top is None:
+                logger.info('not pinning a link: %s', root)
                 return None
             try:
                 FileUtilities.check_below(top, path)
-            except OSError as e:
-                logger.debug('%s: %s', e.strerror, e.filename)
-                return False
-            return top
+            except (OSError, ValueError) as e:
+                resolved = inside_sandbox(top, path)
+                if resolved is None:
+                    logger.debug('skipping %s: %s', path, e)
+                    return None
+                path = resolved
+            return path, top
+
+        def inside_sandbox(top, path):
+            """Resolve a path through links that stay in the app's sandbox
+
+            A link the app can plant in its own directory can only point
+            at its own files from there, such as snapd's current link.
+            Elsewhere a link is refused, so None.
+            """
+            if FileUtilities.sandbox_root(path) != top:
+                return None
+            real_top = os.path.realpath(top)
+            real = os.path.realpath(path)
+            if not FileUtilities.path_startswith(real, real_top):
+                return None
+            # Spelled below top as given: top itself may sit behind a
+            # link, such as /var on macOS
+            resolved = os.path.join(top, os.path.relpath(real, real_top))
+            try:
+                FileUtilities.check_below(top, resolved)
+            except (OSError, ValueError):
+                return None
+            return resolved
+
+        def pin_walked(path):
+            """Pin a directory a cleaner walks: an unprivileged user's own
+            link is followed, root and an elevated instance follow only a
+            root-owned link at a system directory"""
+            if FileUtilities.is_privileged():
+                return FileUtilities.pin_system_top(path)
+            return FileUtilities.pin_home_top(path)
 
         def anchor(path, pattern):
             """Return the directory to anchor path at, or None"""
@@ -325,27 +367,29 @@ class FileActionProvider(ActionProvider):
                 return
             root = anchor(expanded, pattern) if IS_POSIX else None
             if root is None:
-                top = FileUtilities.pin_top(expanded)
+                top = pin_walked(expanded)
                 if top is None:
-                    if os.path.islink(FileUtilities.strip_trailing_sep(
-                            expanded)):
-                        logger.debug('not walking a link: %s', expanded)
+                    logger.info('not walking %s', expanded)
                     return
                 for path in FileUtilities.children_in_directory(
                         top, list_directories):
                     yield path, top
                 return
-            top = FileUtilities.pin_top(root)
+            top = FileUtilities.pin_system_top(root)
             if top is None:
+                logger.info('not walking a link: %s', root)
                 return
+            expanded = FileUtilities.strip_trailing_sep(expanded)
             try:
                 FileUtilities.check_below(top, expanded)
             except (OSError, ValueError) as e:
-                logger.debug('not walking %s: %s', expanded, e)
-                return
+                resolved = inside_sandbox(top, expanded)
+                if resolved is None:
+                    logger.debug('not walking %s: %s', expanded, e)
+                    return
+                expanded = resolved
             for path, _st in FileUtilities.children_below(
-                    FileUtilities.strip_trailing_sep(expanded),
-                    list_directories, top=top):
+                    expanded, list_directories, top=top):
                 yield path, top
 
         def fixed_prefix(pattern):
@@ -362,16 +406,16 @@ class FileActionProvider(ActionProvider):
 
         def get_file(path):
             if os.path.lexists(path):
-                top = top_for(path, path)
-                if top is not False:
-                    yield path, top
+                found = top_for(path, path)
+                if found is not None:
+                    yield found
 
         def get_glob(pattern):
             pinned = {}
             for path in glob.iglob(pattern):
-                top = top_for(path, pattern, pinned)
-                if top is not False:
-                    yield path, top
+                found = top_for(path, pattern, pinned)
+                if found is not None:
+                    yield found
 
         def get_walk_all(top):
             """Delete files and directories inside a directory but not the top directory"""

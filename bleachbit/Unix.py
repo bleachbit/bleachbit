@@ -512,8 +512,11 @@ def get_trash_paths():
     seen = set()
     for trash_dir, top in trash_dirs:
         if top is None:
-            # A trash dir the user made a link is still followed
-            top = trash_dir
+            # The user's own link is followed, root follows none
+            top = bleachbit.FileUtilities.pin_home_top(trash_dir)
+            if top is None:
+                logger.info('not walking a link: %s', trash_dir)
+                continue
         elif not _is_own_dir(trash_dir, uid):
             # A snap, another user or a removable disk may control it
             continue
@@ -521,6 +524,7 @@ def get_trash_paths():
             # The user's own link at ~/snap is followed, root follows none
             top = bleachbit.FileUtilities.pin_home_top(top)
             if top is None:
+                logger.info('not walking a link: %s', snap_dir)
                 continue
         else:
             # Others write below the mount point, so keep its identity

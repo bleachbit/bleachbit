@@ -65,6 +65,8 @@ from bleachbit.FileUtilities import (
     getsize,
     getsizedir,
     check_below,
+    pin_home_top,
+    pin_system_top,
     pin_top,
     sandbox_root,
     WalkTop,
@@ -1165,6 +1167,31 @@ State=AAAA/wA...
         inside = self.write_file(os.path.join(top, 'inside'), b'abc')
         truncate_file(inside, top=top)
         self.assertEqual(os.path.getsize(inside), 0)
+
+    @common.skipIfWindows
+    def test_pin_home_and_system_top(self):
+        """Root follows no home link, a root-owned system link off nosuid"""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        self.assertIsNotNone(pin_home_top(link))
+        with unittest.mock.patch('os.geteuid', return_value=0):
+            self.assertIsNone(pin_home_top(link))
+        self.assertIsNone(pin_system_top(link))
+        self.assertIsNone(pin_system_top(link + os.sep))
+        root_link = os.stat_result((0o120777, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+        # The test directory itself may be on a nosuid mount
+        with unittest.mock.patch('os.lstat', return_value=root_link), \
+                unittest.mock.patch('os.statvfs',
+                                    return_value=unittest.mock.Mock(f_flag=0)):
+            pinned = pin_system_top(link)
+        self.assertEqual(pinned, link)
+        self.assertEqual(pinned.ident, pin_top(target).ident)
+        nosuid = unittest.mock.Mock(f_flag=os.ST_NOSUID)
+        with unittest.mock.patch('os.lstat', return_value=root_link), \
+                unittest.mock.patch('os.statvfs', return_value=nosuid):
+            self.assertIsNone(pin_system_top(link))
 
     @common.skipIfWindows
     def test_delete_top_error_filename(self):

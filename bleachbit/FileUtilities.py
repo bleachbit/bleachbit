@@ -676,6 +676,11 @@ def check_below(top, path):
         if (st.st_dev, st.st_ino) != ident:
             raise OSError(errno.EACCES, 'top directory was replaced',
                           str(top))
+    elif isinstance(ident, str):
+        final = bleachbit.Windows.directory_final_path(top, follow=True)
+        if final is None or os.path.normcase(final) != os.path.normcase(ident):
+            raise OSError(errno.EACCES, 'top directory was replaced',
+                          str(top))
     rel = os.path.relpath(path, top)
     if rel == os.curdir or rel.split(os.sep, 1)[0] == os.pardir:
         raise ValueError(f'{path} is not below {top}')
@@ -704,6 +709,44 @@ def stable_path_below(top, path):
         return path, None
     dir_fd = _open_dir_below(top, os.path.dirname(path))
     return f'/proc/self/fd/{dir_fd}/{os.path.basename(path)}', dir_fd
+
+
+def is_privileged():
+    """Whether this process is root or an elevated Windows instance"""
+    if IS_WINDOWS:
+        return bool(bleachbit.Windows.shell.IsUserAnAdmin())
+    return os.geteuid() == 0
+
+
+def pin_home_top(path):
+    """pin_top() for a directory in the home: the user's own link is
+    followed, root follows none, since root's home may be a user's"""
+    if IS_WINDOWS:
+        return pin_top(path, follow=not bleachbit.Windows.untrusted_chain(path))
+    return pin_top(path, follow=os.geteuid() != 0)
+
+
+def pin_system_top(path):
+    """pin_top() for a directory a cleaner names: a root-owned link, such
+    as /var on macOS, is followed, any other link is not"""
+    path = strip_trailing_sep(path)
+    try:
+        st = os.lstat(path)
+        follow = IS_POSIX and stat.S_ISLNK(st.st_mode) and \
+            _trusts_root_link(os.path.dirname(path), st)
+    except OSError:
+        return None
+    return pin_top(path, follow=follow)
+
+
+def _trusts_root_link(parent, st):
+    """Whether root may follow the link in parent with lstat result st
+
+    Root owns /var on macOS, but a drive the user formatted can claim
+    uid 0 for its links, so none on a nosuid mount counts.
+    """
+    return st.st_uid == 0 and \
+        not os.statvfs(parent).f_flag & os.ST_NOSUID
 
 
 def _open_dir_below(top, dirname):

@@ -31,7 +31,7 @@ import unicodedata
 from collections import namedtuple
 from bleachbit import FS_SCAN_RE_FLAGS, IS_FREEBSD, IS_LINUX, IS_MAC
 from . import Command
-from .FileUtilities import is_normal_directory, openfiles, pin_top, whitelisted
+from .FileUtilities import is_normal_directory, openfiles, pin_home_top, whitelisted
 
 
 def normalized_walk(top, **kwargs):
@@ -159,8 +159,10 @@ class DeepScan:
                 continue
             # Deletes are anchored here, so a directory swapped for a
             # link after the listing is not followed
-            pinned = pin_top(top, follow=True)
+            pinned = pin_home_top(top)
             if pinned is None:
+                logging.getLogger(__name__).info(
+                    'not scanning a link: %s', top)
                 continue
             for (dirpath, dirnames, filenames) in normalized_walk(top):
                 # Prune keep-list dirs, symlinks, and reparse points:

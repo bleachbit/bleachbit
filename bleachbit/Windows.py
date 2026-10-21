@@ -558,6 +558,12 @@ def _delete_parent_lock_needed(pathname):
     return not _path_in_user_profile(pathname)
 
 
+def untrusted_chain(pathname):
+    """Whether a sandboxed process may have put a junction at or above
+    pathname, which is so under the low trust folders"""
+    return _path_in_low_trust_folder(pathname)
+
+
 def reboot_delete_allowed(pathname):
     """Return whether a locked file may be marked for deletion at reboot
 
@@ -812,6 +818,10 @@ def directory_final_path(path, follow=False):
                 tag & IO_REPARSE_TAG_NAME_SURROGATE:
             return None
         return _final_path_by_handle(handle, path)
+    except _FinalPathUnsupported:
+        # The spelling then, as the lock tolerates the same
+        return FileUtilities.extended_path(os.path.abspath(
+            FileUtilities.extended_path_undo(path)))
     except OSError:
         return None
     finally:
@@ -1007,6 +1017,10 @@ def _expected_parent_path(pathname, top=None):
     parent = FileUtilities.extended_path_undo(
         _long_path(_delete_parent_directory(pathname), pathname))
     anchor = None
+    if top is not None and untrusted_chain(str(top)):
+        # The pin may have followed what another process put there, so
+        # the drive is the anchor, as without a top
+        top = None
     pinned = getattr(top, 'ident', None)
     if top is not None:
         try:

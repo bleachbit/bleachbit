@@ -583,6 +583,28 @@ PrefersNonDefaultGPU=false""")
         self.assertEqual(found, expected)
 
     @common.skipIfWindows
+    def test_get_trash_paths_home_trash_link_root(self):
+        """get_trash_paths() as root follows no link at the home trash"""
+        home = self.mkdtemp(prefix='bleachbit-test-trash-home')
+        data = self.mkdir(os.path.join(home, 'data'))
+        victim = self.mkdtemp(prefix='bleachbit-test-trash-victim')
+        self.mkdir(os.path.join(victim, 'files'))
+        self.write_file(os.path.join(victim, 'files', 'victim.txt'))
+        os.symlink(victim, os.path.join(data, 'Trash'))
+        fallback_trash = os.path.join(home, '.local', 'share', 'Trash')
+        self.mkdir(os.path.join(fallback_trash, 'files'))
+        kept = self.write_file(os.path.join(fallback_trash, 'files', 'c.txt'))
+
+        with mock.patch('os.path.expanduser',
+                        side_effect=lambda p: p.replace('~', home, 1)), \
+                mock.patch.dict(os.environ, {'XDG_DATA_HOME': data}), \
+                mock.patch('bleachbit.Unix.get_mount_points', return_value=[]), \
+                mock.patch('os.geteuid', return_value=0):
+            found = {cmd.path: cmd.top for cmd in get_trash_paths()}
+
+        self.assertEqual(found, {kept: fallback_trash})
+
+    @common.skipIfWindows
     def test_desktop_valid_exe(self):
         """Unit test for .desktop file with valid Unix exe (not env)"""
         fake_config = FakeConfig({"Desktop Entry": {"Exec": "ls"}})

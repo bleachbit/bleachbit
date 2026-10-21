@@ -1194,6 +1194,69 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.assertEqual(cm.exception.errno, errno.EACCES)
         self.assertIsNone(Windows._delete_parent_lock_handle)
 
+    def test_untrusted_chain_pins(self):
+        """Where another process may plant a junction, a pinned directory
+        is not followed and the lock anchors at the drive"""
+        base = self.mkdtemp(prefix='bleachbit-untrusted-chain')
+        target = os.path.join(base, 'target')
+        os.makedirs(os.path.join(target, 'sub'))
+        common.touch_file(os.path.join(target, 'sub', 'file'))
+        junction = os.path.join(base, 'junction')
+        self._create_win_junction(target, junction)
+        pathname = os.path.join(junction, 'sub', 'file')
+        with mock.patch('bleachbit.Windows.untrusted_chain',
+                        return_value=False):
+            pinned = FileUtilities.pin_home_top(junction)
+            self.assertIsNotNone(pinned)
+            # The user's own junction: the lock agrees with where it leads
+            self.assertEqual(
+                os.path.normcase(
+                    Windows._expected_parent_path(pathname, pinned)),
+                os.path.normcase(extended_path(
+                    os.path.realpath(os.path.dirname(pathname)))))
+        with mock.patch('bleachbit.Windows.untrusted_chain',
+                        return_value=True):
+            self.assertIsNone(FileUtilities.pin_home_top(junction))
+            self.assertIsNone(FileUtilities.pin_system_top(junction))
+            self.assertIsNotNone(FileUtilities.pin_home_top(target))
+            # A pin taken before: the path as spelled from the drive
+            literal = Windows._long_path(
+                extended_path(os.path.dirname(pathname)), pathname)
+            self.assertEqual(
+                os.path.normcase(
+                    Windows._expected_parent_path(pathname, pinned)),
+                os.path.normcase(literal))
+            with self.assertRaises(OSError) as cm:
+                Windows._lock_delete_parent(pathname, pinned)
+            self.assertEqual(cm.exception.errno, errno.EACCES)
+            self.assertIsNone(Windows._delete_parent_lock_handle)
+
+    def test_check_below_replaced_top(self):
+        """check_below() refuses a pinned top swapped for a junction"""
+        base = self.mkdtemp(prefix='bleachbit-check-below-top')
+        top = os.path.join(base, 'top')
+        os.makedirs(top)
+        pinned = FileUtilities.pin_top(top)
+        FileUtilities.check_below(pinned, os.path.join(top, 'file'))
+        os.rename(top, os.path.join(base, 'moved'))
+        target = os.path.join(base, 'target')
+        os.makedirs(target)
+        self._create_win_junction(target, top)
+        with self.assertRaises(OSError) as cm:
+            FileUtilities.check_below(pinned, os.path.join(top, 'file'))
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+
+    def test_directory_final_path_unsupported(self):
+        """Without a final path the directory is pinned by its spelling"""
+        dirname = self.mkdtemp(prefix='bleachbit-final-unsupported')
+        unsupported = Windows._FinalPathUnsupported(
+            errno.EINVAL, 'unsupported', dirname)
+        with mock.patch('bleachbit.Windows._final_path_by_handle',
+                        side_effect=unsupported):
+            self.assertEqual(
+                os.path.normcase(Windows.directory_final_path(dirname)),
+                os.path.normcase(extended_path(dirname)))
+
     def test_clear_readonly_only_attribute(self):
         """Read-only as the only attribute is cleared too"""
         filename = self.write_file(os.path.join(self.mkdtemp(), 'ro'))

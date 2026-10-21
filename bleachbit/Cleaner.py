@@ -391,8 +391,9 @@ class System(Cleaner):
                 dirnames.insert(0, os.path.expanduser("~/Library/Caches/"))
             for dirname in dirnames:
                 # The user may have linked the cache elsewhere on purpose
-                top = FileUtilities.pin_top(dirname, follow=True)
+                top = FileUtilities.pin_home_top(dirname)
                 if top is None:
+                    logger.info('not walking a link: %s', dirname)
                     continue
                 # Filesystems mounted below it may hold more than cache
                 for filename in children_in_directory(dirname, True,
@@ -425,8 +426,9 @@ class System(Cleaner):
         if IS_POSIX and not IS_MAC and 'desktop_entry' == option_id:
             for path in MENU_DIRS:
                 dirname = os.path.expanduser(path)
-                top = FileUtilities.pin_top(dirname, follow=True)
+                top = FileUtilities.pin_home_top(dirname)
                 if top is None:
+                    logger.info('not walking a link: %s', dirname)
                     continue
                 for filename in children_in_directory(dirname, False):
                     # pylint: disable-next=possibly-used-before-assignment
@@ -541,7 +543,7 @@ class System(Cleaner):
                 yield Command.Function(None, gtk_purge_items, _('Recent documents list'))
 
         if IS_POSIX and 'rotated_logs' == option_id:
-            top = FileUtilities.pin_top('/var/log')
+            top = FileUtilities.pin_system_top('/var/log')
             for path in Unix.rotated_logs() if top is not None else ():
                 yield Command.Delete(path, top=top)
 
@@ -549,7 +551,7 @@ class System(Cleaner):
         if IS_POSIX and 'tmp' == option_id:
             dirnames = ['/tmp', '/var/tmp']
             for dirname in dirnames:
-                top = FileUtilities.pin_top(dirname)
+                top = FileUtilities.pin_system_top(dirname)
                 if top is None:
                     continue
                 # Others can swap in links, and mounts below are not tmp files

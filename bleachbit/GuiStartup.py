@@ -410,7 +410,7 @@ def get_startup_messages(auto_exit):
         options.set('first_start', False)
 
     # Show notice about admin privileges.
-    if IS_POSIX and os.path.expanduser('~') == '/root':
+    if IS_POSIX and (os.geteuid() == 0 or os.path.expanduser('~') == '/root'):
         ret_msgs.append((
             # TRANSLATORS: Warning shown on startup when running BleachBit as root on Linux.
             # It means, for example, that cleaning a browser will clean root's browser data.
