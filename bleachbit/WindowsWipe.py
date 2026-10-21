@@ -102,6 +102,7 @@ from win32file import (CreateFile, CreateFileW,
                        WriteFile,
                        LockFile, DeleteFile,
                        SetEndOfFile, FlushFileBuffers,
+                       GetFileInformationByHandle,
                        GetFileInformationByHandleEx, FileAttributeTagInfo)
 from win32file import (GENERIC_READ, GENERIC_WRITE, FILE_BEGIN,
                        FILE_SHARE_DELETE,
@@ -562,6 +563,25 @@ def open_file(file_name, mode=GENERIC_READ):
         CloseHandle(handle)
         raise
     return handle
+
+
+def file_identity(file_handle):
+    """(volume serial, file index) of the opened file"""
+    info = GetFileInformationByHandle(file_handle)
+    return info[4], info[8], info[9]
+
+
+def refuse_hard_link(file_handle, file_name, identity=None):
+    """Raise if the opened file has other names: the wipe would reach them
+    all, and the name may have become a link since is_hard_link() looked.
+    With identity, also if it is not the file opened the first time"""
+    info = GetFileInformationByHandle(file_handle)
+    if info[7] > 1:
+        raise OSError(errno.EACCES, 'refusing to wipe a hard link',
+                      file_name)
+    if identity is not None and identity != (info[4], info[8], info[9]):
+        raise OSError(errno.EACCES, 'refusing to wipe a swapped file',
+                      file_name)
 
 
 def close_file(file_handle):
@@ -1268,6 +1288,9 @@ def file_wipe(file_name):
     tmp_file_path = None
     try:
         file_handle = open_file(file_name)
+        refuse_hard_link(file_handle, file_name)
+        # Each open below looks the name up again
+        identity = file_identity(file_handle)
         file_size, is_special = get_file_basic_info(file_name, file_handle)
         orig_extents = get_extents(file_handle, True, file_name)
         if is_special:
@@ -1283,6 +1306,7 @@ def file_wipe(file_name):
             # Remove read-only attribute to avoid "access denied" in CreateFileW().
             SetFileAttributesW(file_name, attrs & ~FILE_ATTRIBUTE_READONLY)
         file_handle = open_file(file_name, GENERIC_READ | GENERIC_WRITE)
+        refuse_hard_link(file_handle, file_name, identity)
 
         if not is_special:
             # Direct overwrite when it's a regular file.

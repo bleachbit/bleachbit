@@ -37,6 +37,8 @@ if bleachbit.IS_WINDOWS:
         check_os,
         determine_win_version,
         open_file,
+        file_identity,
+        refuse_hard_link,
         close_file,
         get_file_basic_info,
         truncate_file,
@@ -75,6 +77,39 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         version, is_win_home = determine_win_version()
         self.assertIsInstance(version, str)
         self.assertIsInstance(is_win_home, bool)
+
+    def test_refuse_hard_link(self):
+        """refuse_hard_link() judges the opened file by its link count"""
+        base = self.mkdtemp()
+        target = self.write_file(os.path.join(base, 'target'), b'keep')
+        link = os.path.join(base, 'link')
+        os.link(target, link)
+        # pylint: disable-next=possibly-used-before-assignment
+        handle = open_file(link)
+        try:
+            with self.assertRaises(OSError):
+                # pylint: disable-next=possibly-used-before-assignment
+                refuse_hard_link(handle, link)
+        finally:
+            # pylint: disable-next=possibly-used-before-assignment
+            close_file(handle)
+        os.unlink(link)
+        handle = open_file(target)
+        try:
+            refuse_hard_link(handle, target)
+            # pylint: disable-next=possibly-used-before-assignment
+            identity = file_identity(handle)
+            refuse_hard_link(handle, target, identity)
+        finally:
+            close_file(handle)
+        # Another file at the name since the first open
+        other = self.write_file(os.path.join(base, 'other'), b'swap')
+        handle = open_file(other)
+        try:
+            with self.assertRaises(OSError):
+                refuse_hard_link(handle, other, identity)
+        finally:
+            close_file(handle)
 
     def test_open_close_file(self):
         """Unit tests for open_file() and close_file"""

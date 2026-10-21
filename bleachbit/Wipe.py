@@ -201,14 +201,71 @@ def sync():
         ctypes.cdll.LoadLibrary('msvcrt.dll')._flushall()
 
 
+def _make_writable(path, dir_fd, error):
+    """chmod a shred target through a descriptor, so a link swapped in
+    is not followed; error is what the open raised"""
+    try:
+        # O_NONBLOCK: a FIFO swapped in must not hang the open
+        chmod_fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW |
+                           getattr(os, 'O_NONBLOCK', 0), dir_fd=dir_fd)
+    except OSError:
+        # Not readable either: fchmodat() without following a link
+        try:
+            os.chmod(path, 0o200, dir_fd=dir_fd, follow_symlinks=False)
+        except (NotImplementedError, ValueError):
+            raise error from None
+        return
+    try:
+        if not stat.S_ISREG(os.fstat(chmod_fd).st_mode):
+            raise error
+        os.chmod(chmod_fd, 0o200)  # user write only
+    finally:
+        os.close(chmod_fd)
+
+
+def _data_extents(fd, st):
+    """Return the (start, end) ranges of a regular file that hold data
+
+    Zeros into the holes of a sparse file could fill the disk. Where the
+    file system cannot tell, or the data sits elsewhere (compressed on
+    macOS), the whole file counts.
+    """
+    size = st.st_size
+    if size == 0:
+        return []
+    if not hasattr(os, 'SEEK_DATA') or \
+            getattr(st, 'st_flags', 0) & getattr(stat, 'UF_COMPRESSED', 0):
+        return [(0, size)]
+    extents = []
+    offset = 0
+    try:
+        while offset < size:
+            try:
+                start = os.lseek(fd, offset, os.SEEK_DATA)
+            except OSError as e:
+                if e.errno == errno.ENXIO:
+                    # Only a hole up to the end
+                    break
+                raise
+            end = min(os.lseek(fd, start, os.SEEK_HOLE), size)
+            extents.append((start, end))
+            offset = end
+    except OSError:
+        # Not supported here, as on WSL 1
+        return [(0, size)]
+    return extents
+
+
 def wipe_write(path, dir_fd=None):
     """Overwrite a file's contents with zeros without truncating it.
 
     Return the open file handle; the caller must close it."""
-    from bleachbit.FileUtilities import getsize, _islink, _open_nofollow_fd
+    from bleachbit.FileUtilities import (
+        getsize, _islink, _open_nofollow_fd, _remove_windows_readonly)
     size = getsize(path, dir_fd)
-    # O_TRUNC would free the blocks before any zeros land on them
-    flags = os.O_WRONLY
+    # O_TRUNC would free the blocks before any zeros land on them, and
+    # O_NONBLOCK keeps a FIFO swapped in from hanging the open
+    flags = os.O_WRONLY | getattr(os, 'O_NONBLOCK', 0)
     try:
         fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
     except OSError as e:
@@ -216,38 +273,43 @@ def wipe_write(path, dir_fd=None):
         # EACCES here, and chmod() on a symlink path follows it, which
         # would mutate an attacker-controlled target's permissions.
         if e.errno == errno.EACCES and not _islink(path, dir_fd):
-            if dir_fd is None:
-                os.chmod(path, 0o200)  # user write only
+            if IS_WINDOWS:
+                # The read-only attribute, cleared as delete() does
+                if not _remove_windows_readonly(path):
+                    raise
             else:
-                # Through a descriptor, so a link swapped in is not followed
-                try:
-                    chmod_fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW,
-                                       dir_fd=dir_fd)
-                except OSError:
-                    # Not readable either: fchmodat() without following a link
-                    try:
-                        os.chmod(path, 0o200, dir_fd=dir_fd,
-                                 follow_symlinks=False)
-                    except (NotImplementedError, ValueError):
-                        raise e from None
-                else:
-                    try:
-                        os.chmod(chmod_fd, 0o200)  # user write only
-                    finally:
-                        os.close(chmod_fd)
+                _make_writable(path, dir_fd, e)
             fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
         else:
             raise
+    st = os.fstat(fd)
+    # Decide on what was opened, not on the name checked before
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISBLK(st.st_mode)) or \
+            stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+        os.close(fd)
+        raise OSError(errno.EACCES, 'refusing to overwrite', path)
+    extents = None
+    if stat.S_ISREG(st.st_mode):
+        size = st.st_size
+        extents = _data_extents(fd, st)
+    if IS_POSIX:
+        fcntl.fcntl(fd, fcntl.F_SETFL,
+                    fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
     f = os.fdopen(fd, 'wb')
     try:
-        if stat.S_ISBLK(os.fstat(fd).st_mode):
+        if stat.S_ISBLK(st.st_mode):
             # getsize() is 0 for a device node, such as a swap partition
             size = f.seek(0, os.SEEK_END)
             f.seek(0)
+        if extents is None:
+            extents = [(0, size)]
         blanks = memoryview(ZERO_FILL_BUFFER)
-        while size > 0:
-            f.write(blanks[:min(size, WRITE_BUF_SIZE)])
-            size -= WRITE_BUF_SIZE
+        for start, end in extents:
+            f.seek(start)
+            size = end - start
+            while size > 0:
+                f.write(blanks[:min(size, WRITE_BUF_SIZE)])
+                size -= WRITE_BUF_SIZE
         f.flush()  # flush to OS buffer
         os.fsync(f.fileno())  # force write to disk
     except BaseException:

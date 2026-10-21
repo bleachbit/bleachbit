@@ -171,6 +171,83 @@ class WipeTestCase(common.BleachbitTestCase):
         with open(target, 'rb') as f:
             self.assertEqual(f.read(), b'keepme' * 100)
 
+    def test_wipe_write_refuses_hard_link(self):
+        """wipe_write() judges the opened file, so a hard link is refused"""
+        target = self.write_file('wipe_hard_target', b'keepme' * 100)
+        link = os.path.join(self.tempdir, 'wipe_hard_link')
+        os.link(target, link)
+        with self.assertRaises(OSError):
+            wipe_write(link)
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme' * 100)
+
+    @common.skipIfWindows
+    def test_wipe_write_refuses_fifo(self):
+        """wipe_write() does not block on a FIFO swapped in"""
+        fifo = os.path.join(self.tempdir, 'wipe_fifo')
+        os.mkfifo(fifo)
+        with self.assertRaises(OSError):
+            wipe_write(fifo)
+
+    @common.skipIfWindows
+    def test_wipe_write_unwritable_fifo(self):
+        """wipe_write() does not block on an unwritable FIFO either"""
+        fifo = os.path.join(self.tempdir, 'wipe_fifo_ro')
+        os.mkfifo(fifo, 0o444)
+        with self.assertRaises(OSError):
+            wipe_write(fifo)
+
+    @common.skipIfWindows
+    def test_wipe_write_sparse(self):
+        """wipe_write() does not allocate the holes of a sparse file"""
+        filename = os.path.join(self.tempdir, 'wipe_sparse')
+        with open(filename, 'wb') as f:
+            f.truncate(64 * 1024 * 1024)
+        if os.stat(filename).st_blocks * 512 >= 64 * 1024 * 1024:
+            self.skipTest('no sparse files on this file system')
+        self._skip_without_seek_data(filename)
+        wipe_write(filename).close()
+        st = os.stat(filename)
+        self.assertEqual(st.st_size, 64 * 1024 * 1024)
+        self.assertLess(st.st_blocks * 512, 1024 * 1024)
+
+    def _skip_without_seek_data(self, filename):
+        """Skip where lseek() cannot find the data in a file"""
+        fd = os.open(filename, os.O_RDONLY)
+        try:
+            os.lseek(fd, 0, os.SEEK_HOLE)
+        except (AttributeError, OSError):
+            self.skipTest('no SEEK_HOLE on this file system')
+        finally:
+            os.close(fd)
+
+    @common.skipIfWindows
+    def test_wipe_write_data_after_hole(self):
+        """wipe_write() overwrites data that sits past a hole"""
+        filename = os.path.join(self.tempdir, 'wipe_hole_data')
+        with open(filename, 'wb') as f:
+            f.seek(4 * 1024 * 1024)
+            f.write(b'SECRET' * 100)
+        wipe_write(filename).close()
+        with open(filename, 'rb') as f:
+            f.seek(4 * 1024 * 1024)
+            self.assertEqual(f.read(), b'\x00' * 600)
+        self.assertEqual(os.path.getsize(filename), 4 * 1024 * 1024 + 600)
+
+    @common.skipUnlessWindows
+    def test_wipe_write_read_only_windows(self):
+        """wipe_write() clears the read-only attribute and overwrites"""
+        filename = self.write_file('wipe_write_read_only_win',
+                                   b'abcdefghij' * 100)
+        os.chmod(filename, stat.S_IREAD)
+        try:
+            wipe_write(filename).close()
+        finally:
+            os.chmod(filename, stat.S_IREAD | stat.S_IWRITE)
+        with open(filename, 'rb') as f:
+            contents = f.read()
+        self.assertEqual(contents, b'\x00' * 1000)
+
     @common.skipIfWindows
     def test_wipe_write_dir_fd_read_only(self):
         """wipe_write() with dir_fd changes the mode through a descriptor"""
