@@ -17,7 +17,7 @@ import sys
 # first party imports
 from bleachbit.Language import get_text as _, pget_text as _p
 from bleachbit.CleanerML import list_cleanerml_files
-from bleachbit.Options import options
+from bleachbit.Options import _check_config_path, options
 
 
 logger = logging.getLogger(__name__)
@@ -110,6 +110,12 @@ def cleaner_change_dialog(changes, parent):
                 continue
             for path in delete:
                 logger.info("deleting unrecognized CleanerML '%s'", path)
+                try:
+                    # As root the directory may be a user's
+                    _check_config_path(path)
+                except OSError as e:
+                    logger.error("not deleting '%s': %s", path, e)
+                    continue
                 try:
                     os.remove(path)
                 except FileNotFoundError:

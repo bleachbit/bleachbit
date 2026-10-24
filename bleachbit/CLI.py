@@ -112,8 +112,8 @@ def list_cleaners():
 def preview_or_clean(operations, really_clean, quiet=False):
     """Preview deletes and other changes, and return False on failure"""
     cb = CliCallback(quiet)
-    worker = Worker.Worker(cb, really_clean, operations).run()
     try:
+        worker = Worker.Worker(cb, really_clean, operations).run()
         with _interrupt_on_termination():
             for ret in worker:
                 if not ret:

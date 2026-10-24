@@ -77,6 +77,12 @@ class Worker:
         self.is_aborted = False
         if not self.operations:
             raise RuntimeError("No work to do")
+        if really_delete:
+            from bleachbit.Options import options
+            if options.read_error:
+                raise RuntimeError(
+                    _("The settings could not be read, so nothing is "
+                      "cleaned: %s") % options.read_error)
         # A folder can have been replaced since the last run
         FileUtilities.clear_path_spellings()
 

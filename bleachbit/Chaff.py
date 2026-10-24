@@ -208,8 +208,15 @@ def download_models(models_dir=DEFAULT_MODELS_DIR,
     Returns success as boolean value
     """
     from bleachbit.Network import download_url_to_fn
+    from bleachbit.Options import _check_config_path
     for basename in (MODEL_BASENAMES):
         fn = os.path.join(models_dir, basename)
+        try:
+            # As root the configuration directory may be a user's
+            _check_config_path(fn)
+        except OSError as e:
+            logger.error('not downloading %s: %s', fn, e)
+            return False
         if _is_model_valid(fn, basename):
             logger.debug('File %s already exists', fn)
             continue

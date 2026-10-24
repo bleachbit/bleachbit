@@ -34,6 +34,9 @@ import bleachbit
 from bleachbit import IS_FREEBSD, IS_LINUX, IS_MAC, IS_POSIX, IS_WINDOWS
 from bleachbit.Language import get_text as _
 from bleachbit.PathUtils import path_equal, path_startswith
+
+if IS_POSIX:
+    import fcntl
 from bleachbit.Wipe import wipe_contents, wipe_name
 
 
@@ -968,13 +971,28 @@ def _open_nofollow_fd(path, flags, mode=0o600, dir_fd=None):
         return bleachbit.Windows.open_nofollow_fd(path, flags, mode)
     if hasattr(os, 'O_NOFOLLOW'):
         flags |= os.O_NOFOLLOW
-    return os.open(path, flags, mode, dir_fd=dir_fd)
+    # A FIFO put at the path would block the open; the callers judge what
+    # they got with fstat(), so the flag is reset for them
+    nonblock = getattr(os, 'O_NONBLOCK', 0)
+    fd = os.open(path, flags | nonblock, mode, dir_fd=dir_fd)
+    if nonblock and not flags & nonblock:
+        try:
+            # pylint: disable-next=possibly-used-before-assignment
+            fcntl.fcntl(fd, fcntl.F_SETFL,
+                        fcntl.fcntl(fd, fcntl.F_GETFL) & ~nonblock)
+        except OSError:
+            os.close(fd)
+            raise
+    return fd
 
 
 def open_for_overwrite(path, mode='w', **kwargs):
     """Open path for overwriting without following a final symlink."""
     fd = _open_nofollow_fd(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EACCES, 'refusing to write to a special file',
+                          path)
         # pylint: disable-next=unspecified-encoding
         return open(fd, mode, **kwargs)
     except Exception:

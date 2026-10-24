@@ -14,6 +14,7 @@ from importlib.util import find_spec
 import bleachbit
 from bleachbit import General, IS_MAC, IS_POSIX, IS_WINDOWS, SystemInformation
 from bleachbit.FileUtilities import _open_nofollow_fd
+from bleachbit.Options import _check_config_fd, _check_config_path
 from bleachbit.General import unset_sslkeylogfile
 from bleachbit.Language import get_text as _
 from bleachbit.Options import options
@@ -233,6 +234,7 @@ def _get_config_permission_issues():
     _options_dir = bleachbit.options_dir
 
     try:
+        _check_config_path(_options_dir)
         General.makedirs(_options_dir)
     except OSError as e:
         lines.append(f'Cannot create directory {_options_dir}: '
@@ -267,9 +269,15 @@ def _get_config_permission_issues():
         lines.append(f"Read error: {type(e).__name__}: {e}")
 
     try:
+        if IS_POSIX and os.geteuid() == 0:
+            # Root's home may be a user's: follow no link there
+            _check_config_path(_options_file)
         # Without O_CREAT, so the check does not create the file itself:
         # Options does, with a private mode and refusing a symlink
-        os.close(_open_nofollow_fd(_options_file, os.O_WRONLY | os.O_APPEND))
+        fd = _open_nofollow_fd(_options_file, os.O_WRONLY | os.O_APPEND)
+        if IS_POSIX and os.geteuid() == 0:
+            _check_config_fd(fd, _options_file)
+        os.close(fd)
     except FileNotFoundError:
         try:
             # Options saves through a temporary file in the same directory

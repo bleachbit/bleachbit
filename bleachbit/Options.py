@@ -39,7 +39,9 @@ import threading
 # local application imports
 import bleachbit
 from bleachbit import General, IS_POSIX, IS_WINDOWS
-from bleachbit.FileUtilities import _open_nofollow_fd, open_for_overwrite
+from bleachbit.FileUtilities import (_open_nofollow_fd, check_below,
+                                     open_for_overwrite,
+                                     root_owned_anchor)
 from bleachbit.Language import get_text as _
 
 # third-party imports
@@ -160,6 +162,52 @@ def path_to_option(pathname):
     return pathname
 
 
+def _check_config_path(path):
+    """Refuse a link on the way to the configuration as root, whose home
+    may be a user's: ~/.config linked to /etc would put the file there"""
+    if not (IS_POSIX and os.geteuid() == 0):
+        return
+    anchor = root_owned_anchor(path)
+    if anchor is not None:
+        check_below(anchor, path)
+
+
+def _check_config_fd(fd, path):
+    """Refuse a file someone else put at a configuration file's name for
+    root: a hard link is read or written as the file it points to"""
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+        os.close(fd)
+        raise OSError(errno.EACCES, 'refusing a hard link or special file',
+                      path)
+
+
+def _open_config_read(path):
+    """Open the configuration for reading, following no link as root"""
+    if IS_POSIX and os.geteuid() == 0:
+        _check_config_path(path)
+        fd = _open_nofollow_fd(path, os.O_RDONLY)
+        _check_config_fd(fd, path)
+        return open(fd, 'r', encoding='utf-8-sig', errors='surrogateescape')
+    return open(path, 'r', encoding='utf-8-sig', errors='surrogateescape')
+
+
+def _open_config_write(path, encoding='utf-8-sig', errors='surrogateescape'):
+    """Open a configuration file for writing, following no link as root"""
+    _check_config_path(path)
+    if not (IS_POSIX and os.geteuid() == 0):
+        return open_for_overwrite(path, encoding=encoding, errors=errors)
+    # Truncate only what passed the check
+    fd = _open_nofollow_fd(path, os.O_WRONLY | os.O_CREAT)
+    _check_config_fd(fd, path)
+    try:
+        os.ftruncate(fd, 0)
+        return open(fd, 'w', encoding=encoding, errors=errors)
+    except Exception:
+        os.close(fd)
+        raise
+
+
 def _quote_path(path):
     """Quote a path that would not come back unchanged as a plain value
 
@@ -200,12 +248,6 @@ def _free_bad_path(path):
         counter += 1
         bad_file = f'{path}.bad.{counter}'
     return bad_file
-
-
-def _open_config_write(path):
-    """Open the config file for writing without following a final symlink."""
-    return open_for_overwrite(
-        path, encoding='utf-8-sig', errors='surrogateescape')
 
 
 def _replace_config_file(config, path, exists):
@@ -260,6 +302,7 @@ def _write_config_file(config, path):
     Via a temporary file, so a failed write leaves the old file whole. An
     existing file on Windows is then written in place, which keeps its owner.
     """
+    _check_config_path(path)
     if os.path.islink(path):
         raise OSError(errno.EACCES, 'refusing to replace a link', path)
     exists = os.path.exists(path)
@@ -282,11 +325,14 @@ def _write_config_file(config, path):
 def init_configuration(*, log=True):
     """Initialize an empty configuration, if necessary"""
     if not os.path.exists(bleachbit.options_dir):
+        _check_config_path(bleachbit.options_dir)
         General.makedirs(bleachbit.options_dir)
+    _check_config_path(bleachbit.options_file)
     if os.path.lexists(bleachbit.options_file):
         if log:
             logger.debug('Deleting configuration: %s', bleachbit.options_file)
         os.remove(bleachbit.options_file)
+    _check_config_path(bleachbit.options_file)
     # Exclusive: whatever took the name since the remove is refused, not
     # truncated and given to the user
     with open(bleachbit.options_file, 'x', encoding='utf-8-sig',
@@ -320,6 +366,7 @@ class Options:
         # Invalid values already logged, as some are read once per file
         self._invalid_logged = set()
         self.old_version = None  # Store previous version in memory
+        self.read_error = None  # why the file could not be read
         self._dirty = False
         self._keep_file = False
         self._closed = False
@@ -388,6 +435,7 @@ class Options:
 
         try:
             if not os.path.exists(bleachbit.options_dir):
+                _check_config_path(bleachbit.options_dir)
                 General.makedirs(bleachbit.options_dir)
             _write_config_file(self.config, bleachbit.options_file)
         except (OSError, IOError, PermissionError) as e:
@@ -745,14 +793,17 @@ class Options:
             # so clear it first.
             for section in self.config.sections():
                 self.config.remove_section(section)
+            self.read_error = None
             try:
-                with open(bleachbit.options_file, 'r', encoding='utf-8-sig', errors='surrogateescape') as _file:
+                with _open_config_read(bleachbit.options_file) as _file:
                     self.config.read_file(_file, bleachbit.options_file)
             except FileNotFoundError:
                 if not bleachbit.options_file.startswith('/tmp'):
                     logger.debug("Configuration file does not exist yet: %s",
                                  bleachbit.options_file)
-            except configparser.MissingSectionHeaderError:
+            except configparser.MissingSectionHeaderError as e:
+                # Cleaning with the defaults would ignore the keep list
+                self.read_error = str(e)
                 # Nothing was read, so keep the next write from replacing it
                 bad_file = _free_bad_path(bleachbit.options_file)
                 logger.exception("Error reading application's configuration, "
@@ -764,7 +815,8 @@ class Options:
                         "Error moving configuration to %s, not saving changes",
                         bad_file)
                     self._keep_file = True
-            except Exception:
+            except Exception as e:
+                self.read_error = str(e)
                 logger.exception("Error reading application's configuration")
             if not self.config.has_section("bleachbit"):
                 self.config.add_section("bleachbit")

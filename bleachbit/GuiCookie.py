@@ -19,9 +19,10 @@ import bleachbit
 from bleachbit import General
 from bleachbit.Constant import URL_COOKIE_MGR
 from bleachbit.Cookie import list_unique_cookies, load_keep_list, COOKIE_KEEP_LIST_FILENAME
-from bleachbit.FileUtilities import _open_nofollow_fd, open_for_overwrite
+from bleachbit.FileUtilities import _open_nofollow_fd
 from bleachbit.GuiBasic import open_url
 from bleachbit.Language import get_text as _, nget_text as _n
+from bleachbit.Options import _check_config_path, _open_config_write
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +53,10 @@ class _CookieFilter:
 def _open_keep_list(path, create):
     """Open the keep list for writing, exclusively when creating it"""
     if create:
+        _check_config_path(path)
         # A hard link raced in is refused, not truncated and given to the user
         return open(path, 'x', encoding='utf-8', opener=_open_nofollow_fd)
-    return open_for_overwrite(path, encoding='utf-8')
+    return _open_config_write(path, encoding='utf-8', errors=None)
 
 
 def _mark_destroyed(pane):

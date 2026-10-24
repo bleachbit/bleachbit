@@ -107,6 +107,79 @@ check_online_updates=True
                 keys.append(line.split('=')[0].strip())
         return keys
 
+    @common.skipIfWindows
+    def test_config_path_root_link(self):
+        """As root a link on the way to the configuration is refused"""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        linked = os.path.join(link, 'bleachbit.ini')
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Options.root_owned_anchor',
+                           return_value=base):
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_write(linked)
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_read(linked)
+            with bleachbit.Options._open_config_write(
+                    os.path.join(target, 'bleachbit.ini')) as f:
+                f.write('[bleachbit]\n')
+        self.assertEqual(os.listdir(target), ['bleachbit.ini'])
+
+    @common.skipIfWindows
+    def test_init_configuration_root_link(self):
+        """As root init_configuration() removes nothing through a link"""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        kept = self.write_file(os.path.join(target, 'bleachbit.ini'),
+                               b'[bleachbit]\n')
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Options.root_owned_anchor',
+                           return_value=base), \
+                mock.patch.object(bleachbit, 'options_dir', link), \
+                mock.patch.object(bleachbit, 'options_file',
+                                  os.path.join(link, 'bleachbit.ini')):
+            with self.assertRaises(OSError):
+                bleachbit.Options.init_configuration(log=False)
+        self.assertExists(kept)
+
+    @common.skipIfWindows
+    def test_config_fifo_as_root(self):
+        """As root a FIFO at the configuration file is refused, not read"""
+        fifo = os.path.join(self.mkdtemp(), 'bleachbit.ini')
+        os.mkfifo(fifo)
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Options.root_owned_anchor',
+                           return_value=None):
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_read(fifo)
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_write(fifo)
+
+    @common.skipIfWindows
+    def test_config_hard_link_as_root(self):
+        """As root a hard link at the configuration file is refused"""
+        target = self.write_file('options-hard-link-target', b'secret\n')
+        linked = os.path.join(self.mkdtemp(), 'bleachbit.ini')
+        os.link(target, linked)
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Options.root_owned_anchor',
+                           return_value=None):
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_write(linked)
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_read(linked)
+            with open(target, encoding='utf-8') as f:
+                self.assertEqual(f.read(), 'secret\n')
+            os.unlink(linked)
+            with bleachbit.Options._open_config_write(linked) as f:
+                f.write('[bleachbit]\n')
+            with bleachbit.Options._open_config_read(linked) as f:
+                self.assertEqual(f.read(), '[bleachbit]\n')
+
     def test_set_rejects_invalid_key(self):
         """A key that would read back as another line or option is refused"""
         options = bleachbit.Options.options
@@ -1100,6 +1173,28 @@ protected_path:/srv/other=2 = True
                         'restore() gets a chance to discard it')
                     # cancel_pending_flush(), not close(): probe values must never hit disk
                     o.cancel_pending_flush()
+
+    @common.skipIfWindows
+    def test_restore_link_as_root(self):
+        """restore() follows no link at the configuration file as root"""
+        target = self.write_file('options-link-target',
+                                 b'[bleachbit]\nshred = True\n')
+        if os.path.exists(bleachbit.options_file):
+            os.unlink(bleachbit.options_file)
+        os.symlink(target, bleachbit.options_file)
+        try:
+            o = bleachbit.Options.Options()
+            self.assertTrue(o.get('shred'))
+            with mock.patch('os.geteuid', return_value=0):
+                o.restore()
+            self.assertFalse(o.get('shred'))
+            # The callers that clean must know the keep list is missing
+            self.assertIn('link', o.read_error)
+            o.restore()
+            self.assertIsNone(o.read_error)
+            o.close()
+        finally:
+            os.unlink(bleachbit.options_file)
 
     def test_restore_does_not_expose_partial_configuration(self):
         """Test restore() keeps setters out until all sections are rebuilt."""

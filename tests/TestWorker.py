@@ -435,6 +435,14 @@ class WorkerTestCase(common.BleachbitTestCase):
         """
         self.action_test_helper('truncate.test', 0, 0, 4096, 2, 3, 2)
 
+    def test_refuses_to_clean_without_settings(self):
+        """A configuration that could not be read stops cleaning, not preview"""
+        from bleachbit.Options import options
+        with mock.patch.object(options, 'read_error', 'refusing to open'):
+            Worker(CLI.CliCallback(), False, {'test': ['option1']})
+            with self.assertRaisesRegex(RuntimeError, 'refusing to open'):
+                Worker(CLI.CliCallback(), True, {'test': ['option1']})
+
     def test_deep_scan(self):
         """Test for deep scan"""
 

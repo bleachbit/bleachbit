@@ -768,6 +768,11 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                 _("You must select an operation"),
                 Gtk.MessageType.ERROR)
             return
+        if really_delete and options.read_error:
+            self.show_infobar(
+                _("The settings could not be read, so nothing is cleaned: "
+                  "%s") % options.read_error, Gtk.MessageType.ERROR)
+            return
         try:
             self.set_sensitive(False)
             self.textbuffer.set_text("")

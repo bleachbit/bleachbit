@@ -26,6 +26,9 @@ import tempfile
 import time
 import unicodedata
 import unittest.mock
+
+if os.name == 'posix':
+    import fcntl
 import urllib.parse
 import warnings
 
@@ -38,11 +41,13 @@ from tests.common import pytest
 # local import
 from bleachbit.FileUtilities import (
     _file_type,
+    _open_nofollow_fd,
     _mount_points_below,
     _posix_keep_list_spelling,
     _remove_windows_readonly,
     _truncate_locked_file,
     _windir_path,
+    open_for_overwrite,
     _windows_spelling,
     bytes_to_human,
     children_below,
@@ -1250,6 +1255,28 @@ State=AAAA/wA...
         with unittest.mock.patch('os.lstat', return_value=root_link), \
                 unittest.mock.patch('os.statvfs', return_value=nosuid):
             self.assertIsNone(pin_system_top(link))
+
+    @common.skipIfWindows
+    def test_open_nofollow_fd_fifo(self):
+        """A FIFO at the path neither blocks the open nor gets written"""
+        fifo = os.path.join(self.mkdtemp(), 'fifo')
+        os.mkfifo(fifo)
+        fd = _open_nofollow_fd(fifo, os.O_RDONLY)
+        try:
+            self.assertTrue(stat.S_ISFIFO(os.fstat(fd).st_mode))
+            # pylint: disable-next=possibly-used-before-assignment
+            self.assertFalse(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_NONBLOCK)
+        finally:
+            os.close(fd)
+        # No reader, so the write open fails instead of blocking
+        with self.assertRaises(OSError):
+            open_for_overwrite(fifo)
+        regular = self.write_file(os.path.join(self.mkdtemp(), 'regular'))
+        fd = _open_nofollow_fd(regular, os.O_RDONLY)
+        try:
+            self.assertFalse(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_NONBLOCK)
+        finally:
+            os.close(fd)
 
     @common.skipIfWindows
     def test_pin_root_link_above(self):
