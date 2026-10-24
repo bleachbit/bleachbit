@@ -152,7 +152,10 @@ class Worker:
                 # The special keyword {command} will be replaced by the
                 # cleaning action that failed. Do not translate the placeholders.
                 msg = _('Error: {operation_option}: {command}')
-                data = {'command': cmd, 'operation_option': operation_option}
+                # Strings only: a translation could walk an object's
+                # attributes into the log
+                data = {'command': str(cmd),
+                        'operation_option': str(operation_option)}
                 logger.error(msg.format(**data), exc_info=True)
             self.total_errors += 1
         else:
