@@ -202,6 +202,47 @@ class GuiChaffTestCase(common.BleachbitTestCase):
         self.refresh_gui()
         self.assertIn('files', self.dialog.stop_value_label.get_text().lower())
 
+    def test_make_files_thread_refused_folder(self):
+        """A refused output folder ends the thread with an error, not a crash"""
+        progress = []
+        with patch('bleachbit.GuiChaff.FileUtilities.root_owned_anchor',
+                   return_value=os.sep), \
+                patch('bleachbit.GuiChaff.FileUtilities.check_below',
+                      side_effect=ValueError('not below')):
+            # pylint: disable-next=possibly-used-before-assignment
+            make_files_thread(STOP_MODE_FILE_COUNT, 1, 0, self.mkdtemp(),
+                              False,
+                              lambda *args, **kwargs: progress.append(kwargs),
+                              threading.Event())
+        self.assertTrue(progress[-1]['is_done'])
+        self.assertIn('not below', progress[-1]['error'])
+
+    @common.skipIfWindows
+    @patch('bleachbit.GuiChaff.generate_2600')
+    def test_make_files_thread_root_link(self, mock_generate):
+        """As root a link on the way to the output folder is refused"""
+        victim = self.mkdtemp(prefix='bb-chaff-victim')
+        link = os.path.join(self.tempdir, 'chaff-link')
+        os.symlink(victim, link)
+        real_stat = os.stat
+
+        def fake_stat(path, *args, **kwargs):
+            st = real_stat(path, *args, **kwargs)
+            if path == self.tempdir:
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev,
+                                       st.st_nlink, 1000, 1000, st.st_size,
+                                       0, 0, 0))
+            return st
+        progress = []
+        with patch('os.geteuid', return_value=0), \
+                patch('os.stat', side_effect=fake_stat):
+            # pylint: disable-next=possibly-used-before-assignment
+            make_files_thread(STOP_MODE_FILE_COUNT, 1, 0, link, False,
+                              lambda *args, **kwargs: progress.append(kwargs),
+                              threading.Event())
+        mock_generate.assert_not_called()
+        self.assertTrue(progress and progress[-1].get('error'), progress)
+
     @patch('bleachbit.GuiChaff.make_files_thread')
     @patch('bleachbit.Chaff.download_models')
     @patch('bleachbit.Chaff.have_models')
@@ -488,11 +529,10 @@ class GuiChaffTestCase(common.BleachbitTestCase):
                 self.assertIsNone(progress_kwargs[-1]['error'])
 
     def test_make_files_thread_cleanup_error_continues(self):
-        """Cleanup continues after an unlink failure and reports both errors"""
+        """Cleanup continues after a delete failure and reports both errors"""
         output_dir = self.mkdtemp()
         generated_paths = []
         progress_kwargs = []
-        real_unlink = os.unlink
 
         def fake_generate(*_args, generated_file_names, **_kwargs):
             for _i in range(3):
@@ -500,13 +540,14 @@ class GuiChaffTestCase(common.BleachbitTestCase):
             generated_paths.extend(generated_file_names)
             raise OSError(errno.ENOSPC, 'No space left on device')
 
-        def fail_first_unlink(fn):
+        def fail_first_delete(fn, *_args, **_kwargs):
             if fn == generated_paths[0]:
                 raise PermissionError(errno.EACCES, 'Permission denied', fn)
-            real_unlink(fn)
+            os.unlink(fn)
 
         with patch('bleachbit.GuiChaff.generate_2600', side_effect=fake_generate), \
-                patch('bleachbit.GuiChaff.os.unlink', side_effect=fail_first_unlink):
+                patch('bleachbit.GuiChaff.FileUtilities.delete',
+                      side_effect=fail_first_delete):
             make_files_thread(
                 STOP_MODE_FILE_COUNT, 3, 0, output_dir, True,
                 lambda _fraction, **kwargs: progress_kwargs.append(kwargs),
@@ -549,7 +590,8 @@ class GuiChaffTestCase(common.BleachbitTestCase):
                 self.assertEqual(os.listdir(output_dir), [
                                  os.path.basename(generated_paths[0])])
                 self.assertTrue(progress_kwargs[-1]['is_done'])
-                self.assertIn(str(locked_error.exception),
+                self.assertIn('[WinError 32]', progress_kwargs[-1]['error'])
+                self.assertIn(os.path.basename(generated_paths[0]),
                               progress_kwargs[-1]['error'])
                 if outcome == 'error':
                     self.assertIn('No space left on device',

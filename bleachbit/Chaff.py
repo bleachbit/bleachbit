@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import random
+import secrets
 import tempfile
 
 from bleachbit import options_dir
@@ -233,6 +234,30 @@ def download_models(models_dir=DEFAULT_MODELS_DIR,
     return True
 
 
+def _open_output(prefix, suffix, output_dir, dir_fd=None, encoding=None):
+    """Create a new file in output_dir and return (file, path)
+
+    With dir_fd, a descriptor of output_dir, the file is created relative
+    to it, so a link swapped into the path meanwhile is not followed.
+    """
+    if dir_fd is None:
+        # The caller closes it, with the path to delete it by
+        # pylint: disable-next=consider-using-with
+        output_file = tempfile.NamedTemporaryFile(
+            mode='w+', encoding=encoding, prefix=prefix, suffix=suffix,
+            dir=output_dir, delete=False)
+        return output_file, output_file.name
+    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
+    while True:
+        name = prefix + secrets.token_hex(4) + suffix
+        try:
+            fd = os.open(name, flags, 0o600, dir_fd=dir_fd)
+        except FileExistsError:
+            continue
+        return (open(fd, 'w+', encoding=encoding),
+                os.path.join(output_dir, name))
+
+
 # Reordering the parameters would break the call sites.
 # pylint: disable-next=keyword-arg-before-vararg
 def generate_emails(number_of_emails,
@@ -242,7 +267,8 @@ def generate_emails(number_of_emails,
                     on_progress=None,
                     should_stop=None,
                     *_kwargs,
-                    generated_file_names=None):
+                    generated_file_names=None,
+                    dir_fd=None):
     logger.debug('Loading two email models')
     subject_model_path = os.path.join(
         models_dir, 'clinton_subject_model.json.bz2')
@@ -255,9 +281,11 @@ def generate_emails(number_of_emails,
         generated_file_names = []
     cumulative_size = 0
     for i in range(1, number_of_emails + 1):
-        with tempfile.NamedTemporaryFile(mode='w+', prefix='outlook-', suffix='.eml', dir=email_output_dir, delete=False) as email_output_file:
+        email_output_file, path = _open_output(
+            'outlook-', '.eml', email_output_dir, dir_fd)
+        with email_output_file:
             # Before writing, so the caller can delete it if the write fails
-            generated_file_names.append(email_output_file.name)
+            generated_file_names.append(path)
             email_generator = email.generator.Generator(email_output_file)
             msg = _generate_email(
                 subject_model, content_model, number_of_sentences=number_of_sentences)
@@ -289,7 +317,8 @@ def generate_2600(file_count,
                   model_dir=DEFAULT_MODELS_DIR,
                   on_progress=None,
                   should_stop=None,
-                  generated_file_names=None):
+                  generated_file_names=None,
+                  dir_fd=None):
     logger.debug('Loading 2600 model')
     model_path = os.path.join(model_dir, '2600_model.json.bz2')
     model = _load_model(model_path)
@@ -298,9 +327,11 @@ def generate_2600(file_count,
         generated_file_names = []
     cumulative_size = 0
     for i in range(1, file_count + 1):
-        with tempfile.NamedTemporaryFile(mode='w+', encoding='utf-8', prefix='2600-', suffix='.txt', dir=output_dir, delete=False) as output_file:
+        output_file, path = _open_output(
+            '2600-', '.txt', output_dir, dir_fd, encoding='utf-8')
+        with output_file:
             # Before writing, so the caller can delete it if the write fails
-            generated_file_names.append(output_file.name)
+            generated_file_names.append(path)
             txt = _generate_2600_file(model)
             output_file.write(txt)
             cumulative_size += output_file.tell()

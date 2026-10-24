@@ -16,6 +16,7 @@ import tempfile
 import threading
 
 
+from bleachbit import FileUtilities, IS_WINDOWS
 from bleachbit.Chaff import generate_emails, generate_2600
 from bleachbit.Constant import ABORT_BUTTON_LABEL
 from bleachbit.GtkShim import Gtk, GLib
@@ -155,6 +156,28 @@ def _make_progress_cb(stop_mode, stop_value, output_folder, on_progress):
 def make_files_thread(stop_mode, stop_value, inspiration, output_folder,
                       delete_when_finished, on_progress, abort_event):
     """Make files in a separate thread"""
+    # As root the folder may be in a user's home: refuse a link on the way
+    anchor = FileUtilities.root_owned_anchor(output_folder)
+    if anchor is not None:
+        try:
+            FileUtilities.check_below(anchor, output_folder)
+        except (OSError, ValueError) as exc:
+            on_progress(1.0, is_done=True, error=_(
+                "Error generating chaff: {error}").format(error=str(exc)))
+            return
+    elif IS_WINDOWS:
+        # The parent lock judges the folder the user chose, link or not
+        anchor = FileUtilities.pin_top(output_folder, follow=True)
+    dir_fd = None
+    if anchor is not None and not IS_WINDOWS:
+        # The files are then created relative to the checked folder
+        try:
+            # pylint: disable-next=protected-access
+            dir_fd = FileUtilities._open_dir_below(anchor, output_folder)
+        except OSError as exc:
+            on_progress(1.0, is_done=True, error=_(
+                "Error generating chaff: {error}").format(error=str(exc)))
+            return
     should_stop, file_count = _make_should_stop(
         stop_mode, stop_value, output_folder, abort_event)
     progress_cb = _make_progress_cb(
@@ -168,12 +191,12 @@ def make_files_thread(stop_mode, stop_value, inspiration, output_folder,
             generate_2600(
                 file_count, output_folder, on_progress=progress_cb,
                 should_stop=should_stop,
-                generated_file_names=generated_file_names)
+                generated_file_names=generated_file_names, dir_fd=dir_fd)
         elif inspiration == 1:
             generate_emails(
                 file_count, output_folder, on_progress=progress_cb,
                 should_stop=should_stop,
-                generated_file_names=generated_file_names)
+                generated_file_names=generated_file_names, dir_fd=dir_fd)
         else:
             raise ValueError(f'Invalid inspiration {inspiration}')
     except Exception as exc:
@@ -181,6 +204,9 @@ def make_files_thread(stop_mode, stop_value, inspiration, output_folder,
         # TRANSLATORS: Error message shown when chaff file generation fails.
         # The placeholder is for the technical error details.
         error_msg = _("Error generating chaff: {error}").format(error=str(exc))
+    finally:
+        if dir_fd is not None:
+            os.close(dir_fd)
     # Abort stops only the generation, and closing the dialog sets it too
     if delete_when_finished:
         # TRANSLATORS: Progress message shown while deleting chaff files.
@@ -190,20 +216,24 @@ def make_files_thread(stop_mode, stop_value, inspiration, output_folder,
         on_progress(0, msg=_('Deleting files\u2026'))
         count = len(generated_file_names)
         deletion_error = None
-        for i, fn in enumerate(generated_file_names):
-            try:
-                os.unlink(fn)
-            except FileNotFoundError:
-                # already gone
-                pass
-            except OSError as exc:
-                logger.exception('Error deleting chaff files')
-                if deletion_error is None:
-                    # TRANSLATORS: Error message shown when deleting chaff files fails.
-                    # The placeholder is for the technical error details.
-                    deletion_error = _("Error deleting chaff files: {error}").format(
-                        error=str(exc))
-            on_progress(1.0 * (i + 1) / count)
+        try:
+            for i, fn in enumerate(generated_file_names):
+                try:
+                    FileUtilities.delete(fn, allow_shred=False, top=anchor)
+                except FileNotFoundError:
+                    # already gone
+                    pass
+                except OSError as exc:
+                    logger.exception('Error deleting chaff files')
+                    if deletion_error is None:
+                        # TRANSLATORS: Error message shown when deleting chaff files fails.
+                        # The placeholder is for the technical error details.
+                        deletion_error = _("Error deleting chaff files: {error}").format(
+                            error=str(exc))
+                on_progress(1.0 * (i + 1) / count)
+        finally:
+            # Windows holds the folder open for the lock until closed
+            FileUtilities.close_delete_parent_lock()
         if deletion_error:
             error_msg = '\n'.join(filter(None, (error_msg, deletion_error)))
     on_progress(1.0, is_done=True, error=error_msg)
