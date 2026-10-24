@@ -616,6 +616,38 @@ class GUITestCase(common.BleachbitTestCase):
                 self.app.cb_shred_quit(None, None)
             self.assertEqual(mock_shred_paths.call_args.args[1], [])
 
+            # Root or an elevated instance shreds the link itself
+            with mock.patch('bleachbit.GuiApplication._elevated',
+                            return_value=True):
+                self.app.cb_shred_quit(None, None)
+            self.assertEqual(mock_shred_paths.call_args.args[1], [link])
+
+    @common.skipUnlessWindows
+    def test_elevated_same_account(self):
+        """Same-account elevation shreds the settings like the user"""
+        from bleachbit.GuiApplication import _elevated
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                        return_value=True):
+            with mock.patch('bleachbit.Windows.is_ots_elevation',
+                            return_value=False):
+                self.assertFalse(_elevated())
+            with mock.patch('bleachbit.Windows.is_ots_elevation',
+                            return_value=True):
+                self.assertTrue(_elevated())
+
+    @common.skipUnlessWindows
+    def test_elevated_instance_off_session_bus(self):
+        """An elevated instance connects to no session bus"""
+        from bleachbit.GuiApplication import Bleachbit
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                        return_value=True), \
+                mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('DBUS_SESSION_BUS_ADDRESS', None)
+            app = Bleachbit(uac=False)
+            self.assertTrue(app.get_flags() & Gio.ApplicationFlags.NON_UNIQUE)
+            self.assertEqual(os.environ.get('DBUS_SESSION_BUS_ADDRESS'),
+                             'disabled:')
+
     def test_shred_paths_cancel_cleans_temporary_backend(self):
         """Test that shred_paths with cancel cleans up the temporary backend"""
         test_file = self.write_file('shred-cancel')

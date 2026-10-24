@@ -40,12 +40,25 @@ if IS_WINDOWS:
 bleachbit.log_startup_time('GuiApplication imported')
 
 
+def _elevated():
+    """Return whether this instance runs as root or as an administrator"""
+    if IS_WINDOWS:
+        # Same-account UAC elevation keeps the user's own profile
+        return bool(Windows.shell.IsUserAnAdmin()) and \
+            Windows.is_ots_elevation()
+    return os.geteuid() == 0
+
+
 def _settings_paths(path):
-    """Return path, or the entries in it if it links to a directory"""
-    # Shred the settings but keep the link for init_configuration()
+    """Return path, or the entries in it if it links to a directory
+
+    The user's own link is followed and kept for init_configuration().
+    Root's or an elevated instance's home may be another user's, so
+    there the link is shredded as itself.
+    """
     # pylint: disable-next=protected-access
     is_link = stat.S_ISLNK(FileUtilities._file_type(path) or 0)
-    if is_link and os.path.isdir(path):
+    if is_link and os.path.isdir(path) and not _elevated():
         try:
             return [os.path.join(path, name) for name in os.listdir(path)]
         except OSError:
