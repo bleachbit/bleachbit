@@ -404,20 +404,36 @@ class System(Cleaner):
         # custom
         if 'custom' == option_id:
             for (c_type, c_path) in options.get_custom_paths():
+                # As root, relative to a root-owned ancestor: the user
+                # owning the directories in between may relink them
+                anchor = FileUtilities.root_owned_anchor(c_path)
+                parent_top = anchor
+                if anchor is None and IS_WINDOWS:
+                    # The parent lock judges the path from the folder the
+                    # user named, so a junction above it is their business
+                    parent_top = FileUtilities.pin_top(
+                        os.path.dirname(c_path), follow=True)
                 if 'file' == c_type:
                     if os.path.lexists(c_path):
-                        yield Command.Delete(c_path)
+                        yield Command.Delete(c_path, top=parent_top)
                 elif 'folder' == c_type:
-                    if not os.path.lexists(c_path):
-                        continue
+                    # As root a link at the configured path is deleted as
+                    # itself, not walked: another user may have put it there.
                     # Like a shredded folder, a protected one is not walked
                     # pylint: disable-next=protected-access
                     protected = FileUtilities._is_system_critical_posix(c_path)
-                    top = FileUtilities.pin_top(c_path)
-                    if top is not None and not protected:
+                    top = None
+                    if not protected:
+                        top = FileUtilities.pin_home_top(c_path)
+                    if top is not None and anchor is not None:
+                        for path, _st in FileUtilities.children_below(
+                                c_path, True, top=anchor):
+                            yield Command.Delete(path, top=anchor)
+                    elif top is not None:
                         for path in children_in_directory(c_path, True):
                             yield Command.Delete(path, top=top)
-                    yield Command.Delete(c_path)
+                    if os.path.lexists(c_path):
+                        yield Command.Delete(c_path, top=parent_top)
                 else:
                     raise RuntimeError(
                         f'custom folder has invalid type {c_type}')
@@ -536,8 +552,13 @@ class System(Cleaner):
                 '~/snap/*/*/.local/share/recently-used.xbel']
             for path1 in xbel_pathnames:
                 for path2 in glob.iglob(os.path.expanduser(path1)):
-                    if os.path.lexists(path2):
-                        yield Command.Shred(path2)
+                    if not os.path.lexists(path2):
+                        continue
+                    top = FileUtilities.pin_home_top(os.path.dirname(path2))
+                    if top is None:
+                        logger.info('not shredding through a link: %s', path2)
+                        continue
+                    yield Command.Shred(path2, top=top)
             if gtk_may_be_available():
                 # Use the Function to skip when in preview mode
                 yield Command.Function(None, gtk_purge_items, _('Recent documents list'))
@@ -867,11 +888,20 @@ class CustomFileAction(Action.ActionProvider):
                 yield Command.Shred(path)
                 continue
             # Like delete(), shred a link or junction, not its target
+            anchor = FileUtilities.root_owned_anchor(path)
+            parent_top = anchor
+            if anchor is None and IS_WINDOWS:
+                parent_top = FileUtilities.pin_top(
+                    os.path.dirname(path), follow=True)
             top = FileUtilities.pin_top(path)
-            if top is not None:
+            if top is not None and anchor is not None:
+                for child, _st in FileUtilities.children_below(
+                        path, True, top=anchor):
+                    yield Command.Shred(child, top=anchor)
+            elif top is not None:
                 for child in children_in_directory(path, True):
                     yield Command.Shred(child, top=top)
-            yield Command.Shred(path)
+            yield Command.Shred(path, top=parent_top)
 
 
 def create_simple_cleaner(paths):

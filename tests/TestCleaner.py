@@ -680,6 +680,33 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             paths = [cmd.path for cmd in System().get_commands('cache')]
         self.assertEqual(paths, [cache_file])
 
+    @common.skipIfWindows
+    def test_custom_as_root(self):
+        """As root a custom path below a user's directory gets a root-owned top"""
+        from bleachbit.Options import options
+        userdir = self.mkdtemp(prefix='bleachbit-custom-root')
+        self.mkdir(os.path.join(userdir, 'sub'))
+        filename = self.write_file(os.path.join(userdir, 'sub', 'f'))
+        folder = os.path.dirname(filename)
+        # root_owned_anchor() stats through descriptors, so the ownership
+        # it would see cannot be faked by name; give it the anchor
+        anchor = bleachbit.FileUtilities.pin_top(os.path.dirname(userdir))
+        original = options.get_custom_paths()
+        try:
+            options.set_custom_paths([('file', filename), ('folder', folder)])
+            with mock.patch('os.geteuid', return_value=0), \
+                    mock.patch('bleachbit.FileUtilities.root_owned_anchor',
+                               return_value=anchor):
+                cmds = list(backends['system'].get_commands('custom'))
+        finally:
+            options.set_custom_paths(original)
+        self.assertEqual([cmd.path for cmd in cmds],
+                         [filename, filename, folder])
+        # Above the user-owned directory, pinned
+        self.assertTrue(userdir.startswith(anchor + os.sep), anchor)
+        self.assertEqual({cmd.top for cmd in cmds}, {anchor})
+        self.assertIsNotNone(cmds[0].top.ident)
+
     def test_custom(self):
         """Test system.custom"""
         from bleachbit.Options import options
@@ -721,7 +748,9 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         common.touch_file(child)
         tops = {cmd.path: cmd.top
                 for cmd in backends['system'].get_commands('custom')}
-        self.assertEqual(tops, {child: test_dirname, test_dirname: None})
+        # On Windows the folder itself is judged from its parent
+        self.assertEqual(tops, {child: test_dirname, test_dirname:
+                                self.tempdir if IS_WINDOWS else None})
         # pinned, so a swap of the folder during the walk is refused
         self.assertIsInstance(tops[child], bleachbit.FileUtilities.WalkTop)
 
@@ -903,6 +932,36 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         """Real bin metadata cleanup also works with shredding enabled."""
         bleachbit.Options.options.set('shred', True)
         self.test_recycle_bin_keep_list_destructive()
+
+    def test_custom_folder_link(self):
+        """A custom folder that is a link is walked by its owner, not root"""
+        from bleachbit.Options import options
+        target = self.mkdir('custom-link-target')
+        inside = os.path.join(target, 'victim')
+        common.touch_file(inside)
+        link = os.path.join(self.tempdir, 'custom-link')
+        if IS_WINDOWS:
+            self._create_win_junction(target, link)
+        else:
+            os.symlink(target, link)
+        original_custom_paths = options.get_custom_paths()
+        try:
+            options.set_custom_paths([('folder', link)])
+            cmds = list(backends['system'].get_commands('custom'))
+            if IS_POSIX:
+                with mock.patch('os.geteuid', return_value=0):
+                    root_cmds = list(
+                        backends['system'].get_commands('custom'))
+        finally:
+            options.set_custom_paths(original_custom_paths)
+        self.assertEqual([cmd.path for cmd in cmds],
+                         [os.path.join(link, 'victim'), link])
+        if IS_POSIX:
+            self.assertEqual([cmd.path for cmd in root_cmds], [link])
+        else:
+            # The folder itself is judged from its parent, not the drive
+            self.assertEqual(cmds[-1].top, self.tempdir)
+        self.assertExists(inside)
 
     @common.skipUnlessWindows
     def test_system_tmp_junction(self):

@@ -298,12 +298,19 @@ class FileActionProvider(ActionProvider):
                     if pinned is not None and top is not None:
                         pinned[prefix] = top
                 return path, top
-            if root is None or os.path.dirname(path) == root:
+            if root is None:
                 return path, None
-            top = FileUtilities.pin_system_top(root)
+            top = pinned.get(root) if pinned is not None else None
             if top is None:
-                logger.info('not pinning a link: %s', root)
-                return None
+                top = FileUtilities.pin_system_top(root)
+                if top is None:
+                    logger.info('not pinning a link: %s', root)
+                    return None
+                if pinned is not None:
+                    pinned[root] = top
+            if os.path.dirname(path) == root:
+                # Acted on by name directly below the anchor just checked
+                return path, None
             try:
                 FileUtilities.check_below(top, path)
             except (OSError, ValueError) as e:

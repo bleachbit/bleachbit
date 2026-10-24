@@ -68,6 +68,7 @@ from bleachbit.FileUtilities import (
     pin_home_top,
     pin_system_top,
     pin_top,
+    root_owned_anchor,
     sandbox_root,
     WalkTop,
     globex,
@@ -1084,6 +1085,63 @@ State=AAAA/wA...
                          os.path.normcase(str(pinned.ident)))
 
     @common.skipIfWindows
+    def test_root_owned_anchor_links(self):
+        """root_owned_anchor() follows only a root's link off a nosuid mount"""
+        base = self.mkdtemp()
+        drive = self.mkdir(os.path.join(base, 'drive'))
+        outside = self.mkdir(os.path.join(base, 'outside'))
+        victim = self.write_file(os.path.join(outside, 'victim'), b'keep')
+        link = os.path.join(drive, 'link')
+        os.symlink(outside, link)
+        path = os.path.join(link, 'victim')
+        drive_ino = os.stat(drive).st_ino
+        outside_ino = os.stat(outside).st_ino
+
+        def owned(st, uid):
+            return os.stat_result((st.st_mode, st.st_ino, st.st_dev,
+                                   st.st_nlink, uid, uid, st.st_size,
+                                   0, 0, 0))
+
+        def anchor_for(nosuid, user_link=False, user_target=False):
+            real_stat, real_fstat = os.stat, os.fstat
+
+            def fake_stat(name, *args, **kwargs):
+                st = real_stat(name, *args, **kwargs)
+                user = user_link and name == 'link'
+                return owned(st, 1000 if user else 0)
+
+            def fake_fstat(fd):
+                st = real_fstat(fd)
+                user = user_target and st.st_ino == outside_ino
+                return owned(st, 1000 if user else 0)
+
+            def fake_statvfs(fd):
+                flag = os.ST_NOSUID if nosuid and \
+                    real_fstat(fd).st_ino == drive_ino else 0
+                return unittest.mock.Mock(f_flag=flag)
+            with unittest.mock.patch('os.geteuid', return_value=0), \
+                    unittest.mock.patch('os.stat', side_effect=fake_stat), \
+                    unittest.mock.patch('os.fstat', side_effect=fake_fstat), \
+                    unittest.mock.patch('os.statvfs',
+                                        side_effect=fake_statvfs):
+                return root_owned_anchor(path)
+
+        self.assertEqual(anchor_for(False), link)
+        self.assertEqual(anchor_for(False, user_link=True), drive)
+        anchor = anchor_for(True)
+        self.assertEqual(anchor, drive)
+        with self.assertRaises(OSError):
+            delete(path, shred=True, top=anchor)
+        with open(victim, 'rb') as f:
+            self.assertEqual(f.read(), b'keep')
+        # Root's link into a user's directory anchors at the link
+        anchor = anchor_for(False, user_target=True)
+        self.assertEqual(anchor, link)
+        self.assertEqual(anchor.ident, pin_top(outside).ident)
+        delete(path, top=anchor)
+        self.assertNotExists(victim)
+
+    @common.skipIfWindows
     def test_delete_top_replaced(self):
         """delete() refuses a pinned top swapped for a link during the walk"""
         base = self.mkdir('delete-top-replaced')
@@ -1192,6 +1250,25 @@ State=AAAA/wA...
         with unittest.mock.patch('os.lstat', return_value=root_link), \
                 unittest.mock.patch('os.statvfs', return_value=nosuid):
             self.assertIsNone(pin_system_top(link))
+
+    @common.skipIfWindows
+    def test_pin_root_link_above(self):
+        """As root a user's link above the pinned directory is refused"""
+        base = self.mkdtemp()
+        real = self.mkdir(os.path.join(base, 'real', 'share'))
+        os.symlink(os.path.join(base, 'real'), os.path.join(base, 'link'))
+        linked = os.path.join(base, 'link', 'share')
+        self.assertIsNotNone(pin_home_top(linked))
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch(
+                    'bleachbit.FileUtilities.root_owned_anchor',
+                    return_value=base):
+            self.assertIsNone(pin_home_top(linked))
+            self.assertIsNone(pin_system_top(linked + os.sep))
+            self.assertEqual(pin_home_top(real), real)
+            self.assertEqual(pin_system_top(real), real)
+            # The anchor itself is a directory root trusts
+            self.assertEqual(pin_system_top(base), base)
 
     @common.skipIfWindows
     def test_delete_top_error_filename(self):

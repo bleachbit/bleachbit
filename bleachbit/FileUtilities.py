@@ -718,23 +718,94 @@ def is_privileged():
     return os.geteuid() == 0
 
 
+def root_owned_anchor(path):
+    """Return the deepest ancestor of path that only root-owned
+    directories lead to, pinned, or None when not root (POSIX)
+
+    For a path root deletes below a user's directory: the user may relink
+    the directories in between, so the delete runs relative to this.
+    A link is followed only when _trusts_root_link() allows it: a user's
+    link in /tmp leads to a root-owned directory too. Root's own link
+    into a user's directory is the anchor itself.
+    """
+    if not IS_POSIX or os.geteuid() != 0:
+        return None
+    # Through descriptors, so a directory swapped for a link between two
+    # looks is not followed; O_PATH needs only search permission
+    flags = getattr(os, 'O_PATH', os.O_RDONLY) | os.O_DIRECTORY
+    anchor = os.sep
+    current = os.sep
+    fd = os.open(os.sep, flags)
+    try:
+        for part in os.path.normpath(path).split(os.sep)[1:-1]:
+            current = os.path.join(current, part)
+            try:
+                lst = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISLNK(lst.st_mode):
+                    if not _trusts_root_link(fd, lst):
+                        break
+                    new_fd = os.open(part, flags, dir_fd=fd)
+                else:
+                    new_fd = os.open(part, flags | os.O_NOFOLLOW, dir_fd=fd)
+            except OSError:
+                break
+            st = os.fstat(new_fd)
+            if not stat.S_ISDIR(st.st_mode) or (
+                    st.st_uid != 0 and not stat.S_ISLNK(lst.st_mode)):
+                os.close(new_fd)
+                break
+            os.close(fd)
+            fd = new_fd
+            anchor = current
+            if st.st_uid != 0:
+                # The user can replace neither root's link nor its parents
+                break
+        st = os.fstat(fd)
+    finally:
+        os.close(fd)
+    top = WalkTop(anchor)
+    top.ident = (st.st_dev, st.st_ino)
+    return top
+
+
+def check_root_chain(path):
+    """Refuse a user's link on the way to path as root
+
+    The directories between a root-owned ancestor and path may be a
+    user's, who can relink them: under sudo HOME is often the user's.
+    """
+    anchor = root_owned_anchor(path)
+    if anchor is None or os.path.normpath(path) == str(anchor):
+        return
+    check_below(anchor, path)
+
+
 def pin_home_top(path):
     """pin_top() for a directory in the home: the user's own link is
     followed, root follows none, since root's home may be a user's"""
     if IS_WINDOWS:
         return pin_top(path, follow=not bleachbit.Windows.untrusted_chain(path))
-    return pin_top(path, follow=os.geteuid() != 0)
+    if os.geteuid() != 0:
+        return pin_top(path, follow=True)
+    try:
+        check_root_chain(strip_trailing_sep(path))
+    except (OSError, ValueError):
+        return None
+    return pin_top(path, follow=False)
 
 
 def pin_system_top(path):
     """pin_top() for a directory a cleaner names: a root-owned link, such
-    as /var on macOS, is followed, any other link is not"""
+    as /var on macOS, is followed, any other link is not, and as root no
+    link above it either"""
     path = strip_trailing_sep(path)
     try:
+        if IS_POSIX and os.geteuid() == 0:
+            check_root_chain(path)
         st = os.lstat(path)
         follow = IS_POSIX and stat.S_ISLNK(st.st_mode) and \
             _trusts_root_link(os.path.dirname(path), st)
-    except OSError:
+    except (OSError, ValueError):
         return None
     return pin_top(path, follow=follow)
 

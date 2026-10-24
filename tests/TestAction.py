@@ -705,6 +705,32 @@ class ActionTestCase(common.BleachbitTestCase):
             self.assertEqual([cmd.path for cmd in cmds], [filename])
             self.assertEqual(cmds[0].top is not None, needed)
 
+    @common.skipIfWindows
+    def test_glob_root_link_at_prefix(self):
+        """As root a match directly below a linked prefix is not deleted"""
+        base = self.mkdtemp(prefix='bleachbit-glob-prefix')
+        target = self.mkdir(os.path.join(base, 'target'))
+        victim = self.write_file(os.path.join(target, 'victim.log'))
+        os.symlink(target, os.path.join(base, 'link'))
+        linked = os.path.join(base, 'link')
+        anchor = unittest.mock.patch(
+            'bleachbit.FileUtilities.root_owned_anchor', return_value=base)
+        for search, path in (('glob', os.path.join(linked, '*.log')),
+                             ('file', os.path.join(linked, 'victim.log'))):
+            action_str = (f'<action command="delete" search="{search}"'
+                          f' path="{path}" />')
+            with self.subTest(search=search), \
+                    unittest.mock.patch('os.geteuid', return_value=0), anchor:
+                self.assertEqual(list(_action_str_to_commands(action_str)), [])
+        self.assertExists(victim)
+        # Below a real directory the match is still deleted by name
+        action_str = (f'<action command="delete" search="glob"'
+                      f' path="{os.path.join(target, "*.log")}" />')
+        with unittest.mock.patch('os.geteuid', return_value=0), anchor:
+            cmds = list(_action_str_to_commands(action_str))
+        self.assertEqual([cmd.path for cmd in cmds], [victim])
+        self.assertIsNone(cmds[0].top)
+
     def test_walk_top_link_not_walked(self):
         """A walked directory that is a link is skipped when privileged"""
         target = self.mkdtemp(prefix='bleachbit-walk-link-target')
