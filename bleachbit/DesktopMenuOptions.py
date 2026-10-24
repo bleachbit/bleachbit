@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 
+from bleachbit import FileUtilities
 from bleachbit.FileUtilities import open_for_overwrite
 from bleachbit.Options import options
 
@@ -21,6 +22,15 @@ def install_kde_service_menu_file():
         data_home_path = Path(os.environ["HOME"], ".local", "share")
     service_file_path = data_home_path / "kio" / \
         "servicemenus" / "shred_with_bleachbit.desktop"
+    # As root the home may be a user's: refuse a link on the way
+    anchor = FileUtilities.root_owned_anchor(str(service_file_path))
+    if anchor is not None:
+        try:
+            FileUtilities.check_below(anchor, str(service_file_path))
+        except (OSError, ValueError) as exc:
+            logger.warning('not touching the KDE service menu file: %s',
+                           exc)
+            return
     if options.get("kde_shred_menu_option"):
         dir_path = service_file_path.parent
         if not dir_path.exists():

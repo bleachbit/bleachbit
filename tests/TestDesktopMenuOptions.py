@@ -40,6 +40,30 @@ class DesktopMenuOptionsTestCase(common.BleachbitTestCase):
         self.assertNotExists(service_file)
 
     @common.skipIfWindows
+    def test_install_kde_service_menu_file_root_link(self):
+        """As root a link on the way to the service file is not followed"""
+        home = self.mkdtemp(prefix='bb-kde-home')
+        victim = self.mkdtemp(prefix='bb-kde-victim')
+        os.makedirs(os.path.join(home, '.local', 'share'))
+        os.symlink(victim, os.path.join(home, '.local', 'share', 'kio'))
+        real_stat = os.stat
+
+        def fake_stat(path, *args, **kwargs):
+            st = real_stat(path, *args, **kwargs)
+            if path == home:
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev,
+                                       st.st_nlink, 1000, 1000, st.st_size,
+                                       0, 0, 0))
+            return st
+        with mock.patch.dict(os.environ, {'HOME': home}, clear=False), \
+                mock.patch.object(options, 'get', return_value=True), \
+                mock.patch('os.geteuid', return_value=0), \
+                mock.patch('os.stat', side_effect=fake_stat):
+            os.environ.pop('XDG_DATA_HOME', None)
+            install_kde_service_menu_file()
+        self.assertEqual(os.listdir(victim), [])
+
+    @common.skipIfWindows
     def test_install_kde_service_menu_file_creates_file(self):
         """The service file is created with mode 0o755 when the option is enabled"""
         home = self.mkdtemp(prefix='bb-kde-home')
