@@ -311,6 +311,16 @@ class ConfigFile:
         """Rewrite the file without the targeted content"""
         raise NotImplementedError
 
+    def same_file(self, other):
+        """Return whether other edits this file below the same pinned top
+
+        execute() checks the path against one top, so a command pinned
+        to another top keeps its own check.
+        """
+        return other.path == self.path and (
+            other.top, getattr(other.top, 'ident', None)) == (
+            self.top, getattr(self.top, 'ident', None))
+
     def execute(self, really_delete):
         """Make changes and return results"""
 
@@ -361,19 +371,27 @@ class Ini(ConfigFile):
 
 class Json(ConfigFile):
 
-    """Remove a key from a JSON configuration file"""
+    """Remove keys from a JSON configuration file"""
 
     def __init__(self, path, address, top=None):
         """Create the instance"""
         self.path = path
-        self.address = address
+        self.addresses = [address]
         self.top = top
 
     def __str__(self):
-        return f'Command to clean JSON file, path={self.path}, address={self.address} '
+        return f'Command to clean JSON file, path={self.path}, addresses={self.addresses} '
+
+    def merge(self, other):
+        """Take over the keys of another command for the same file"""
+        if not self.same_file(other):
+            raise ValueError(
+                f'cannot merge {other.path!r} below {other.top!r} '
+                f'into {self.path!r} below {self.top!r}')
+        self.addresses.extend(other.addresses)
 
     def _clean(self, path):
-        FileUtilities.clean_json(path, self.address)
+        FileUtilities.clean_json(path, self.addresses)
 
 
 class Shred(Delete):

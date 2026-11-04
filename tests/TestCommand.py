@@ -386,3 +386,25 @@ class CommandTestCase(common.BleachbitTestCase):
         self.assertEqual(ret['path'], path)
         self.assertExists(path)
         self.assertEqual(os.path.getsize(path), 0)
+
+    def test_Json_merge(self):
+        """Json.merge() takes the keys of the same file and refuses another"""
+        cmd = bleachbit.Command.Json('/a/Preferences', 'x')
+        cmd.merge(bleachbit.Command.Json('/a/Preferences', 'y/z'))
+        self.assertEqual(cmd.addresses, ['x', 'y/z'])
+        with self.assertRaises(ValueError):
+            cmd.merge(bleachbit.Command.Json('/b/Preferences', 'w'))
+        self.assertEqual(cmd.addresses, ['x', 'y/z'])
+
+    def test_Json_merge_top(self):
+        """Json.merge() refuses the same file pinned to another top"""
+        tops = [FileUtilities.WalkTop('/a') for _ in range(3)]
+        tops[0].ident = tops[1].ident = (1, 2)
+        tops[2].ident = (1, 3)
+        cmd = bleachbit.Command.Json('/a/Preferences', 'x', top=tops[0])
+        cmd.merge(bleachbit.Command.Json('/a/Preferences', 'y', top=tops[1]))
+        for top in (tops[2], '/a', None):
+            with self.assertRaises(ValueError):
+                cmd.merge(bleachbit.Command.Json(
+                    '/a/Preferences', 'w', top=top))
+        self.assertEqual(cmd.addresses, ['x', 'y'])
