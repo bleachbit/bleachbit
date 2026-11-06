@@ -408,3 +408,23 @@ class CommandTestCase(common.BleachbitTestCase):
                 cmd.merge(bleachbit.Command.Json(
                     '/a/Preferences', 'w', top=top))
         self.assertEqual(cmd.addresses, ['x', 'y'])
+
+    def test_Ini_merge(self):
+        """Ini.merge() takes the entries of the same file and refuses another"""
+        cmd = bleachbit.Command.Ini('/a/vlc.ini', 'General', 'x')
+        cmd.merge(bleachbit.Command.Ini('/a/vlc.ini', 'RecentsMRL', None))
+        self.assertEqual(cmd.entries, [('General', 'x'), ('RecentsMRL', None)])
+        with self.assertRaises(ValueError):
+            cmd.merge(bleachbit.Command.Ini('/b/vlc.ini', 'General', 'y'))
+        self.assertEqual(cmd.entries, [('General', 'x'), ('RecentsMRL', None)])
+
+    def test_Ini_merge_top(self):
+        """Ini.merge() refuses the same file pinned to another top"""
+        cmd = bleachbit.Command.Ini('/a/vlc.ini', 'General', 'x', top='/a')
+        cmd.merge(bleachbit.Command.Ini(
+            '/a/vlc.ini', 'General', 'y', top='/a'))
+        for top in ('/', None):
+            with self.assertRaises(ValueError):
+                cmd.merge(bleachbit.Command.Ini(
+                    '/a/vlc.ini', 'General', 'z', top=top))
+        self.assertEqual(cmd.entries, [('General', 'x'), ('General', 'y')])

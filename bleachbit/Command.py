@@ -358,15 +358,22 @@ class Ini(ConfigFile):
     def __init__(self, path, section, parameter, top=None):
         """Create the instance"""
         self.path = path
-        self.section = section
-        self.parameter = parameter
+        self.entries = [(section, parameter)]
         self.top = top
 
     def __str__(self):
-        return f'Command to clean .ini path={self.path}, section={self.section}, parameter={self.parameter} '
+        return f'Command to clean .ini path={self.path}, entries={self.entries} '
+
+    def merge(self, other):
+        """Take over the entries of another command for the same file"""
+        if not self.same_file(other):
+            raise ValueError(
+                f'cannot merge {other.path!r} below {other.top!r} '
+                f'into {self.path!r} below {self.top!r}')
+        self.entries.extend(other.entries)
 
     def _clean(self, path):
-        FileUtilities.clean_ini(path, self.section, self.parameter)
+        FileUtilities.clean_ini_entries(path, self.entries)
 
 
 class Json(ConfigFile):
