@@ -803,6 +803,53 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.assertIsInstance(get_commands()[-1], Command.Function)
 
     @common.skipUnlessWindows
+    def test_recycle_bin_listed_sizes(self):
+        """Recycled entries and their records report the listed size"""
+        bin_dir = self.mkdtemp()
+        payload = self.write_file(os.path.join(bin_dir, '$RABC.txt'), b'x' * 7)
+        record = self.write_file(os.path.join(bin_dir, '$IABC.txt'), b'y' * 9)
+        windows = mock.Mock()
+        windows.get_recycle_bin.return_value = [payload]
+        windows.get_recycle_bin_metadata.return_value = record
+        windows.get_recycle_bin_orphaned_metadata.return_value = []
+        with mock.patch('bleachbit.Cleaner.Windows', windows), \
+                mock.patch('bleachbit.FileUtilities.getsize',
+                           side_effect=AssertionError):
+            commands = list(System().get_commands('recycle_bin'))
+            sizes = [next(cmd.execute(False))['size'] for cmd in commands[:2]]
+        self.assertEqual([payload, record], [cmd.path for cmd in commands[:2]])
+        self.assertEqual([7, 9], sizes)
+
+    def test_recycle_bin_kept_sizes(self):
+        """Kept bin entries are kept and not listed for their size"""
+        from bleachbit.Options import options
+        self.addCleanup(options.set_whitelist_paths,
+                        options.get_whitelist_paths())
+        bin_dir = self.mkdtemp()
+        payload = os.path.join(bin_dir, '$RABC.txt')
+        record = os.path.join(bin_dir, '$IABC.txt')
+        windows = mock.Mock()
+        windows.get_recycle_bin.return_value = [payload]
+        windows.get_recycle_bin_metadata.return_value = record
+        windows.get_recycle_bin_orphaned_metadata.return_value = []
+        for kept, listed in ((payload, []), (record, [payload])):
+            self.write_file(payload)
+            self.write_file(record)
+            options.set_whitelist_paths([('file', kept)])
+            with mock.patch('bleachbit.Cleaner.IS_WINDOWS', True), \
+                    mock.patch('bleachbit.Cleaner.Windows', windows,
+                               create=True), \
+                    mock.patch('bleachbit.FileUtilities.with_listed_size',
+                               side_effect=lambda path, _: path) as sized:
+                commands = list(System().get_commands('recycle_bin'))
+            self.assertEqual(listed, [c.args[0] for c in sized.call_args_list])
+            self.assertEqual([payload, record], [cmd.path for cmd in commands])
+            for cmd in commands:
+                list(cmd.execute(True))
+            self.assertExists(kept)
+            self.assertExists(record)
+
+    @common.skipUnlessWindows
     def test_recycle_bin_temp_root(self):
         """A recycled temp root does not keep the bin from being emptied"""
         from bleachbit.Options import options
