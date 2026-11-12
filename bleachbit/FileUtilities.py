@@ -1538,6 +1538,13 @@ def expand_glob_join(pathname1, pathname2):
     return list(glob.iglob(pathname3))
 
 
+def _is_sysnative_path(path):
+    """Return whether path is %windir%\\Sysnative or below it"""
+    sysnative = _windir_path('sysnative')
+    path = os.path.normpath(path).lower()
+    return path == sysnative or path.startswith(sysnative + '\\')
+
+
 def extended_path(path):
     r"""Return the extended Windows pathname
 
@@ -1545,13 +1552,15 @@ def extended_path(path):
 
     The path is returned unchanged if:
     * Path was already extended
-    * Path is a sysnative path
+    * Path is in %windir%\Sysnative
     * System is not Windows
     """
     # Do not extend the Sysnative paths because on some systems there are
     # problems with path resolution. For example:
     # https://github.com/bleachbit/bleachbit/issues/1574.
-    if IS_WINDOWS and 'Sysnative' not in path.split(os.sep):
+    # Only the real one: a plain path to another folder named so is
+    # normalized by Win32, which drops the trailing dot of a.\ in it
+    if IS_WINDOWS and not _is_sysnative_path(path):
         if path.startswith(r'\\?'):
             return path
         if path.startswith(r'\\'):

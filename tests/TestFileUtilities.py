@@ -2245,6 +2245,48 @@ State=AAAA/wA...
                 self.assertEqual(
                     path, extended_path_undo(fr'\\?\{prefix}\{path[2:]}'))
 
+    @common.skipUnlessWindows
+    def test_extended_path_sysnative(self):
+        """Only %windir%\\Sysnative stays without \\\\?\\, not any folder so named"""
+        windir = win32api.GetWindowsDirectory()
+        for path in (os.path.join(windir, 'Sysnative'),
+                     os.path.join(windir.upper(), 'SYSNATIVE', 'x.dll')):
+            with self.subTest(path=path):
+                self.assertEqual(path, extended_path(path))
+        for path in (os.path.join(self.tempdir, 'Sysnative', 'a.', 'b'),
+                     os.path.join(windir, 'Temp', 'Sysnative', 'x'),
+                     os.path.join(windir, 'SysnativeX', 'x')):
+            with self.subTest(path=path):
+                self.assertEqual('\\\\?\\' + path, extended_path(path))
+
+    @common.skipUnlessWindows
+    def test_delete_folder_named_sysnative(self):
+        """delete() under a folder named Sysnative does not follow a junction"""
+        # Win32 drops the dot of a. in a plain path, reaching the junction a
+        import _winapi  # pylint: disable=import-outside-toplevel
+        target = self.mkdtemp(prefix='bleachbit-sysnative-target')
+        victim = os.path.join(target, 'sub', 'victim.txt')
+        os.mkdir(os.path.dirname(victim))
+        self.write_file(victim, b'keep')
+        sysnative = os.path.join(self.mkdtemp(prefix='bleachbit-sysnative'),
+                                 'Sysnative')
+        os.mkdir(sysnative)
+        junction = os.path.join(sysnative, 'a')
+        _winapi.CreateJunction(target, junction)
+        self.addCleanup(os.rmdir, junction)
+        dotted = '\\\\?\\' + os.path.join(sysnative, 'a.')
+        os.makedirs(os.path.join(dotted, 'sub'))
+        self.addCleanup(os.rmdir, dotted)
+        self.addCleanup(os.rmdir, os.path.join(dotted, 'sub'))
+
+        # As in the profile, where no parent lock checks the final path
+        with unittest.mock.patch(
+                'bleachbit.Windows._delete_parent_lock_needed',
+                return_value=False), contextlib.suppress(OSError):
+            delete(os.path.join(sysnative, 'a.', 'sub', 'victim.txt'),
+                   ignore_missing=True)
+        self.assertExists(victim)
+
     def test_free_space(self):
         """Unit test for free_space()"""
 
