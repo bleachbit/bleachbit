@@ -476,9 +476,16 @@ def environment_check():
     assert_exist(SZ_EXE)
 
 
+def _skip_py2exe_hook(_finder, _module):
+    """Stand in for a py2exe hook that is not wanted"""
+
+
 def build_py2exe():
     """Build executables using py2exe's freeze API"""
-    from py2exe import freeze
+    from py2exe import freeze, hooks
+    # Its boot code imports certifi at every start of both executables.
+    # Network.py gives certifi a path itself when it imports requests.
+    hooks.hook_certifi = _skip_py2exe_hook
     # See multiple issues about overly description such as:
     # https://github.com/bleachbit/bleachbit/issues/1000
     app_description = 'Delete unwanted data'
@@ -617,8 +624,6 @@ def build():
     assert_exist('dist\\bleachbit.exe')
     assert_exist('dist\\bleachbit_console.exe')
     os.remove('bleachbit_console.py')
-    # py2exe's certifi hook copies the bundle; truststore never reads it
-    os.remove(os.path.join('dist', 'cacert.pem'))
 
     if not os.path.exists('dist'):
         os.makedirs('dist')
