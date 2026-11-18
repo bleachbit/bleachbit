@@ -1703,6 +1703,16 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         mock_post.assert_called_once_with(
             1234, Windows.win32con.WM_CLOSE, 0, 0)
 
+    def test_get_icon_path_ignores_relative_argv0(self):
+        """Frozen splash icon resolves by the exe, not the cwd"""
+        splash = SplashThread()
+        with mock.patch('bleachbit.Windows.sys.argv', ['bleachbit.exe']), \
+                mock.patch('bleachbit.Windows.sys.executable',
+                           r'C:\bb\bleachbit.exe'), \
+                mock.patch('bleachbit.Windows.sys.frozen', True, create=True):
+            self.assertEqual(splash.get_icon_path(),
+                             Path(r'C:\bb\share\bleachbit.ico'))
+
     def test_get_splash_screen_delay_seconds_default(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop('BLEACHBIT_SPLASH_SCREEN_DELAY', None)

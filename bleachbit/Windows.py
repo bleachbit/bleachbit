@@ -2451,8 +2451,9 @@ class SplashThread(Thread):
     def get_icon_path(self):
         """Return the full path to icon file"""
         if hasattr(sys, 'frozen'):
-            # running frozen in py2exe
-            icon_dir = Path(sys.argv[0]).parent / 'share'
+            # running frozen in py2exe; the exe, not argv[0], which a
+            # PATH launch spells relative to the working directory
+            icon_dir = Path(sys.executable).parent / 'share'
         else:
             # running from source, and `__file__`` may be at either level
             # - `tests/TestWindows.py`
