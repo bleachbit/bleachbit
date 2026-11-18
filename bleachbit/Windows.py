@@ -90,6 +90,7 @@ IO_REPARSE_TAG_NAME_SURROGATE = 0x20000000
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 FILE_ATTRIBUTE_DIRECTORY = 0x10
 FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+FILE_WRITE_ATTRIBUTES = 0x100
 INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 SPLASH_ICON_SIZE_PX = 256  # 256x256 pixels
@@ -871,8 +872,11 @@ class _FILE_BASIC_INFO(ctypes.Structure):
 
 def clear_readonly(handle, path):
     """Clear the read-only attribute through handle, opened with
-    FILE_WRITE_ATTRIBUTES; return whether it was set"""
-    attrs, _tag = _handle_attributes_and_tag(handle, path)
+    FILE_WRITE_ATTRIBUTES; leave links alone and return whether it changed"""
+    attrs, tag = _handle_attributes_and_tag(handle, path)
+    if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
+            tag & IO_REPARSE_TAG_NAME_SURROGATE:
+        return False
     if not attrs & win32con.FILE_ATTRIBUTE_READONLY:
         return False
     # Zero times leave them unchanged, and so would zero attributes
@@ -906,6 +910,34 @@ def _open_leaf(path, access):
     return handle
 
 
+def clear_path_readonly(path):
+    """Clear read-only through a handle checked against the parent lock"""
+    handle = _open_leaf(path, FILE_WRITE_ATTRIBUTES)
+    try:
+        return clear_readonly(handle, path)
+    finally:
+        _kernel32_api().CloseHandle(handle)
+
+
+def _set_delete_disposition(handle, path):
+    """Mark an open leaf for deletion"""
+    kernel32 = _kernel32_api()
+    # POSIX semantics drop the name at once, as os.remove() does,
+    # even while another handle holds the file open; older systems
+    # and file systems only know delete-on-close
+    info_ex = _FILE_DISPOSITION_INFO_EX(0x1 | 0x2)
+    if kernel32.SetFileInformationByHandle(
+            handle, 21, ctypes.byref(info_ex), ctypes.sizeof(info_ex)):
+        return
+    # ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER
+    if ctypes.get_last_error() not in (50, 87):
+        raise _last_error(path)
+    info = _FILE_DISPOSITION_INFO(1)
+    if not kernel32.SetFileInformationByHandle(
+            handle, 4, ctypes.byref(info), ctypes.sizeof(info)):
+        raise _last_error(path)
+
+
 def remove_file(path):
     """Delete a file, link or empty directory through a checked handle
 
@@ -913,22 +945,22 @@ def remove_file(path):
     would look the path up again.
     """
     kernel32 = _kernel32_api()
-    handle = _open_leaf(path, 0x10000)  # DELETE
+    handle = _open_leaf(path, win32con.DELETE)
     try:
-        # POSIX semantics drop the name at once, as os.remove() does,
-        # even while another handle holds the file open; older systems
-        # and file systems only know delete-on-close
-        info_ex = _FILE_DISPOSITION_INFO_EX(0x1 | 0x2)
-        if kernel32.SetFileInformationByHandle(
-                handle, 21, ctypes.byref(info_ex), ctypes.sizeof(info_ex)):
-            return
-        # ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER
-        if ctypes.get_last_error() not in (50, 87):
-            raise _last_error(path)
-        info = _FILE_DISPOSITION_INFO(1)
-        if not kernel32.SetFileInformationByHandle(
-                handle, 4, ctypes.byref(info), ctypes.sizeof(info)):
-            raise _last_error(path)
+        try:
+            _set_delete_disposition(handle, path)
+        except PermissionError as e:
+            if e.winerror != 5:  # ERROR_ACCESS_DENIED, also used for read-only
+                raise
+            # Request write attributes only on retry. Clear and delete
+            # through the same checked handle, without another lookup.
+            retry = _open_leaf(path, win32con.DELETE | FILE_WRITE_ATTRIBUTES)
+            try:
+                if not clear_readonly(retry, path):
+                    raise
+                _set_delete_disposition(retry, path)
+            finally:
+                kernel32.CloseHandle(retry)
     finally:
         kernel32.CloseHandle(handle)
 

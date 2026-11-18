@@ -19,6 +19,7 @@ import itertools
 import os
 import platform
 import shutil
+import stat
 import struct
 import subprocess
 import tempfile
@@ -1272,6 +1273,23 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             Windows._kernel32_api().CloseHandle(handle)
         self.assertEqual(win32api.GetFileAttributes(filename),
                          win32con.FILE_ATTRIBUTE_NORMAL)
+
+    def test_remove_readonly_refuses_unchecked_retry(self):
+        """Do not clear read-only if the retry handle fails validation"""
+        filename = self.write_file('readonly')
+        os.chmod(filename, stat.S_IREAD)
+        self.addCleanup(os.chmod, filename, stat.S_IREAD | stat.S_IWRITE)
+        refused = OSError(errno.EACCES, 'Refusing unchecked leaf', filename)
+        self.addCleanup(Windows._close_delete_parent_lock)
+        Windows._lock_delete_parent(filename)
+        with mock.patch.object(Windows, 'check_leaf_handle',
+                               side_effect=[None, refused]) as check:
+            with self.assertRaises(OSError) as cm:
+                Windows.remove_file(filename)
+        self.assertIs(cm.exception, refused)
+        self.assertEqual(check.call_count, 2)
+        self.assertTrue(win32api.GetFileAttributes(filename) &
+                        win32con.FILE_ATTRIBUTE_READONLY)
 
     def test_remove_file(self):
         """remove_file() deletes files, links and empty directories"""

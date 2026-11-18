@@ -46,8 +46,6 @@ if IS_WINDOWS:
     # pylint: disable=import-error, no-name-in-module
     from pywintypes import error as pywinerror
     import win32file
-    from win32file import GetFileAttributesW, SetFileAttributesW
-    from win32con import FILE_ATTRIBUTE_READONLY
 
     # pylint: disable=ungrouped-imports
     import bleachbit.Windows
@@ -79,23 +77,11 @@ SQLITE_BUSY_TIMEOUT = 0.2
 
 
 def _remove_windows_readonly(path):
-    """Clear Windows read-only attribute so deletion/wiping succeeds
+    """Clear Windows read-only attribute so wiping succeeds
 
     Returns True if file was read-only and was cleared. Otherwise, False.
     """
-    if not IS_WINDOWS:
-        return False
-    try:
-        # pylint: disable-next=possibly-used-before-assignment
-        attrs = GetFileAttributesW(path)
-    except pywinerror:
-        return False
-    # pylint: disable-next=possibly-used-before-assignment
-    if attrs & FILE_ATTRIBUTE_READONLY:
-        # pylint: disable-next=possibly-used-before-assignment
-        SetFileAttributesW(path, attrs & ~FILE_ATTRIBUTE_READONLY)
-        return True
-    return False
+    return IS_WINDOWS and bleachbit.Windows.clear_path_readonly(path)
 
 
 def _delete_path(path, delete_func, dir_fd=None, top=None):
@@ -1170,11 +1156,6 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
                 # Command.py watches for this exception.
                 raise WindowsError(e.errno, e.strerror,
                                    e.filename, e.winerror) from e
-            if e.errno == errno.EACCES and e.winerror == 5 and \
-                    _remove_windows_readonly(path):
-                # If read-only attribute was removed, try again.
-                _remove(path)
-                return True
         raise
     except WindowsError as e:
         if e.winerror == 32:
@@ -1350,16 +1331,7 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None, top=None):
                         # TRANSLATORS: Log message where %s is the pathname.
                         logger.info(_("Device or resource is busy: %s"), path)
                     return False
-                if IS_WINDOWS and errno.EACCES == e.errno and \
-                        getattr(e, 'winerror', None) == 5:
-                    # On Windows, read-only directories cause Access Denied;
-                    # a guard's refusal has no winerror and stands
-                    if _remove_windows_readonly(delpath):
-                        _delete_path(delpath, os.rmdir, top=top)
-                    else:
-                        raise
-                else:
-                    raise
+                raise
             except WindowsError as e:
                 # WindowsError: [Error 145] The directory is not empty:
                 # 'C:\\Documents and Settings\\username\\Local Settings\\Temp\\NAILogs'
@@ -1374,8 +1346,13 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None, top=None):
             if not removed and delpath != name:
                 # Undo wipe_name() rather than leave a random name behind
                 try:
-                    os.rename(delpath, name,
-                              src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+                    if IS_WINDOWS:
+                        _run_with_delete_lock(
+                            delpath, lambda: bleachbit.Windows.rename_in_place(
+                                delpath, name), top=top)
+                    else:
+                        os.rename(delpath, name,
+                                  src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
                 except OSError as e:
                     left = os.path.join(os.path.dirname(path.rstrip(os.sep)),
                                         os.path.basename(delpath))

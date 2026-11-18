@@ -1719,27 +1719,42 @@ State=AAAA/wA...
         fn = self.write_file(os.path.join(dirname, 'a_file'), b'content')
         # As if the entry was created after the emptiness check
         with unittest.mock.patch('bleachbit.FileUtilities.is_dir_empty',
-                                 return_value=True):
-            self.assertFalse(delete(dirname, shred=True))
+                                 return_value=True), contextlib.ExitStack() as stack:
+            if IS_WINDOWS:
+                stack.enter_context(unittest.mock.patch(
+                    'bleachbit.Windows._delete_parent_lock_needed',
+                    return_value=True))
+            self.assertFalse(delete(dirname, shred=True, top=self.tempdir))
         self.assertExists(fn)
 
     def test_delete_shred_dir_left_renamed(self):
-        """The error names where a shredded directory is left renamed"""
-        real_rename = os.rename
+        """If rollback is refused, report where the directory was left"""
+        rename_target = 'bleachbit.Windows.rename_in_place' if IS_WINDOWS \
+            else 'os.rename'
+        real_rename = Windows.rename_in_place if IS_WINDOWS else os.rename
 
         def rename(src, dst, **kwargs):
             if os.path.basename(dst) == 'renamed_dir':
+                if IS_WINDOWS:
+                    # The failed removal released the lock. The rollback
+                    # must reacquire it before opening the renamed leaf.
+                    # pylint: disable-next=protected-access
+                    self.assertIsNotNone(Windows._delete_parent_lock_final)
                 raise PermissionError(errno.EACCES, 'Permission denied', src)
             return real_rename(src, dst, **kwargs)
 
         for top in (None, self.tempdir):
-            with self.subTest(top=top):
+            with self.subTest(top=top), contextlib.ExitStack() as stack:
                 dirname = self.mkdir('renamed_dir')
                 self.write_file(os.path.join(dirname, 'a_file'), b'content')
+                if IS_WINDOWS:
+                    stack.enter_context(unittest.mock.patch(
+                        'bleachbit.Windows._delete_parent_lock_needed',
+                        return_value=True))
                 with unittest.mock.patch(
                         'bleachbit.FileUtilities.is_dir_empty',
                         return_value=True), \
-                        unittest.mock.patch('os.rename', side_effect=rename):
+                        unittest.mock.patch(rename_target, side_effect=rename):
                     with self.assertRaises(OSError) as cm:
                         delete(dirname, shred=True, top=top)
                 left = cm.exception.filename
@@ -1923,7 +1938,7 @@ State=AAAA/wA...
         """Unit test for delete() with read-only directory on Windows
 
         - Expects directory to be removed.
-        - Tets both shred=True and False.
+        - Tests both shred=True and False under the parent lock.
         """
         kernel32 = ctypes.windll.kernel32
         FILE_ATTRIBUTE_READONLY = 0x1
@@ -1940,7 +1955,10 @@ State=AAAA/wA...
                 self.assertDirectoryCount(container, 1)
 
                 try:
-                    delete(ro_dir, shred=shred)
+                    with unittest.mock.patch(
+                            'bleachbit.Windows._delete_parent_lock_needed',
+                            return_value=True):
+                        delete(ro_dir, shred=shred, top=container)
 
                     self.assertNotExists(ro_dir)
                     self.assertDirectoryCount(container, 0)

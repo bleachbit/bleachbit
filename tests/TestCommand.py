@@ -164,7 +164,13 @@ class CommandTestCase(common.BleachbitTestCase):
         """Delete raises for a directory it could not rename back"""
         dirname = self.mkdir('renamed_dir')
         self.write_file(os.path.join(dirname, 'a_file'), b'content')
-        real_rename = os.rename
+        if IS_WINDOWS:
+            # Windows renames a directory through a checked handle
+            rename_target = 'bleachbit.Windows.rename_in_place'
+            real_rename = bleachbit.Windows.rename_in_place
+        else:
+            rename_target = 'os.rename'
+            real_rename = os.rename
 
         def rename(src, dst, **kwargs):
             if os.path.basename(dst) == 'renamed_dir':
@@ -175,7 +181,7 @@ class CommandTestCase(common.BleachbitTestCase):
         cmd = Delete(dirname, shred=True)
         with mock.patch('bleachbit.FileUtilities.is_dir_empty',
                         return_value=True), \
-                mock.patch('os.rename', side_effect=rename):
+                mock.patch(rename_target, side_effect=rename):
             with self.assertRaises(OSError) as cm:
                 next(cmd.execute(really_delete=True))
         self.assertExists(os.path.join(cm.exception.filename, 'a_file'))

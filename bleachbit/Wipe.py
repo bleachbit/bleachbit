@@ -264,19 +264,17 @@ def wipe_write(path, dir_fd=None):
     try:
         fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
     except OSError as e:
-        # Only retry on a genuine permission error; a symlink also raises
-        # EACCES here, and chmod() on a symlink path follows it, which
-        # would mutate an attacker-controlled target's permissions.
-        if e.errno == errno.EACCES and not _islink(path, dir_fd):
-            if IS_WINDOWS:
-                # The read-only attribute, cleared as delete() does
-                if not _remove_windows_readonly(path):
-                    raise
-            else:
-                _make_writable(path, dir_fd, e)
-            fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
+        if IS_WINDOWS:
+            # A guard's refusal has no winerror. Only retry a Win32
+            # access denial, clearing read-only through a checked handle.
+            if getattr(e, 'winerror', None) != 5 or \
+                    not _remove_windows_readonly(path):
+                raise
         else:
-            raise
+            if e.errno != errno.EACCES or _islink(path, dir_fd):
+                raise
+            _make_writable(path, dir_fd, e)
+        fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
     st = os.fstat(fd)
     # Decide on what was opened, not on the name checked before
     if not (stat.S_ISREG(st.st_mode) or stat.S_ISBLK(st.st_mode)) or \
