@@ -958,6 +958,32 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                     get_basic_info.assert_not_called()
                     self.assertIsNone(Windows._delete_parent_lock_handle)
 
+    def test_lock_delete_parent_refuses_unlistable_parent(self):
+        """A parent that cannot be listed is refused, not locked
+
+        Opening it for its attributes alone would not take part in
+        sharing checks, so the rename the lock exists to block would
+        still work.
+        """
+        dirname = self.mkdtemp(prefix='bleachbit-lock-nolist')
+        filename = self.write_file(os.path.join(dirname, 'f'))
+        real_create = Windows.win32file.CreateFile
+        calls = []
+
+        def deny_listing(path, access, *args):
+            calls.append(access)
+            if access & 0x1:  # FILE_LIST_DIRECTORY
+                # pylint: disable-next=possibly-used-before-assignment
+                raise pywintypes.error(5, 'CreateFile', 'Access is denied.')
+            return real_create(path, access, *args)
+        Windows._close_delete_parent_lock()
+        with mock.patch('bleachbit.Windows.win32file.CreateFile',
+                        side_effect=deny_listing):
+            with self.assertRaises(OSError):
+                Windows._lock_delete_parent(filename)
+        self.assertEqual(calls, [0x81])
+        self.assertIsNone(Windows._delete_parent_lock_handle)
+
     def test_lock_delete_parent_final_path_unsupported(self):
         """A file system without final paths is locked, not refused"""
         dirname = self.mkdtemp(prefix='bleachbit-lock-nofinal')

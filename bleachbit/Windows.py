@@ -570,7 +570,7 @@ def reboot_delete_allowed(pathname):
     """Return whether a locked file may be marked for deletion at reboot
 
     smss.exe deletes it as SYSTEM at boot, through any junction put in
-    the path by then, so not outside the profile when elevated.
+    the path by then, so not in a folder others can write to.
     """
     return not _delete_parent_lock_needed(pathname)
 
