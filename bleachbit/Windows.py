@@ -102,6 +102,7 @@ _WINDOWS_SYSTEM_VAR_RE = re.compile(
 
 _delete_parent_lock_handle = None
 _delete_parent_lock_key = None
+_delete_parent_lock_top = None
 # Final path of the locked parent; leaf handles are checked against it
 _delete_parent_lock_final = None
 
@@ -626,6 +627,8 @@ def _close_delete_parent_lock():
     # pylint: disable-next=global-statement
     global _delete_parent_lock_key
     # pylint: disable-next=global-statement
+    global _delete_parent_lock_top
+    # pylint: disable-next=global-statement
     global _delete_parent_lock_final
     if _delete_parent_lock_handle is not None:
         logger.debug('Closing parent lock handle for %s',
@@ -634,6 +637,7 @@ def _close_delete_parent_lock():
         handle = _delete_parent_lock_handle
         _delete_parent_lock_handle = None
         _delete_parent_lock_key = None
+        _delete_parent_lock_top = None
         _delete_parent_lock_final = None
         # pylint: disable-next=possibly-used-before-assignment
         win32file.CloseHandle(handle)
@@ -1112,15 +1116,22 @@ def _lock_delete_parent(pathname, top=None):
     # pylint: disable-next=global-statement
     global _delete_parent_lock_key
     # pylint: disable-next=global-statement
+    global _delete_parent_lock_top
+    # pylint: disable-next=global-statement
     global _delete_parent_lock_final
     parent = _delete_parent_directory(pathname)
     parent_key = os.path.normcase(parent)
+    top_key = (top, getattr(top, 'ident', None))
     if _delete_parent_lock_handle is not None and _delete_parent_lock_key == parent_key:
         logger.debug('Reusing parent lock handle for %s', parent_key)
-        # The lock does not stop an empty parent becoming a junction. Its
-        # ancestors hold the open handle below them, so they cannot change.
+        # The lock does not stop an empty parent becoming a junction.
         try:
             _check_delete_parent(_delete_parent_lock_handle, pathname)
+            # A check under one walk anchor does not validate another.
+            if _delete_parent_lock_top != top_key:
+                _delete_parent_lock_final = _check_delete_parent_path(
+                    _delete_parent_lock_handle, pathname, top)
+                _delete_parent_lock_top = top_key
         except Exception:
             _close_delete_parent_lock()
             raise
@@ -1158,6 +1169,7 @@ def _lock_delete_parent(pathname, top=None):
     logger.debug('Opened parent lock handle for %s', parent_key)
     _delete_parent_lock_handle = handle
     _delete_parent_lock_key = parent_key
+    _delete_parent_lock_top = top_key
     _delete_parent_lock_final = final
 
 

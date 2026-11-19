@@ -822,6 +822,31 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             Windows._close_delete_parent_lock()
             close_handle.assert_called_once_with(handle)
 
+    def test_lock_delete_parent_rechecks_changed_top(self):
+        """A reused handle is checked against each new anchor or pin."""
+        parent = r'C:\Temp\test'
+        path = os.path.join(parent, 'file.tmp')
+        first = FileUtilities.WalkTop(parent)
+        first.ident = mock.sentinel.first_pin
+        second = FileUtilities.WalkTop(parent)
+        second.ident = mock.sentinel.second_pin
+        handle = mock.sentinel.handle
+        with mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle) as create_file, \
+                mock.patch('bleachbit.Windows.win32file.CloseHandle'), \
+                mock.patch('bleachbit.Windows._check_delete_parent'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path') as check_path:
+            try:
+                Windows._lock_delete_parent(path)
+                Windows._lock_delete_parent(path, first)
+                Windows._lock_delete_parent(path, first)
+                Windows._lock_delete_parent(path, second)
+                self.assertEqual(create_file.call_count, 1)
+                self.assertEqual(check_path.call_count, 3)
+                for call, top in zip(check_path.call_args_list, (None, first, second)):
+                    self.assertIs(call.args[2], top)
+            finally:
+                Windows._close_delete_parent_lock()
+
     def test_delete_with_parent_lock_closes_handle_on_delete_error(self):
         Windows._delete_parent_lock_handle = None
         Windows._delete_parent_lock_key = None
