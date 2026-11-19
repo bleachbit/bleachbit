@@ -34,10 +34,10 @@ import bleachbit
 from bleachbit import IS_FREEBSD, IS_LINUX, IS_MAC, IS_POSIX, IS_WINDOWS
 from bleachbit.Language import get_text as _
 from bleachbit.PathUtils import path_equal, path_startswith
+from bleachbit.Wipe import wipe_contents, wipe_name
 
 if IS_POSIX:
     import fcntl
-from bleachbit.Wipe import wipe_contents, wipe_name
 
 
 logger = logging.getLogger(__name__)
@@ -1098,6 +1098,9 @@ def _truncate_locked_file(path):
         logger.debug("Unable to truncate locked file %s", path)
         return False
     try:
+        if os.fstat(fd).st_nlink > 1:
+            logger.debug("Refusing to truncate a hard-linked file: %s", path)
+            return False
         os.ftruncate(fd, 0)
     except OSError:
         logger.debug("Unable to truncate locked file %s", path)

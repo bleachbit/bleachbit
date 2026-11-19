@@ -22,7 +22,8 @@ import bleachbit
 
 # local
 from tests import common
-from bleachbit.FileUtilities import children_in_directory, extended_path
+from bleachbit.FileUtilities import (children_in_directory,
+                                     close_delete_parent_lock, extended_path)
 
 # third party
 if bleachbit.IS_WINDOWS:
@@ -32,6 +33,8 @@ if bleachbit.IS_WINDOWS:
 
 if bleachbit.IS_WINDOWS:
     # importing WindowsWipe fails on non-Windows
+    # pylint: disable-next=ungrouped-imports
+    from bleachbit import Windows
     # pylint: disable-next=ungrouped-imports
     from bleachbit.WindowsWipe import (
         check_os,
@@ -51,7 +54,6 @@ if bleachbit.IS_WINDOWS:
         extents_a_minus_b,
         poll_clusters_freed,
         wipe_extent_by_defrag,
-        clean_up,
         GENERIC_READ,
         GENERIC_WRITE
     )
@@ -408,11 +410,15 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
 
         # Clusters 0-15 look free and the moves are only recorded, so
         # nothing on the volume is overwritten.
+        self.addCleanup(close_delete_parent_lock)
         with mock.patch('bleachbit.WindowsWipe.get_volume_bitmap',
                         return_value=(bytes(2), 16)), \
-                mock.patch('bleachbit.WindowsWipe.move_file') as mock_move:
+                mock.patch('bleachbit.WindowsWipe.move_file') as mock_move, \
+                mock.patch('bleachbit.Windows._delete_parent_lock_needed',
+                           return_value=True):
             # pylint: disable-next=possibly-used-before-assignment
-            wipe_extent_by_defrag(None, 0, 15, cluster_size, 16, tmp_path)
+            Windows.with_parent_lock(tmp_path, wipe_extent_by_defrag, None, 0,
+                                     15, cluster_size, 16, tmp_path)
 
         moved = sum(call.args[4] for call in mock_move.call_args_list)
         self.assertEqual(moved, 16)
@@ -453,13 +459,27 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                 mock.patch('bleachbit.WindowsWipe.write_zero_fill',
                            side_effect=disk_full):
             with self.assertRaises(pywintypes.error):
-                try:
-                    wipe_extent_by_defrag(None, 0, 0, 4096, 16, tmp_path)
-                finally:
-                    # As file_wipe() does
-                    # pylint: disable-next=possibly-used-before-assignment
-                    clean_up(None, None, tmp_path)
+                wipe_extent_by_defrag(None, 0, 0, 4096, 16, tmp_path)
         self.assertNotExists(tmp_path)
+
+    def test_file_wipe_keeps_existing_scratch_name(self):
+        """Cleanup must leave a scratch file that this wipe did not create."""
+        filename = self.write_file('wipe_source', b'abc')
+        scratch = self.write_file('scratch.dat', b'keepme')
+        # Exercise a scratch-name collision without opening a raw volume.
+        with mock.patch.multiple(
+                'bleachbit.WindowsWipe',
+                TMP_FILE_NAME='scratch.dat',
+                obtain_readwrite=mock.Mock(return_value=None),
+                get_extents=mock.Mock(side_effect=([(0, 0)], [])),
+                poll_clusters_freed=mock.Mock(),
+                get_volume_bitmap=mock.Mock(return_value=(bytes(2), 16))):
+            with self.assertRaises(pywintypes.error) as cm:
+                # pylint: disable-next=possibly-used-before-assignment
+                file_wipe(filename)
+            self.assertEqual(cm.exception.winerror, 80)
+        with open(scratch, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme')
 
     def test_file_wipe_basic(self):
         """Basic unit test for file_wipe"""

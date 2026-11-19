@@ -315,29 +315,17 @@ class WipeTestCase(common.BleachbitTestCase):
         self.assertEqual(os.path.getsize(filename), 0)
 
     @common.skipUnlessWindows
-    def test_wipe_contents_windows_admin_reopen_refuses_symlink(self):
-        """wipe_contents() must not reopen a symlink after a successful wipe
-
-        On Windows when running as admin, a successful WindowsWipe.file_wipe()
-        is followed by a reopen to truncate the file to zero. That reopen
-        must not follow a symlink planted at the path in the meantime.
-        """
-        filename = self.write_file('wipe_contents_reopen', b'abc')
-        target = self.write_file('wipe_contents_reopen_target', b'keepme')
-
-        def plant_link(path):
-            os.remove(path)
-            try:
-                os.symlink(target, path)
-            except OSError as exc:
-                self.skipTest(f'Cannot create Windows symlink: {exc}')
+    def test_wipe_contents_windows_admin_truncates_on_checked_handle(self):
+        """The advanced wipe truncates without reopening the file afterward."""
+        filename = self.write_file('wipe_contents_checked_handle', b'abc')
+        # The tiny file needs no extent movement. Do not open a raw volume.
         with mock.patch('bleachbit.Wipe.IsUserAnAdmin', return_value=True), \
-                mock.patch('bleachbit.WindowsWipe.file_wipe',
-                           side_effect=plant_link):
-            with self.assertRaises(OSError):
-                wipe_contents(filename)
-        with open(target, 'rb') as f:
-            self.assertEqual(f.read(), b'keepme')
+                mock.patch('bleachbit.WindowsWipe.obtain_readwrite',
+                           return_value=None), \
+                mock.patch('bleachbit.FileUtilities._open_nofollow_fd') as reopen:
+            wipe_contents(filename)
+        reopen.assert_not_called()
+        self.assertEqual(os.path.getsize(filename), 0)
 
     @common.skipUnlessWindows
     def test_wipe_contents_windows_admin_locked_fallback_refuses_symlink(self):
@@ -354,12 +342,11 @@ class WipeTestCase(common.BleachbitTestCase):
                 mock.patch('bleachbit.WindowsWipe.file_wipe',
                            side_effect=locked_error), \
                 mock.patch('bleachbit.Wipe.os.path.islink',
-                           side_effect=lambda p: p == filename), \
-                mock.patch('bleachbit.FileUtilities.truncate_f') as mock_truncate_f:
+                           side_effect=lambda p: p == filename):
             # pylint: disable-next=possibly-used-before-assignment
             with self.assertRaises(WindowsError):
                 wipe_contents(filename)
-        mock_truncate_f.assert_not_called()
+        self.assertEqual(os.path.getsize(filename), 3)
 
     @common.skipUnlessWindows
     def test_wipe_contents_windows_admin_locked_fallback_still_works(self):

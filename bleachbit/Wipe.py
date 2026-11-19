@@ -321,7 +321,7 @@ def wipe_contents(path, dir_fd=None):
 
     dir_fd is POSIX only.
     """
-    from bleachbit.FileUtilities import truncate_f, _open_nofollow_fd
+    from bleachbit.FileUtilities import truncate_f
 
     # pylint: disable-next=possibly-used-before-assignment
     if IS_WINDOWS and IsUserAnAdmin():
@@ -329,7 +329,7 @@ def wipe_contents(path, dir_fd=None):
         from bleachbit.WindowsWipe import file_wipe, UnsupportedFileSystemError
         from bleachbit.FileUtilities import pywinerror
         try:
-            file_wipe(path)
+            file_wipe(path, truncate=True)
         except pywinerror as e:
             # 32=The process cannot access the file because it is being used by another process.
             # 33=The process cannot access the file because another process has
@@ -350,10 +350,7 @@ def wipe_contents(path, dir_fd=None):
                 _('There was at least one file on a file system that does not support advanced overwriting.'), UserWarning)
             f = wipe_write(path)
         else:
-            # The wipe succeeded and already overwrote the file in place.
-            # Reopen to truncate it to zero, refusing a link planted
-            # since file_wipe() checked
-            f = os.fdopen(_open_nofollow_fd(path, os.O_WRONLY), 'wb')
+            return
     else:
         f = wipe_write(path, dir_fd)
     try:

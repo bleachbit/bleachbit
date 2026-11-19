@@ -27,8 +27,6 @@ import time
 import unicodedata
 import unittest.mock
 
-if os.name == 'posix':
-    import fcntl
 import urllib.parse
 import warnings
 
@@ -98,6 +96,9 @@ from bleachbit.FileUtilities import (
 from bleachbit.General import gc_collect, run_external
 from bleachbit.Options import init_configuration, options
 from bleachbit import logger, FS_CASE_SENSITIVE, IS_FREEBSD, IS_LINUX, IS_MAC, IS_POSIX, IS_WINDOWS
+
+if os.name == 'posix':
+    import fcntl
 
 
 if IS_WINDOWS:
@@ -1870,6 +1871,16 @@ State=AAAA/wA...
         os.symlink(target, link)
         self.assertFalse(_truncate_locked_file(link))
         self.assertEqual(os.path.getsize(target), len(b'keepme'))
+
+    @common.skipUnlessWindows
+    def test_truncate_locked_file_refuses_hard_link(self):
+        """The locked-file fallback leaves files with multiple names intact."""
+        target = self.write_file('locked_truncate_target', b'keepme')
+        link = os.path.join(self.tempdir, 'locked_truncate_link')
+        os.link(target, link)
+        self.assertFalse(_truncate_locked_file(link))
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme')
 
     @common.skipUnlessWindows
     def test_delete_junction(self):
