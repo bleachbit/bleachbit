@@ -169,8 +169,13 @@ class MacTestCase(common.BleachbitTestCase):
         with mock.patch(
                 'bleachbit.Mac._read_global_preferences_plist',
                 return_value=None), \
-                mock.patch('subprocess.run', return_value=proc_mock):
+                mock.patch('subprocess.run', return_value=proc_mock) as mock_run:
             self.assertEqual(get_macos_locale(), 'es_ES')
+        # resolved like every other tool a root run may spawn
+        args = mock_run.call_args[0][0]
+        self.assertEqual(args[0], '/usr/bin/defaults')
+        self.assertEqual(args[1:], ['read', '-g', 'AppleLocale'])
+        self.assertIn('env', mock_run.call_args[1])
 
         proc_mock.stdout = ''
         with mock.patch(
