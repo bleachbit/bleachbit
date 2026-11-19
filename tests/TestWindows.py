@@ -768,6 +768,27 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.write_file(late_file)
         self.assertTrue(Windows._path_in_low_trust_folder(late_file))
 
+    def test_low_trust_by_label_preserves_parent_spelling(self):
+        """The label check must distinguish two literal NTFS names"""
+        base = self.mkdtemp(prefix='bleachbit-label-spelling')
+        if not Windows._path_in_user_profile(base):
+            self.skipTest('temporary directory outside the profile')
+        medium = self.mkdir(os.path.join(base, 'folder'))
+        low = extended_path(self.mkdir(os.path.join(base, 'folder.')))
+        self.addCleanup(os.rmdir, low)
+        rc = subprocess.run(['icacls', low, '/setintegritylevel', 'Low'],
+                            capture_output=True, check=False).returncode
+        if rc:
+            self.skipTest('icacls could not set the literal directory label')
+        self.assertLess(Windows._mandatory_label_rid(low), 0x2000)
+        self.assertEqual(Windows._mandatory_label_rid(medium), 0x2000)
+        self.assertTrue(Windows.reboot_delete_allowed(
+            os.path.join(medium, 'file')))
+        self.assertTrue(Windows._delete_parent_lock_needed(
+            os.path.join(low, 'file')))
+        self.assertFalse(Windows.reboot_delete_allowed(
+            os.path.join(low, 'file')))
+
     def test_path_in_user_profile_short_names(self):
         """A path spelled with 8.3 names is still inside the user profile"""
         profile = self.mkdtemp(prefix='bleachbit-profile-long-name')

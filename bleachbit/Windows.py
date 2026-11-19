@@ -486,19 +486,20 @@ def _low_label_below_profile(directory):
 
     The list in _low_trust_folders() names the known ones; the label is
     what gives the access, so it decides. A label that cannot be read
-    counts as low.
+    counts as low. The caller passes a path normalized for comparison.
     """
     userprofile = os.environ.get('USERPROFILE')
     if not userprofile:
         return False
     try:
         profile = _path_for_comparison(userprofile)
-        rel = os.path.relpath(_path_for_comparison(directory), profile)
+        if directory == profile or \
+                os.path.commonpath((profile, directory)) != profile:
+            return False
     except (OSError, ValueError):
         return False
-    if rel == os.curdir or rel == os.pardir or \
-            rel.startswith(os.pardir + os.sep):
-        return False
+    # relpath() would normalize away a literal trailing dot via abspath().
+    rel = directory[len(profile):].lstrip(os.sep)
     verdict = _low_label_verdicts.get((profile, rel))
     if verdict is not None:
         return verdict
@@ -579,7 +580,12 @@ def _path_for_comparison(pathname):
     """
     Normalize a path for comparison.
     """
-    path = os.path.abspath(FileUtilities.extended_path_undo(pathname))
+    path = FileUtilities.extended_path_undo(pathname)
+    if os.path.splitdrive(path)[0] and os.path.isabs(path):
+        # Match extended_path() and the parent lock's literal spelling.
+        path = os.path.normpath(path)
+    else:
+        path = os.path.abspath(path)
     if '~' in path:
         # 8.3 names, as in %TEMP% for a long user name, spell the same path
         try:
