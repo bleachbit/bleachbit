@@ -655,16 +655,24 @@ class ActionTestCase(common.BleachbitTestCase):
                 # The walked directory is not below itself
                 self.assertIsNone(tops.get(dirname))
         # A single file or a glob match is not found by walking a directory;
-        # on Windows the parent lock judges it from the named directory
+        # on Windows the parent lock judges it from the named directory, but
+        # only where the lock is taken (test_glob_pinned_only_under_the_lock)
+        if IS_WINDOWS:
+            # pylint: disable-next=import-outside-toplevel
+            from bleachbit import Windows
+            # pylint: disable-next=protected-access
+            locked = Windows._delete_parent_lock_needed(filename)
+        else:
+            locked = False
         for search, path in (('file', filename),
                              ('glob', os.path.join(subdir, 'f*'))):
             with self.subTest(search=search):
                 action_str = f'<action command="delete" search="{search}" path="{path}" />'
                 tops = {cmd.path: cmd.top
                         for cmd in _action_str_to_commands(action_str)}
-                self.assertEqual(tops, {filename: subdir if IS_WINDOWS
+                self.assertEqual(tops, {filename: subdir if locked
                                         else None})
-                if IS_WINDOWS:
+                if locked:
                     self.assertIsNotNone(tops[filename].ident)
 
     @common.skipUnlessWindows
@@ -675,16 +683,20 @@ class ActionTestCase(common.BleachbitTestCase):
             common.touch_file(os.path.join(dirname, f'file{i}'))
         action_str = ('<action command="delete" search="glob" '
                       f'path={quoteattr(os.path.join(dirname, "file*"))} />')
-        with mock.patch('bleachbit.FileUtilities.pin_top',
-                        wraps=FileUtilities.pin_top) as mock_pin:
+        lock = mock.patch('bleachbit.Windows._delete_parent_lock_needed',
+                          return_value=True)
+        trusted = mock.patch('bleachbit.Windows.untrusted_chain',
+                             return_value=False)
+        with lock, trusted, mock.patch('bleachbit.FileUtilities.pin_top',
+                                       wraps=FileUtilities.pin_top) as mock_pin:
             cmds = list(_action_str_to_commands(action_str))
         self.assertEqual(mock_pin.call_count, 1)
         self.assertEqual(len(cmds), 3)
         self.assertEqual(len({id(cmd.top) for cmd in cmds}), 1)
         self.assertIsNotNone(cmds[0].top.ident)
         # A directory that could not be pinned is tried again
-        with mock.patch('bleachbit.FileUtilities.pin_top',
-                        return_value=None) as mock_pin:
+        with lock, trusted, mock.patch('bleachbit.FileUtilities.pin_top',
+                                       return_value=None) as mock_pin:
             cmds = list(_action_str_to_commands(action_str))
         self.assertEqual(mock_pin.call_count, 3)
         self.assertEqual([cmd.top for cmd in cmds], [None] * 3)
