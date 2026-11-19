@@ -178,10 +178,17 @@ class GeneralTestCase(common.BleachbitTestCase):
                         'GCONV_PATH', 'LOCPATH', 'NLSPATH', 'HOSTALIASES',
                         'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP',
                         'PYTHONEXECUTABLE', 'PYTHONUSERBASE',
-                        'PYTHONPYCACHEPREFIX',
+                        'PYTHONPYCACHEPREFIX', 'PYTHONINSPECT',
+                        'PYTHONBREAKPOINT', 'PYTHONPLATLIBDIR',
                         'BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'IFS',
-                        'PERL5LIB', 'PERLLIB', 'PERL5OPT', 'RUBYLIB',
-                        'RUBYOPT', 'NODE_OPTIONS')
+                        'PERL5LIB', 'PERLLIB', 'PERL5OPT', 'PERL5DB',
+                        'PERLDB_OPTS', 'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS',
+                        'OPENSSL_CONF', 'OPENSSL_MODULES', 'RANDFILE',
+                        'GTK_MODULES', 'GTK_PATH', 'GTK_IM_MODULE',
+                        'GTK_IM_MODULE_FILE', 'GDK_PIXBUF_MODULE_FILE',
+                        'GIO_EXTRA_MODULES', 'GI_TYPELIB_PATH',
+                        'FONTCONFIG_FILE', 'FONTCONFIG_PATH',
+                        'DBUS_SYSTEM_BUS_ADDRESS')
         env = {var: '/tmp/evil' for var in dropped_vars}
         env['PATH'] = '/usr/bin' + os.pathsep + '/tmp/evil'
         env['HOME'] = '/root'

@@ -94,8 +94,20 @@ _UNSAFE_ROOT_ENV_VARS = (
     'GCONV_PATH', 'LOCPATH', 'NLSPATH', 'HOSTALIASES',
     'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONEXECUTABLE',
     'PYTHONUSERBASE', 'PYTHONPYCACHEPREFIX',
+    'PYTHONINSPECT', 'PYTHONBREAKPOINT', 'PYTHONPLATLIBDIR',
     'BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'IFS',
-    'PERL5LIB', 'PERLLIB', 'PERL5OPT', 'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS')
+    'PERL5LIB', 'PERLLIB', 'PERL5OPT', 'PERL5DB', 'PERLDB_OPTS',
+    'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS',
+    # A libcrypto-initializing child (dnf imports ssl) loads the modules
+    # its configuration names; RANDFILE picks the file a seed write lands in
+    'OPENSSL_CONF', 'OPENSSL_MODULES', 'RANDFILE',
+    # The GTK equivalent of LD_PRELOAD for a restarted GTK child and
+    # anything else that initializes GTK, GIO, GI, or fontconfig
+    'GTK_MODULES', 'GTK_PATH', 'GTK_IM_MODULE', 'GTK_IM_MODULE_FILE',
+    'GDK_PIXBUF_MODULE_FILE', 'GIO_EXTRA_MODULES', 'GI_TYPELIB_PATH',
+    'FONTCONFIG_FILE', 'FONTCONFIG_PATH',
+    # systemd-run asks this bus to create the scope the memory child runs in
+    'DBUS_SYSTEM_BUS_ADDRESS')
 
 
 def sanitize_root_env(env):
