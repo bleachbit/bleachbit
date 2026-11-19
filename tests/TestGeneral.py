@@ -203,13 +203,14 @@ class GeneralTestCase(common.BleachbitTestCase):
         self.assertEqual(result['PYTHONNOUSERSITE'], '1')
 
     def test_sanitize_root_env_all_dropped(self):
-        """With every PATH entry dropped the default path is used, since
-        an empty PATH runs a bare name from the working directory"""
-        env = {'PATH': '/tmp/evil'}
+        """An empty or fully rejected PATH must use the system default."""
         with mock.patch('os.geteuid', return_value=0, create=True), \
                 mock.patch('bleachbit.General._path_dir_is_root_safe',
                            return_value=False):
-            self.assertEqual(sanitize_root_env(env)['PATH'], os.defpath)
+            for path in ('', '/tmp/evil'):
+                with self.subTest(path=path):
+                    self.assertEqual(
+                        sanitize_root_env({'PATH': path})['PATH'], os.defpath)
 
     @common.skipIfWindows
     def test_path_dir_is_root_safe_links(self):
@@ -224,11 +225,15 @@ class GeneralTestCase(common.BleachbitTestCase):
         tree = {'/': root_dir, '/usr': root_dir, '/usr/bin': root_dir,
                 '/home': root_dir, '/home/u': user_dir,
                 '/home/u/bin': user_link, '/opt': root_dir,
-                '/opt/bin': root_link, '/srv': user_dir, '/srv/bin': root_dir,
+                '/opt/bin': root_link, '/opt/chain': root_link,
+                '/opt/user-chain': root_link, '/opt/loop': root_link,
+                '/srv': user_dir, '/srv/bin': root_dir,
                 '/nix': root_dir, '/nix/store': sticky_dir,
                 '/nix/store/sw': root_dir, '/nix/store/sw/bin': root_dir,
-                '/tmp': world_sticky}
-        links = {'/home/u/bin': '/usr/bin', '/opt/bin': '/usr/bin'}
+                '/tmp': world_sticky, '/tmp/user-bin': user_link}
+        links = {'/home/u/bin': '/usr/bin', '/opt/bin': '/usr/bin',
+                 '/opt/chain': 'bin', '/opt/user-chain': '/tmp/user-bin',
+                 '/tmp/user-bin': '/usr/bin', '/opt/loop': 'loop'}
 
         def fake_lstat(path, *_args, **_kwargs):
             try:
@@ -237,12 +242,16 @@ class GeneralTestCase(common.BleachbitTestCase):
                 raise FileNotFoundError(path) from None
 
         with mock.patch('os.lstat', side_effect=fake_lstat), \
-                mock.patch('os.path.realpath',
-                           side_effect=lambda p, **_kw: links.get(p, p)):
+                mock.patch('os.readlink', side_effect=links.__getitem__):
             self.assertTrue(General._path_dir_is_root_safe('/usr/bin'))
             self.assertTrue(General._path_dir_is_root_safe('/opt/bin'))
+            self.assertTrue(General._path_dir_is_root_safe('/opt/chain'))
+            self.assertTrue(General._path_dir_is_root_safe('/usr/../usr/bin'))
+            self.assertFalse(General._path_dir_is_root_safe('/opt/user-chain'))
+            self.assertFalse(General._path_dir_is_root_safe('/opt/loop'))
             self.assertFalse(General._path_dir_is_root_safe('/home/u/bin'))
             self.assertFalse(General._path_dir_is_root_safe('/srv/bin'))
+            self.assertFalse(General._path_dir_is_root_safe('/srv/../usr/bin'))
             self.assertFalse(General._path_dir_is_root_safe('/nowhere'))
             self.assertFalse(General._path_dir_is_root_safe('usr/bin'))
             # A sticky parent cannot have root's entry replaced, but a
@@ -250,6 +259,7 @@ class GeneralTestCase(common.BleachbitTestCase):
             self.assertTrue(
                 General._path_dir_is_root_safe('/nix/store/sw/bin'))
             self.assertFalse(General._path_dir_is_root_safe('/nix/store'))
+            self.assertFalse(General._path_dir_is_root_safe('/nix/store/.'))
             self.assertFalse(General._path_dir_is_root_safe('/tmp'))
 
     @common.skipIfWindows

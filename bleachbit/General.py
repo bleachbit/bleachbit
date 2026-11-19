@@ -40,21 +40,14 @@ from bleachbit.PathUtils import path_startswith
 logger = logging.getLogger(__name__)
 
 
-def _lstat_root_safe(path, sticky_ok=False):
-    """Return True if path itself is root-owned and not writable by others
+def _root_owned_dir_is_safe(st, sticky_ok=False):
+    """Check the owner and mode of a directory without following links.
 
     With sticky_ok a sticky directory passes, since others can add entries
     there but not replace root's: /tmp or the Nix store above a PATH entry.
     """
-    try:
-        st = os.lstat(path)
-    except OSError:
+    if st.st_uid != 0 or not stat.S_ISDIR(st.st_mode):
         return False
-    if st.st_uid != 0:
-        return False
-    if stat.S_ISLNK(st.st_mode):
-        # the mode bits of a link are not used
-        return True
     if sticky_ok and st.st_mode & stat.S_ISVTX:
         return True
     if st.st_mode & stat.S_IWOTH:
@@ -63,25 +56,41 @@ def _lstat_root_safe(path, sticky_ok=False):
 
 
 def _path_dir_is_root_safe(dirpath):
-    """Return True if dirpath is absolute and every component of it and of
-    its resolved path, links included, is root-owned and not writable by
-    others
-
-    A user-owned link or parent lets the user retarget the entry later.
-    """
+    """Check each directory and link in an absolute path before following it."""
     if not os.path.isabs(dirpath):
         return False
-    for path in (os.path.normpath(dirpath), os.path.realpath(dirpath)):
-        entry = True
-        while True:
-            if not _lstat_root_safe(path, sticky_ok=not entry):
+    # Expanding links in place keeps the components that normpath and
+    # realpath discard, including those walked before a '..'.
+    parts = list(reversed(dirpath.split('/')))
+    path = '/'
+    links_left = 40
+    try:
+        if not _root_owned_dir_is_safe(os.lstat(path), sticky_ok=True):
+            return False
+        while parts:
+            part = parts.pop()
+            if part in ('', '.'):
+                continue
+            if part == '..':
+                path = os.path.dirname(path)
+                continue
+            component = os.path.join(path, part)
+            st = os.lstat(component)
+            if stat.S_ISLNK(st.st_mode):
+                if st.st_uid != 0 or not links_left:
+                    return False
+                links_left -= 1
+                target = os.readlink(component)
+                if target.startswith('/'):
+                    path = '/'
+                parts.extend(reversed(target.split('/')))
+            elif _root_owned_dir_is_safe(st, sticky_ok=True):
+                path = component
+            else:
                 return False
-            entry = False
-            parent = os.path.dirname(path)
-            if parent == path:
-                break
-            path = parent
-    return True
+        return _root_owned_dir_is_safe(os.lstat(path))
+    except OSError:
+        return False
 
 
 # Environment variables that make a child load code from a location the
@@ -126,7 +135,7 @@ def sanitize_root_env(env):
     # site-packages into a Python child, since sudo sets both uids
     env['PYTHONNOUSERSITE'] = '1'
     path = env.get('PATH')
-    if path:
+    if path is not None:
         # Empty, a bare name would run from the working directory
         env['PATH'] = os.pathsep.join(
             d for d in path.split(os.pathsep)
