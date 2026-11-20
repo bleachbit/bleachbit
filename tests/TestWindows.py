@@ -1414,16 +1414,21 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.assertExists(renamed)
 
     def test_leaf_check_short_name(self):
-        """Under the lock a leaf named by its 8.3 name is still itself"""
+        """Under the lock a leaf named by its 8.3 name is still itself
+
+        Only the leaf is spelled short: a short parent would not match
+        the lock key, and the check would not run at all.
+        """
         dirname = self.mkdtemp(prefix='bleachbit-leaf-short')
         filename = self.write_file(os.path.join(dirname, 'longleafname.txt'))
         buf = ctypes.create_unicode_buffer(32768)
         if not ctypes.windll.kernel32.GetShortPathNameW(
                 filename, buf, len(buf)) or buf.value == filename:
             self.skipTest('no 8.3 names on this volume')
+        short_leaf = os.path.join(dirname, os.path.basename(buf.value))
         Windows._lock_delete_parent(filename)
         try:
-            handle = Windows._open_leaf(buf.value, 0x80)
+            handle = Windows._open_leaf(short_leaf, 0x80)
             Windows._kernel32_api().CloseHandle(handle)
         finally:
             Windows._close_delete_parent_lock()
