@@ -549,6 +549,7 @@ PrefersNonDefaultGPU=false""")
         snap_dir = os.path.join(home, 'snap')
         with mock.patch('os.path.expanduser',
                         side_effect=lambda p: p.replace('~', home, 1)), \
+                mock.patch.dict(os.environ, {'XDG_DATA_HOME': os.path.join(home, 'data')}), \
                 mock.patch('bleachbit.Unix.get_mount_points', return_value=[]):
             found = {cmd.path: cmd.top for cmd in get_trash_paths()}
             with mock.patch('os.geteuid', return_value=0):
