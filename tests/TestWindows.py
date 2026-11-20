@@ -1413,6 +1413,18 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.assertNotExists(held)
         self.assertExists(renamed)
 
+    def test_rename_in_place_utf16_path(self):
+        """Checked renames support supplementary characters in the path"""
+        parent = os.path.join(self.mkdtemp(), '\U0001f642\U0001f642')
+        os.mkdir(parent)
+        src = self.write_file(os.path.join(parent, 'before'))
+        dst = os.path.join(parent, 'after')
+        Windows._lock_delete_parent(src)
+        self.addCleanup(Windows._close_delete_parent_lock)
+        Windows.rename_in_place(src, dst)
+        self.assertNotExists(src)
+        self.assertExists(dst)
+
     def test_leaf_check_short_name(self):
         """Under the lock a leaf named by its 8.3 name is still itself
 

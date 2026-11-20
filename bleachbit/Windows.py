@@ -987,13 +987,16 @@ def rename_in_place(src, dst):
         else:
             new = FileUtilities.extended_path(dst)
 
+        # Windows counts UTF-16 code units, not Python characters.
+        name_bytes = len(new.encode('utf-16-le', errors='surrogatepass'))
+
         class _FILE_RENAME_INFO(ctypes.Structure):
             _fields_ = [('Flags', wintypes.DWORD),
                         ('RootDirectory', wintypes.HANDLE),
                         ('FileNameLength', wintypes.DWORD),
-                        ('FileName', ctypes.c_wchar * (len(new) + 1))]
+                        ('FileName', ctypes.c_wchar * (name_bytes // 2 + 1))]
         info = _FILE_RENAME_INFO()
-        info.FileNameLength = len(new) * 2
+        info.FileNameLength = name_bytes
         info.FileName = new
         if not kernel32.SetFileInformationByHandle(
                 handle, 3, ctypes.byref(info), ctypes.sizeof(info)):
