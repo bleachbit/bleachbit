@@ -20,7 +20,7 @@ import xml.parsers.expat
 from pathlib import Path
 
 from bleachbit import APP_NAME, FileUtilities, IS_MAC
-from bleachbit.General import (_path_dir_is_root_safe, resolve_exe,
+from bleachbit.General import (_path_is_root_safe, resolve_exe,
                                sanitize_root_env)
 from bleachbit.Language import normalize_locale_code
 
@@ -162,8 +162,8 @@ def bind_libintl_domain(text_domain, locale_dir):
     call the .mo files are never found and these strings stay in English.
 
     The candidates are tried in order, so that the libintl that GTK uses
-    is found first (inside an app bundle, DYLD_LIBRARY_PATH resolves the
-    bare name to the bundled copy).
+    is found first (inside an app bundle, DYLD_LIBRARY_PATH can point to
+    the bundled copy).
 
     Returns True if the domain was bound.
     """
@@ -171,8 +171,9 @@ def bind_libintl_domain(text_domain, locale_dir):
     # absolute paths, the bundle's DYLD directories first
     candidates = []
     for var in ('DYLD_LIBRARY_PATH', 'DYLD_FALLBACK_LIBRARY_PATH'):
-        for lib_dir in filter(None, os.environ.get(var, '').split(':')):
-            candidates.append(os.path.join(lib_dir, 'libintl.8.dylib'))
+        for lib_dir in os.environ.get(var, '').split(':'):
+            if os.path.isabs(lib_dir):
+                candidates.append(os.path.join(lib_dir, 'libintl.8.dylib'))
     found = ctypes.util.find_library('intl')
     if found and os.path.isabs(found) and found not in candidates:
         candidates.append(found)
@@ -185,7 +186,7 @@ def bind_libintl_domain(text_domain, locale_dir):
         # find_library() looks in ~/lib first, which under sudo is the
         # user's; Homebrew's prefix is the installing user's too
         candidates = [name for name in candidates
-                      if _path_dir_is_root_safe(os.path.dirname(name))]
+                      if _path_is_root_safe(name, regular_file=True)]
     libintl = None
     for name in candidates:
         try:

@@ -589,7 +589,8 @@ class MacTestCase(common.BleachbitTestCase):
         from bleachbit.Mac import bind_libintl_domain
         fake_lib = mock.MagicMock()
         fake_lib.libintl_bindtextdomain.return_value = b'/some/locale'
-        with mock.patch('ctypes.CDLL', return_value=fake_lib):
+        with mock.patch('ctypes.CDLL', return_value=fake_lib), \
+                mock.patch('os.geteuid', return_value=501, create=True):
             self.assertTrue(bind_libintl_domain('bleachbit', '/some/locale'))
         fake_lib.libintl_bindtextdomain.assert_called_once_with(
             b'bleachbit', b'/some/locale')
@@ -597,8 +598,9 @@ class MacTestCase(common.BleachbitTestCase):
             b'bleachbit', b'UTF-8')
         fake_lib.libintl_textdomain.assert_called_once_with(b'bleachbit')
 
+    @common.skipUnlessMac
     def test_bind_libintl_domain_absolute_paths(self):
-        """bind_libintl_domain() never asks dlopen for a bare name"""
+        """bind_libintl_domain() does not pass relative paths to dlopen"""
         from bleachbit.Mac import bind_libintl_domain
         names = []
 
@@ -607,14 +609,18 @@ class MacTestCase(common.BleachbitTestCase):
             raise OSError('not found')
         with mock.patch('ctypes.CDLL', side_effect=record), \
                 mock.patch('ctypes.util.find_library', return_value=None), \
-                mock.patch.dict(os.environ,
-                                {'DYLD_LIBRARY_PATH': '/bundle/lib'}):
+                mock.patch('os.geteuid', return_value=501), \
+                mock.patch.dict(os.environ, {
+                    'DYLD_LIBRARY_PATH': ':/bundle/lib:.',
+                    'DYLD_FALLBACK_LIBRARY_PATH': 'relative/lib',
+                }):
             self.assertFalse(bind_libintl_domain('bleachbit', '/some/locale'))
         self.assertTrue(all(os.path.isabs(n) for n in names), names)
         self.assertIn(os.path.join('/bundle/lib', 'libintl.8.dylib'), names)
 
+    @common.skipUnlessMac
     def test_bind_libintl_domain_root(self):
-        """As root only a library in a root-owned directory is loaded"""
+        """Root checks the full library path before loading it"""
         from bleachbit.Mac import bind_libintl_domain
         names = []
 
@@ -624,10 +630,12 @@ class MacTestCase(common.BleachbitTestCase):
         with mock.patch('ctypes.CDLL', side_effect=record), \
                 mock.patch('ctypes.util.find_library',
                            return_value='/Users/me/lib/libintl.dylib'), \
-                mock.patch('os.geteuid', return_value=0, create=True), \
-                mock.patch('bleachbit.Mac._path_dir_is_root_safe',
-                           side_effect=lambda d: d == '/usr/local/lib'), \
-                mock.patch.dict(os.environ, {'DYLD_LIBRARY_PATH': '/bundle/lib'}):
+                mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Mac._path_is_root_safe',
+                           side_effect=lambda path, regular_file:
+                           regular_file and path == '/usr/local/lib/libintl.8.dylib'), \
+                mock.patch.dict(os.environ, {'DYLD_LIBRARY_PATH': '/bundle/lib',
+                                             'DYLD_FALLBACK_LIBRARY_PATH': ''}):
             self.assertFalse(bind_libintl_domain('bleachbit', '/some/locale'))
         self.assertEqual(names, ['/usr/local/lib/libintl.8.dylib'])
 

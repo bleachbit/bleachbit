@@ -263,6 +263,29 @@ class GeneralTestCase(common.BleachbitTestCase):
             self.assertFalse(General._path_dir_is_root_safe('/tmp'))
 
     @common.skipIfWindows
+    def test_path_is_root_safe_regular_file(self):
+        """Root checks the library symlink and its target, not just its parent."""
+        root_dir = mock.Mock(st_uid=0, st_gid=0, st_mode=0o40755)
+        root_link = mock.Mock(st_uid=0, st_gid=0, st_mode=0o120777)
+        root_file = mock.Mock(st_uid=0, st_gid=0, st_mode=0o100644)
+        writable_file = mock.Mock(st_uid=0, st_gid=501, st_mode=0o100664)
+        user_dir = mock.Mock(st_uid=501, st_gid=501, st_mode=0o40755)
+        tree = {'/': root_dir, '/lib': root_dir, '/lib/safe': root_link,
+                '/lib/unsafe': root_link, '/lib/real': root_file,
+                '/lib/writable': writable_file, '/user': user_dir}
+        links = {'/lib/safe': 'real', '/lib/unsafe': '/user/../lib/real'}
+        with mock.patch('os.lstat', side_effect=tree.__getitem__), \
+                mock.patch('os.readlink', side_effect=links.__getitem__):
+            self.assertTrue(General._path_is_root_safe(
+                '/lib/safe', regular_file=True))
+            self.assertFalse(General._path_is_root_safe(
+                '/lib/unsafe', regular_file=True))
+            self.assertFalse(General._path_is_root_safe(
+                '/lib/writable', regular_file=True))
+            self.assertFalse(General._path_is_root_safe(
+                '/lib', regular_file=True))
+
+    @common.skipIfWindows
     def test_run_external_nowait_sanitizes_env_when_called_directly(self):
         """run_external_nowait() must sanitize env even when not called via run_external()
 

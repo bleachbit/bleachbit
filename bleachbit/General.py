@@ -50,18 +50,26 @@ def _root_owned_dir_is_safe(st, sticky_ok=False):
         return False
     if sticky_ok and st.st_mode & stat.S_ISVTX:
         return True
-    if st.st_mode & stat.S_IWOTH:
-        return False
-    return not (st.st_mode & stat.S_IWGRP and st.st_gid != 0)
+    return _mode_disallows_unprivileged_write(st)
+
+
+def _mode_disallows_unprivileged_write(st):
+    return not (st.st_mode & stat.S_IWOTH
+                or st.st_mode & stat.S_IWGRP and st.st_gid != 0)
 
 
 def _path_dir_is_root_safe(dirpath):
     """Check each directory and link in an absolute path before following it."""
-    if not os.path.isabs(dirpath):
+    return _path_is_root_safe(dirpath)
+
+
+def _path_is_root_safe(pathname, *, regular_file=False):
+    """Check ownership and write permissions along an absolute path."""
+    if not os.path.isabs(pathname):
         return False
     # Expanding links in place keeps the components that normpath and
     # realpath discard, including those walked before a '..'.
-    parts = list(reversed(dirpath.split('/')))
+    parts = list(reversed(pathname.split('/')))
     path = '/'
     links_left = 40
     try:
@@ -84,11 +92,14 @@ def _path_dir_is_root_safe(dirpath):
                 if target.startswith('/'):
                     path = '/'
                 parts.extend(reversed(target.split('/')))
+            elif regular_file and not parts:
+                return (stat.S_ISREG(st.st_mode) and st.st_uid == 0
+                        and _mode_disallows_unprivileged_write(st))
             elif _root_owned_dir_is_safe(st, sticky_ok=True):
                 path = component
             else:
                 return False
-        return _root_owned_dir_is_safe(os.lstat(path))
+        return not regular_file and _root_owned_dir_is_safe(os.lstat(path))
     except OSError:
         return False
 
