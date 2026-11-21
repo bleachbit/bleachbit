@@ -1234,27 +1234,69 @@ State=AAAA/wA...
 
     @common.skipIfWindows
     def test_pin_home_and_system_top(self):
-        """Root follows no home link, a root-owned system link off nosuid"""
+        """Users follow home links and only trusted system links"""
         base = self.mkdtemp()
         target = self.mkdir(os.path.join(base, 'target'))
         link = os.path.join(base, 'link')
         os.symlink(target, link)
-        self.assertIsNotNone(pin_home_top(link))
         with unittest.mock.patch('os.geteuid', return_value=0):
             self.assertIsNone(pin_home_top(link))
-        self.assertIsNone(pin_system_top(link))
-        self.assertIsNone(pin_system_top(link + os.sep))
-        root_link = os.stat_result((0o120777, 0, 0, 1, 0, 0, 0, 0, 0, 0))
-        # The test directory itself may be on a nosuid mount
-        with unittest.mock.patch('os.lstat', return_value=root_link), \
-                unittest.mock.patch('os.statvfs',
-                                    return_value=unittest.mock.Mock(f_flag=0)):
+            self.assertIsNone(pin_home_top(link + os.sep))
+        link_stat = unittest.mock.Mock(st_mode=os.lstat(link).st_mode,
+                                       st_uid=1000)
+        mount = unittest.mock.Mock(f_flag=0)
+        with unittest.mock.patch('os.geteuid', return_value=1000), \
+                unittest.mock.patch('os.lstat', return_value=link_stat), \
+                unittest.mock.patch('os.statvfs', return_value=mount):
+            self.assertIsNotNone(pin_home_top(link))
+            self.assertIsNone(pin_system_top(link))
+            self.assertIsNone(pin_system_top(link + os.sep))
+
+            link_stat.st_uid = 0
             pinned = pin_system_top(link)
-        self.assertEqual(pinned, link)
-        self.assertEqual(pinned.ident, pin_top(target).ident)
-        nosuid = unittest.mock.Mock(f_flag=os.ST_NOSUID)
-        with unittest.mock.patch('os.lstat', return_value=root_link), \
-                unittest.mock.patch('os.statvfs', return_value=nosuid):
+            self.assertEqual(pinned, link)
+            self.assertEqual(pinned.ident, pin_top(target).ident)
+
+            mount.f_flag = os.ST_NOSUID
+            self.assertIsNone(pin_system_top(link))
+
+    @common.skipIfWindows
+    def test_pin_system_top_root_leaf_link(self):
+        """Root follows a trusted leaf using the open parent's mount flags"""
+        base = os.path.realpath(self.mkdtemp())
+        target = self.mkdir(os.path.join(base, 'target'))
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        parent_ident = pin_top(base).ident
+        target_ident = pin_top(target).ident
+        link_stat = unittest.mock.Mock(st_mode=os.lstat(link).st_mode)
+        mount = unittest.mock.Mock()
+        real_stat = os.stat
+
+        def stat_at(name, *args, **kwargs):
+            if name == 'link' and kwargs.get('dir_fd') is not None and \
+                    kwargs.get('follow_symlinks') is False:
+                return link_stat
+            return real_stat(name, *args, **kwargs)
+
+        def statvfs(fd):
+            parent = os.fstat(fd)
+            self.assertEqual((parent.st_dev, parent.st_ino), parent_ident)
+            return mount
+
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.stat', side_effect=stat_at), \
+                unittest.mock.patch('os.statvfs', side_effect=statvfs):
+            link_stat.st_uid = 0
+            mount.f_flag = 0
+            pinned = pin_system_top(link + os.sep)
+            self.assertEqual(pinned, link)
+            self.assertEqual(pinned.ident, target_ident)
+
+            mount.f_flag = os.ST_NOSUID
+            self.assertIsNone(pin_system_top(link))
+            mount.f_flag = 0
+            link_stat.st_uid = 1000
             self.assertIsNone(pin_system_top(link))
 
     @common.skipIfWindows
@@ -1293,10 +1335,39 @@ State=AAAA/wA...
                     return_value=base):
             self.assertIsNone(pin_home_top(linked))
             self.assertIsNone(pin_system_top(linked + os.sep))
-            self.assertEqual(pin_home_top(real), real)
             self.assertEqual(pin_system_top(real), real)
             # The anchor itself is a directory root trusts
             self.assertEqual(pin_system_top(base), base)
+
+    @common.skipIfWindows
+    def test_pin_home_top_root_identity(self):
+        """The root home pin does not take its identity from a by-name stat"""
+        top = self.mkdir(os.path.join(self.mkdtemp(), 'home', 'cache'))
+        expected = pin_top(top).ident
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.stat', wraps=os.stat) as mock_stat:
+            pinned = pin_home_top(top + os.sep)
+        self.assertEqual(pinned, top)
+        self.assertEqual(pinned.ident, expected)
+        stat_paths = [call.args[0] for call in mock_stat.call_args_list]
+        self.assertNotIn(top, stat_paths)
+
+    @common.skipIfWindows
+    def test_pin_system_top_root_identity(self):
+        """The root system pin records its identity without a by-name stat"""
+        top = self.mkdir(os.path.join(self.mkdtemp(), 'system', 'cache'))
+        expected = pin_top(top).ident
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.stat', wraps=os.stat) as mock_stat, \
+                unittest.mock.patch('os.lstat', wraps=os.lstat) as mock_lstat:
+            pinned = pin_system_top(top + os.sep)
+        self.assertEqual(pinned, top)
+        self.assertEqual(pinned.ident, expected)
+        stat_paths = [call.args[0] for call in
+                      mock_stat.call_args_list + mock_lstat.call_args_list
+                      if call.kwargs.get('dir_fd') is None]
+        self.assertNotIn(top, stat_paths)
+        self.assertNotIn(top + os.sep, stat_paths)
 
     @common.skipIfWindows
     def test_delete_top_error_filename(self):

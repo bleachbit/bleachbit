@@ -770,27 +770,62 @@ def check_root_chain(path):
 
 
 def pin_home_top(path):
-    """pin_top() for a directory in the home: the user's own link is
-    followed, root follows none, since root's home may be a user's"""
+    """Pin a home directory, refusing links below a trusted ancestor as root"""
     if IS_WINDOWS:
         return pin_top(path, follow=not bleachbit.Windows.untrusted_chain(path))
     if os.geteuid() != 0:
         return pin_top(path, follow=True)
+    return _pin_root_top(path)
+
+
+def _pin_root_top(path, *, follow_root_leaf=False):
+    """Take a root-mode pin from the directory opened below a trusted anchor"""
+    path = strip_trailing_sep(path)
+    if not path:
+        return None
     try:
-        check_root_chain(strip_trailing_sep(path))
+        absolute = os.path.abspath(path)
+        anchor = root_owned_anchor(absolute)
+        if anchor is None:
+            return None
+        parent, leaf = os.path.split(absolute)
+        if follow_root_leaf and leaf and absolute != anchor:
+            parent_fd = _open_dir_below(anchor, parent)
+            try:
+                lst = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+                flags = getattr(os, 'O_PATH', os.O_RDONLY) | os.O_DIRECTORY
+                if stat.S_ISLNK(lst.st_mode):
+                    if not _trusts_root_link(parent_fd, lst):
+                        return None
+                    # Following the checked link assumes other users
+                    # cannot replace entries in its parent.
+                else:
+                    flags |= os.O_NOFOLLOW
+                fd = os.open(leaf, flags, dir_fd=parent_fd)
+            finally:
+                os.close(parent_fd)
+        else:
+            fd = _open_dir_below(anchor, absolute)
+        try:
+            st = os.fstat(fd)
+        finally:
+            os.close(fd)
     except (OSError, ValueError):
         return None
-    return pin_top(path, follow=False)
+    top = WalkTop(path)
+    top.ident = (st.st_dev, st.st_ino)
+    return top
 
 
 def pin_system_top(path):
-    """pin_top() for a directory a cleaner names: a root-owned link, such
-    as /var on macOS, is followed, any other link is not, and as root no
-    link above it either"""
+    """Pin a system directory, allowing a trusted leaf link such as macOS /var.
+
+    As root, refuse other links below a trusted ancestor.
+    """
+    if IS_POSIX and os.geteuid() == 0:
+        return _pin_root_top(path, follow_root_leaf=True)
     path = strip_trailing_sep(path)
     try:
-        if IS_POSIX and os.geteuid() == 0:
-            check_root_chain(path)
         st = os.lstat(path)
         follow = IS_POSIX and stat.S_ISLNK(st.st_mode) and \
             _trusts_root_link(os.path.dirname(path), st)
@@ -801,6 +836,8 @@ def pin_system_top(path):
 
 def _trusts_root_link(parent, st):
     """Whether root may follow the link in parent with lstat result st
+
+    Parent may be a directory descriptor or path.
 
     Root owns /var on macOS, but a drive the user formatted can claim
     uid 0 for its links, so none on a nosuid mount counts.
