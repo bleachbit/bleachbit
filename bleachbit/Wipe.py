@@ -211,7 +211,10 @@ def _make_writable(path, dir_fd, error):
             raise error from None
         return
     try:
-        if not stat.S_ISREG(os.fstat(chmod_fd).st_mode):
+        st = os.fstat(chmod_fd)
+        # A link swapped in shares its inode with another name: refuse
+        # like wipe_write() does instead of stripping its read bits
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
             raise error
         os.chmod(chmod_fd, 0o200)  # user write only
     finally:

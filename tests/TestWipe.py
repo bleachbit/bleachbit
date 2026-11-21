@@ -182,6 +182,21 @@ class WipeTestCase(common.BleachbitTestCase):
             self.assertEqual(f.read(), b'keepme' * 100)
 
     @common.skipIfWindows
+    def test_wipe_write_chmod_refuses_hard_link(self):
+        """The chmod retry must not strip a hard-linked file's mode bits"""
+        target = self.write_file('wipe_chmod_target', b'keepme' * 100)
+        link = os.path.join(self.tempdir, 'wipe_chmod_link')
+        os.link(target, link)
+        # Unwritable forces the _make_writable() path, which would chmod
+        # the inode shared with target
+        os.chmod(link, 0o400)
+        with self.assertRaises(OSError):
+            wipe_write(link)
+        self.assertEqual(os.stat(target).st_mode & 0o777, 0o400)
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme' * 100)
+
+    @common.skipIfWindows
     def test_wipe_write_refuses_fifo(self):
         """wipe_write() does not block on a FIFO swapped in"""
         fifo = os.path.join(self.tempdir, 'wipe_fifo')
