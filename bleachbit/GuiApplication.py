@@ -40,25 +40,28 @@ if IS_WINDOWS:
 bleachbit.log_startup_time('GuiApplication imported')
 
 
-def _elevated():
-    """Return whether this instance runs as root or as an administrator"""
+def _protect_settings_links():
+    """Return whether the settings directory link should not be followed."""
     if IS_WINDOWS:
-        # Same-account UAC elevation keeps the user's own profile
+        # Treat unknown launches conservatively, but keep same-account UAC behavior.
         return bool(Windows.shell.IsUserAnAdmin()) and \
-            Windows.is_ots_elevation()
+            Windows.uac_account_changed() is not False
     return os.geteuid() == 0
+
+
+def _is_settings_link(path):
+    """Recognize directory links, including Windows junctions."""
+    # pylint: disable-next=protected-access
+    return stat.S_ISLNK(FileUtilities._file_type(path) or 0)
 
 
 def _settings_paths(path):
     """Return path, or the entries in it if it links to a directory
 
     The user's own link is followed and kept for init_configuration().
-    Root's or an elevated instance's home may be another user's, so
-    there the link is shredded as itself.
+    A protected link is not followed.
     """
-    # pylint: disable-next=protected-access
-    is_link = stat.S_ISLNK(FileUtilities._file_type(path) or 0)
-    if is_link and os.path.isdir(path) and not _elevated():
+    if _is_settings_link(path) and not _protect_settings_links() and os.path.isdir(path):
         try:
             return [os.path.join(path, name) for name in os.listdir(path)]
         except OSError:
@@ -231,6 +234,19 @@ class Bleachbit(Gtk.Application):
 
     def cb_shred_quit(self, action, param):
         """Shred settings (for privacy reasons) and quit"""
+        if IS_WINDOWS and _protect_settings_links():
+            settings_dirs = [bleachbit.options_dir]
+            if portable_mode:
+                settings_dirs.append(bleachbit.personal_cleaners_dir)
+            for path in settings_dirs:
+                if _is_settings_link(path):
+                    self._window.show_infobar(
+                        # TRANSLATORS: %s is the linked folder's path.
+                        _("Settings were not shredded because this folder is a link: %s\n"
+                          "Restart BleachBit without administrator privileges and try again.")
+                        % path)
+                    return
+
         # build a list of paths to delete
         paths = []
         if IS_WINDOWS and portable_mode:
@@ -344,7 +360,13 @@ class Bleachbit(Gtk.Application):
         if init_configuration:
             # Rebuild the minimal configuration, especially for portable mode.
             try:
-                bleachbit.Options.init_configuration()
+                if (IS_WINDOWS and _is_settings_link(bleachbit.options_dir)
+                        and _protect_settings_links()):
+                    logger.warning(
+                        'Skipping configuration rebuild through a linked settings directory: %s',
+                        bleachbit.options_dir)
+                else:
+                    bleachbit.Options.init_configuration()
             except Exception:
                 logger.exception(
                     'Could not rebuild configuration after shredding settings')

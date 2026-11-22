@@ -627,23 +627,81 @@ class GUITestCase(common.BleachbitTestCase):
             self.assertEqual(mock_shred_paths.call_args.args[1], [])
 
             # Root or an elevated instance shreds the link itself
-            with mock.patch('bleachbit.GuiApplication._elevated',
+            with mock.patch('bleachbit.GuiApplication._protect_settings_links',
                             return_value=True):
                 self.app.cb_shred_quit(None, None)
             self.assertEqual(mock_shred_paths.call_args.args[1], [link])
 
     @common.skipUnlessWindows
-    def test_elevated_same_account(self):
-        """Same-account elevation shreds the settings like the user"""
-        from bleachbit.GuiApplication import _elevated
-        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
-                        return_value=True):
-            with mock.patch('bleachbit.Windows.is_ots_elevation',
-                            return_value=False):
-                self.assertFalse(_elevated())
-            with mock.patch('bleachbit.Windows.is_ots_elevation',
-                            return_value=True):
-                self.assertTrue(_elevated())
+    def test_windows_settings_elevation(self):
+        """Require a matching UAC launcher token to follow an admin settings link."""
+        from bleachbit.GuiApplication import _protect_settings_links
+        cases = (
+            (False, [], None, False),
+            (True, ['--uac-sid-token', 'ABCDEFGH'], 'ABCDEFGH', False),
+            (True, ['--uac-sid-token', 'ABCDEFGH'], 'DIFFERNT', True),
+            (True, [], None, True),
+            (True, ['--uac-sid-token'], None, True),
+            (True, ['--uac-sid-token', 'ABCDEFGH'], None, True),
+        )
+        for admin, args, sid, protect in cases:
+            with self.subTest(admin=admin, args=args, sid=sid), \
+                    mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=admin), \
+                    mock.patch('bleachbit.Windows.sys.argv', ['bleachbit.exe', '--gui', *args]), \
+                    mock.patch('bleachbit.Windows.get_sid_token_48', return_value=sid,
+                               side_effect=RuntimeError('SID unavailable') if sid is None else None):
+                self.assertEqual(_protect_settings_links(), protect)
+
+    @common.skipUnlessWindows
+    def test_shred_quit_windows_settings_junction(self):
+        """An ambiguous elevated launch refuses to shred or rebuild through a junction."""
+        from _winapi import CreateJunction
+        from bleachbit.Windows import is_junction
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        config = self.write_file(os.path.join(target, 'bleachbit.ini'))
+        junction = os.path.join(base, 'junction')
+        CreateJunction(target, junction)
+        self.addCleanup(os.rmdir, junction)
+        gui = self.get_window()
+        self.addCleanup(gui._on_infobar_response, None, None)
+        options.set('expert_mode', True)
+        options.set('delete_confirmation', False)
+
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=True), \
+                mock.patch('bleachbit.Windows.sys.argv', ['bleachbit.exe', '--gui']):
+            cases = ((False, junction, target),
+                     (True, junction, target),
+                     (True, base, junction))
+            for portable, options_dir, cleaners_dir in cases:
+                with self.subTest(portable=portable, options_dir=options_dir), \
+                        mock.patch('bleachbit.GuiApplication.portable_mode', portable), \
+                        mock.patch.object(bleachbit, 'options_dir', options_dir), \
+                        mock.patch.object(bleachbit, 'personal_cleaners_dir', cleaners_dir), \
+                        mock.patch.object(gui, 'destroy') as destroy, \
+                        mock.patch('bleachbit.GuiApplication.GUI.shred_paths',
+                                   return_value=False) as shred:
+                    self.app.cb_shred_quit(None, None)
+                    self.refresh_gui()
+                    shred.assert_not_called()
+                    destroy.assert_not_called()
+                    self.assertTrue(gui.infobar.get_visible())
+                    self.assertEqual(
+                        gui.infobar.get_message_type(), Gtk.MessageType.ERROR)
+                    message = gui.infobar_label.get_text()
+                    self.assertIn(junction, message)
+                    self.assertIn('without administrator privileges', message)
+                    self.assertExists(config)
+                    self.assertTrue(is_junction(junction))
+
+            # Keep the rebuild guard in case the path becomes a link after the check.
+            with mock.patch.object(bleachbit, 'options_dir', junction), \
+                    mock.patch('bleachbit.Options.init_configuration') as rebuild, \
+                    mock.patch.object(gui, 'destroy') as destroy, \
+                    self.assertLogs('bleachbit.GUI', level='WARNING'):
+                self.app.quit(init_configuration=True)
+            rebuild.assert_not_called()
+            destroy.assert_called_once_with()
 
     @common.skipUnlessWindows
     def test_elevated_instance_off_session_bus(self):

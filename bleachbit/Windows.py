@@ -1573,10 +1573,10 @@ def get_sid_token_48():
     return base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
 
 
-def is_ots_elevation():
-    """Return True if UAC changed credentials"""
+def uac_account_changed():
+    """Compare the launcher and current accounts, or return None if unknown."""
     if not IS_WINDOWS:
-        return False
+        return None
     argv = sys.argv
     for i, arg in enumerate(argv):
         if arg == '--uac-sid-token' and i + 1 < len(argv):
@@ -1584,8 +1584,13 @@ def is_ots_elevation():
             try:
                 return get_sid_token_48() != parent_token
             except Exception:
-                return False
-    return False
+                return None
+    return None
+
+
+def is_ots_elevation():
+    """Return True if the launcher token indicates UAC changed accounts."""
+    return uac_account_changed() is True
 
 
 def elevate_privileges(uac):
