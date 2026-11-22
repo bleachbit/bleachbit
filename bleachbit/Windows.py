@@ -190,6 +190,28 @@ def _is_64_bit_windows(environ):
     return bool(arch and arch.upper() in ('AMD64', 'ARM64', 'IA64'))
 
 
+@functools.lru_cache(maxsize=1)
+def get_system_windows_directory():
+    """Return the shared Windows directory, not a per-user RDS directory."""
+    if not IS_WINDOWS:
+        raise OSError(
+            'The Windows system directory is only available on Windows')
+    get_directory = _kernel32.GetSystemWindowsDirectoryW
+    get_directory.argtypes = [wintypes.LPWSTR, wintypes.UINT]
+    get_directory.restype = wintypes.UINT
+    size = wintypes.MAX_PATH
+    while True:
+        buf = ctypes.create_unicode_buffer(size)
+        needed = get_directory(buf, size)
+        if not needed:
+            error = ctypes.WinError(ctypes.get_last_error())
+            raise OSError(
+                f'GetSystemWindowsDirectoryW failed: {error}') from error
+        if needed < size:
+            return buf.value
+        size = needed
+
+
 def get_windows_system_paths(environ=None, process_bits=None):
     """Return Windows system directories for native and 32-bit targets.
 
@@ -204,21 +226,12 @@ def get_windows_system_paths(environ=None, process_bits=None):
               Windows directory cannot be determined.
 
     """
-    windir = None
-    if environ is None:
-        environ = os.environ
-        if IS_WINDOWS:
-            # The API, not a variable the user can override in HKCU
-            try:
-                windir = win32api.GetWindowsDirectory()
-            except pywintypes.error:
-                windir = None
-    process_bits = process_bits or ARCH_BITS
-    windir = windir or (_get_environ_case_insensitive(environ, 'WinDir') or
-                        _get_environ_case_insensitive(environ, 'SystemRoot'))
-    if not windir:
+    try:
+        windir = get_system_windows_directory()
+    except OSError:
         return []
-    windir = windir.rstrip('\\/')
+    environ = os.environ if environ is None else environ
+    process_bits = process_bits or ARCH_BITS
     if _is_64_bit_windows(environ):
         native = 'Sysnative' if process_bits == 32 else 'System32'
         paths = (ntpath.join(windir, native), ntpath.join(windir, 'SysWOW64'))
@@ -234,16 +247,18 @@ def expand_windows_system_vars(pathname, system_paths=None):
     Args:
         pathname: The path string containing the %WindowsSystem% variable.
         system_paths: Optional list of system paths to use. If not provided,
-                     the function will determine the appropriate system paths
-                     based on the current environment.
+                     the function will query the Windows system directories.
 
     Returns:
         list: A list of expanded path strings, one for each system path.
     """
     if not _WINDOWS_SYSTEM_VAR_RE.search(pathname):
         return [pathname]
-    system_paths = system_paths or get_windows_system_paths()
-    if not system_paths:
+    if system_paths is None:
+        system_paths = get_windows_system_paths()
+    if not system_paths and not IS_WINDOWS:
+        # Outside Windows there is no lookup to refuse, so keep the
+        # variable literal as with any unknown variable.
         return [pathname]
     return [
         _WINDOWS_SYSTEM_VAR_RE.sub(
@@ -1811,7 +1826,11 @@ def flush_dns():
     Returns 0 on success.
     Raises RuntimeError on failure.
     """
-    ipconfig = os.path.join(get_windows_system_paths()[0], 'ipconfig.exe')
+    paths = get_windows_system_paths()
+    if not paths:
+        raise RuntimeError(
+            'Cannot locate the Windows system directory to flush DNS')
+    ipconfig = os.path.join(paths[0], 'ipconfig.exe')
     args = [ipconfig, '/flushdns']
     (rc, stdout, stderr) = General.run_external(args)
     if 0 != rc:
@@ -2162,15 +2181,11 @@ def set_environ(varname, path):
 def setup_environment():
     """Define any extra environment variables"""
 
-    # The API value, so a user's HKCU copy of the variable does not steer
-    # where cleaners expand %windir% to when elevated
-    try:
-        windir = win32api.GetWindowsDirectory()
-    except pywintypes.error:
-        logger.exception('GetWindowsDirectory() failed')
-    else:
-        os.environ['WINDIR'] = windir
-        os.environ['SYSTEMROOT'] = windir
+    # Stop startup if the shared directory cannot be resolved. Cleaners use
+    # these variables for both file paths and executable paths.
+    windir = get_system_windows_directory()
+    os.environ['WINDIR'] = windir
+    os.environ['SYSTEMROOT'] = windir
 
     # These variables are for use in CleanerML and Winapp2.ini.
     csidl_to_environ('commonappdata', shellcon.CSIDL_COMMON_APPDATA)

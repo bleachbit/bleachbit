@@ -2348,7 +2348,7 @@ State=AAAA/wA...
     @common.skipUnlessWindows
     def test_extended_path_sysnative(self):
         """Only %windir%\\Sysnative stays without \\\\?\\, not any folder so named"""
-        windir = win32api.GetWindowsDirectory()
+        windir = Windows.get_system_windows_directory()
         for path in (os.path.join(windir, 'Sysnative'),
                      os.path.join(windir.upper(), 'SYSNATIVE', 'x.dll')):
             with self.subTest(path=path):
@@ -3431,13 +3431,20 @@ State=AAAA/wA...
     def test_windir_from_api(self):
         """A WINDIR variable set before startup does not steer the
         Windows directory the keep list and spelling use"""
-        api = win32api.GetWindowsDirectory().lower()
-        with unittest.mock.patch.dict(os.environ, {'WINDIR': r'C:\fakewin'}), \
-                unittest.mock.patch.dict(
-                    'bleachbit.FileUtilities._windir_cache', clear=True):
+        api = Windows.get_system_windows_directory().lower()
+        with unittest.mock.patch.dict(os.environ, {'WINDIR': r'C:\fakewin'}):
             self.assertEqual(_windir_path('temp'), os.path.join(api, 'temp'))
             self.assertEqual(_windows_spelling(api + r'\Sysnative\x.dll'),
                              (api + r'\system32\x.dll', True))
+
+    @common.skipUnlessWindows
+    def test_windir_api_failure_propagates(self):
+        """A failed Windows lookup must not fall back to a literal path."""
+        with unittest.mock.patch.object(
+                Windows, 'get_system_windows_directory',
+                side_effect=OSError('system directory lookup failed')):
+            with self.assertRaisesRegex(OSError, 'system directory lookup failed'):
+                _windir_path('temp')
 
     @common.skipUnlessWindows
     def test_whitelisted_windows_spelling_cache(self):

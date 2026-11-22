@@ -87,22 +87,22 @@ class WindowsSystemPathsTestCase(common.BleachbitTestCase):
 
     def test_get_windows_system_paths_32_bit_os(self):
         """Unit test get_windows_system_paths() for 32-bit Windows."""
-        env = {
-            'WinDir': r'C:\Windows',
-            'PROCESSOR_ARCHITECTURE': 'x86',
-        }
-        self.assertEqual(
-            [r'C:\Windows\System32'],
-            get_windows_system_paths(env, process_bits=32))
+        env = {'PROCESSOR_ARCHITECTURE': 'x86'}
+        with mock.patch('bleachbit.Windows.get_system_windows_directory',
+                        return_value=r'C:\Windows'):
+            self.assertEqual(
+                [r'C:\Windows\System32'],
+                get_windows_system_paths(env, process_bits=32))
 
     @common.skipUnlessWindows
     def test_get_windows_system_paths_api(self):
-        """Without an environment the Windows directory comes from the API"""
-        windir = bleachbit.Windows.win32api.GetWindowsDirectory()
+        """The system paths share the Windows directory of the system binaries."""
+        windir = os.path.dirname(
+            bleachbit.Windows.win32api.GetSystemDirectory())
         paths = get_windows_system_paths()
         self.assertTrue(paths)
         for path in paths:
-            self.assertTrue(path.lower().startswith(windir.lower()), path)
+            self.assertEqual(os.path.dirname(path).lower(), windir.lower())
         with mock.patch.dict(os.environ, {'WINDIR': r'C:\Users\x\fake',
                                           'SYSTEMROOT': r'C:\Users\x\fake'}):
             self.assertEqual(get_windows_system_paths(), paths)
@@ -110,33 +110,51 @@ class WindowsSystemPathsTestCase(common.BleachbitTestCase):
     @common.skipUnlessWindows
     def test_setup_environment_windir(self):
         """setup_environment() takes the Windows directory from the API"""
-        windir = bleachbit.Windows.win32api.GetWindowsDirectory()
+        windir = bleachbit.Windows.get_system_windows_directory()
         with mock.patch.dict(os.environ, {'WINDIR': r'C:\Users\x\fake',
                                           'SYSTEMROOT': r'C:\Users\x\fake'}):
             bleachbit.Windows.setup_environment()
             self.assertEqual(os.environ['WINDIR'], windir)
             self.assertEqual(os.environ['SYSTEMROOT'], windir)
 
+    @common.skipUnlessWindows
+    def test_system_directory_failure_does_not_use_environment(self):
+        """An API failure prevents startup and cannot launch a DNS command."""
+        bleachbit.Windows.get_system_windows_directory.cache_clear()
+        with mock.patch.object(bleachbit.Windows._kernel32,
+                               'GetSystemWindowsDirectoryW', return_value=0), \
+                mock.patch.dict(os.environ, {'WINDIR': self.tempdir,
+                                             'SYSTEMROOT': self.tempdir}), \
+                mock.patch('bleachbit.General.run_external') as run_external:
+            self.assertEqual(get_windows_system_paths(), [])
+            self.assertEqual(expand_windows_system_vars(
+                r'%WindowsSystem%\LogFiles\*.log'), [])
+            with self.assertRaisesRegex(OSError, 'GetSystemWindowsDirectoryW'):
+                setup_environment()
+            with self.assertRaisesRegex(RuntimeError, 'Windows system directory'):
+                flush_dns()
+            run_external.assert_not_called()
+
     def test_get_windows_system_paths_64_bit_process(self):
         """Unit test get_windows_system_paths() for 64-bit Python."""
-        env = {
-            'WinDir': r'C:\Windows',
-            'PROCESSOR_ARCHITECTURE': 'AMD64',
-        }
-        self.assertEqual(
-            [r'C:\Windows\System32', r'C:\Windows\SysWOW64'],
-            get_windows_system_paths(env, process_bits=64))
+        env = {'PROCESSOR_ARCHITECTURE': 'AMD64'}
+        with mock.patch('bleachbit.Windows.get_system_windows_directory',
+                        return_value=r'C:\Windows'):
+            self.assertEqual(
+                [r'C:\Windows\System32', r'C:\Windows\SysWOW64'],
+                get_windows_system_paths(env, process_bits=64))
 
     def test_get_windows_system_paths_wow64_process(self):
         """Unit test get_windows_system_paths() for 32-bit Python on 64-bit Windows."""
         env = {
-            'WinDir': r'C:\Windows',
             'PROCESSOR_ARCHITECTURE': 'x86',
             'PROCESSOR_ARCHITEW6432': 'AMD64',
         }
-        self.assertEqual(
-            [r'C:\Windows\Sysnative', r'C:\Windows\SysWOW64'],
-            get_windows_system_paths(env, process_bits=32))
+        with mock.patch('bleachbit.Windows.get_system_windows_directory',
+                        return_value=r'C:\Windows'):
+            self.assertEqual(
+                [r'C:\Windows\Sysnative', r'C:\Windows\SysWOW64'],
+                get_windows_system_paths(env, process_bits=32))
 
     def test_get_windows_system_paths(self):
         """Test get_windows_system_paths() in general"""

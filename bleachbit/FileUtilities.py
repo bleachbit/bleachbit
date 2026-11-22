@@ -2032,30 +2032,14 @@ def whitelisted_posix(path, check_realpath=True, _followed_link=False):
     return False
 
 
-_windir_cache = {}
-
-
 def _windir_path(name):
-    """%windir%\\name in lower case, from the API: the variable is only
-    reset from it in setup_environment(), after this module is imported"""
-    if 'windir' not in _windir_cache:
-        windir = None
-        try:
-            # Tests patch IS_WINDOWS elsewhere, where this import fails
-            # pylint: disable-next=import-outside-toplevel
-            import win32api
-        except ImportError:
-            pass
-        else:
-            try:
-                # pylint: disable-next=assignment-from-no-return
-                windir = win32api.GetWindowsDirectory()
-            # pylint: disable-next=possibly-used-before-assignment
-            except pywinerror:
-                pass
-        _windir_cache['windir'] = (
-            windir or os.path.expandvars('%windir%')).lower()
-    return _windir_cache['windir'].rstrip('\\') + '\\' + name
+    """Return a path below the shared Windows directory in lower case."""
+    if bleachbit.IS_WINDOWS:
+        windir = bleachbit.Windows.get_system_windows_directory()
+    else:
+        # Some tests exercise Windows path handling on non-Windows hosts.
+        windir = '%windir%'
+    return ntpath.join(windir, name).lower()
 
 
 def _windows_preserved_temp_dir(path):

@@ -158,12 +158,13 @@ class CleanerMLTestCase(common.BleachbitTestCase):
     def test_default_vars_windows_system(self):
         """Unit test WindowsSystem in default_vars()"""
         env = {
-            'WinDir': r'C:\Windows',
             'ProgramFiles': r'C:\Program Files (x86)',
             'ProgramW6432': r'C:\Program Files',
         }
         with mock.patch('bleachbit.CleanerML.IS_WINDOWS', True), \
                 mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch('bleachbit.Windows.get_system_windows_directory',
+                           return_value=r'C:\Windows'), \
                 mock.patch('bleachbit.Windows.ARCH_BITS', 32):
             variables = default_vars()
         self.assertEqual(
