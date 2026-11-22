@@ -507,6 +507,43 @@ class GuiChaffTestCase(common.BleachbitTestCase):
         self.assertEqual(stop_results, [True])
         self.assertEqual(os.listdir(output_dir), [])
 
+    @common.skipIfWindows
+    def test_make_files_thread_renamed_output(self):
+        """Free-space checks and cleanup still work after the folder moves"""
+        parent = os.path.realpath(self.tempdir)
+        output_dir = self.mkdtemp(dir=parent)
+        moved_dir = output_dir + '-moved'
+        stop_results = []
+        progress = []
+        replacement = []
+
+        def fake_generate(*_args, generated_file_names, should_stop,
+                          on_progress, **_kwargs):
+            path = self.mkstemp(dir=output_dir)
+            generated_file_names.append(path)
+            os.rename(output_dir, moved_dir)
+            # With the old path missing, only the open directory can give
+            # a free-space reading. A 100% threshold always stops.
+            on_progress(0.0)
+            stop_results.append(should_stop(generated_file_names, 0))
+            os.mkdir(output_dir)
+            with open(path, 'x', encoding='utf-8'):
+                pass
+            replacement.append(os.path.basename(path))
+
+        with patch('bleachbit.GuiChaff.FileUtilities.root_owned_anchor',
+                   return_value=parent), \
+                patch('bleachbit.GuiChaff.generate_2600', side_effect=fake_generate):
+            make_files_thread(
+                STOP_MODE_FREE_SPACE, 100, 0, output_dir, True,
+                lambda fraction, **kwargs: progress.append((fraction, kwargs)),
+                threading.Event())
+        self.assertEqual(os.listdir(moved_dir), [])
+        self.assertEqual(os.listdir(output_dir), replacement)
+        self.assertEqual(stop_results, [True])
+        self.assertEqual(progress[0], (1.0, {}))
+        self.assertEqual(progress[-1], (1.0, {'is_done': True, 'error': None}))
+
     def test_make_files_thread_missing_file_deletes_rest(self):
         """An already removed file must not prevent cleanup of the other files"""
         output_dir = self.mkdtemp()
@@ -546,6 +583,8 @@ class GuiChaffTestCase(common.BleachbitTestCase):
             os.unlink(fn)
 
         with patch('bleachbit.GuiChaff.generate_2600', side_effect=fake_generate), \
+                patch('bleachbit.GuiChaff.FileUtilities.root_owned_anchor',
+                      return_value=None), \
                 patch('bleachbit.GuiChaff.FileUtilities.delete',
                       side_effect=fail_first_delete):
             make_files_thread(
