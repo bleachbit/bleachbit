@@ -130,7 +130,7 @@ def _option_sort_key(option_name):
 
 
 # A leading space continues the previous value, ; and # comment out
-_INVALID_KEY = re.compile(r'[\r\n=]|^[\s;#\[]|\s$')
+_INVALID_KEY = re.compile(r'[\r\n=]|^[\s;#\[]|\s$|^$')
 
 
 def _check_key(key):
@@ -145,6 +145,9 @@ def _warning_key(key):
     key = key.replace('=', '%3D').replace('\r', '%0D').replace('\n', '%0A')
     if key.startswith('['):
         key = '%5B' + key[1:]
+    if _INVALID_KEY.search(key):
+        # A leading space or comment mark, a trailing space, or empty
+        key = ''.join(f'%{ord(c):02X}' for c in key) or '%00'
     return key
 
 

@@ -183,7 +183,7 @@ check_online_updates=True
     def test_set_rejects_invalid_key(self):
         """A key that would read back as another line or option is refused"""
         options = bleachbit.Options.options
-        for key in ('a\nb', 'a=b', '[x]', 'a\rb', ' a', 'a ', ';a', '#a'):
+        for key in ('a\nb', 'a=b', '[x]', 'a\rb', ' a', 'a ', ';a', '#a', ''):
             with self.subTest(key=key):
                 with self.assertRaises(ValueError):
                     options.set(key, 'v')
@@ -197,6 +197,27 @@ check_online_updates=True
                 self.assertTrue(options.get_warning_preference(key))
         options.set_tree('ok.key', 'child', True)
         options.set_tree('ok.key', 'child', False)
+
+    def test_warning_key_survives_a_save(self):
+        """An encoded warning key reads back as itself after a flush"""
+        keys = (' a', 'a ', ';a', '#a', '[x]', 'a=b', '', 'cleaner:x.y:z')
+        filename = self._write_private_options_file('[bleachbit]\n')
+        o = bleachbit.Options.Options()
+        try:
+            for key in keys:
+                o.remember_warning_preference(key)
+            o.commit()
+        finally:
+            o.close()
+        with open(filename, 'r', encoding='utf-8-sig') as handle:
+            contents = handle.read()
+        self.assertNotIn('\n ', contents)
+        o2 = bleachbit.Options.Options()
+        try:
+            for key in keys:
+                self.assertTrue(o2.get_warning_preference(key), key)
+        finally:
+            o2.close()
 
     def test_set_hashpath_skips_invalid_key(self):
         """A path that cannot be a key is logged and skipped, not raised"""
