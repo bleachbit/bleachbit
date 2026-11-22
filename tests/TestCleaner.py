@@ -934,7 +934,7 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.test_recycle_bin_keep_list_destructive()
 
     def test_custom_folder_link(self):
-        """A custom folder that is a link is walked by its owner, not root"""
+        """A custom folder link is itself deleted without walking its target"""
         from bleachbit.Options import options
         target = self.mkdir('custom-link-target')
         inside = os.path.join(target, 'victim')
@@ -947,15 +947,18 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         original_custom_paths = options.get_custom_paths()
         try:
             options.set_custom_paths([('folder', link)])
-            cmds = list(backends['system'].get_commands('custom'))
             if IS_POSIX:
+                with mock.patch('os.geteuid', return_value=1000):
+                    cmds = list(
+                        backends['system'].get_commands('custom'))
                 with mock.patch('os.geteuid', return_value=0):
                     root_cmds = list(
                         backends['system'].get_commands('custom'))
+            else:
+                cmds = list(backends['system'].get_commands('custom'))
         finally:
             options.set_custom_paths(original_custom_paths)
-        self.assertEqual([cmd.path for cmd in cmds],
-                         [os.path.join(link, 'victim'), link])
+        self.assertEqual([cmd.path for cmd in cmds], [link])
         if IS_POSIX:
             self.assertEqual([cmd.path for cmd in root_cmds], [link])
         else:

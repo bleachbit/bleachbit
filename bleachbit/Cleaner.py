@@ -417,14 +417,17 @@ class System(Cleaner):
                     if os.path.lexists(c_path):
                         yield Command.Delete(c_path, top=parent_top)
                 elif 'folder' == c_type:
-                    # As root a link at the configured path is deleted as
-                    # itself, not walked: another user may have put it there.
+                    # A link at the configured path is deleted as itself,
+                    # not walked, regardless of who runs the cleaner.
                     # Like a shredded folder, a protected one is not walked
                     # pylint: disable-next=protected-access
                     protected = FileUtilities._is_system_critical_posix(c_path)
                     top = None
                     if not protected:
-                        top = FileUtilities.pin_home_top(c_path)
+                        if anchor is not None:
+                            top = FileUtilities.pin_home_top(c_path)
+                        else:
+                            top = FileUtilities.pin_top(c_path)
                     if top is not None and anchor is not None:
                         for path, _st in FileUtilities.children_below(
                                 c_path, True, top=anchor):

@@ -170,6 +170,8 @@ class GuiStartupTestCase(common.BleachbitTestCase):
                 issues = GuiStartup._get_config_permission_issues()
         finally:
             os.unlink(bleachbit.options_file)
+        self.assertTrue(any('Read error' in issue for issue in issues),
+                        issues)
         self.assertTrue(any('Write error' in issue for issue in issues),
                         issues)
         with open(target, 'rb') as f:

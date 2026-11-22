@@ -855,17 +855,8 @@ class CookieTestCase(common.BleachbitTestCase):
     def test_load_keep_list_permission_error(self):
         """PermissionError (a subtype of OSError) should propagate"""
         action = self._make_cookie_action()
-        keep_path = os.path.join(
-            bleachbit.options_dir, COOKIE_KEEP_LIST_FILENAME)
-        os.makedirs(bleachbit.options_dir, exist_ok=True)
-        self.write_file(keep_path, json.dumps(["example.com"]), mode='w')
-        real_open = open
-
-        def _mock_open(*args, **kwargs):
-            if len(args) >= 1 and args[0] == keep_path:
-                raise PermissionError('mock permission denied')
-            return real_open(*args, **kwargs)
-        with mock.patch('builtins.open', _mock_open):
+        with mock.patch.object(Cookie, '_open_config_read',
+                               side_effect=PermissionError('mock permission denied')):
             with self.assertRaises(PermissionError):
                 load_keep_list()
             self._assert_cookie_action_skipped(action)

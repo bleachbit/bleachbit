@@ -175,24 +175,37 @@ def _check_config_path(path):
         check_below(anchor, path)
 
 
-def _check_config_fd(fd, path):
-    """Refuse a file someone else put at a configuration file's name for
-    root: a hard link is read or written as the file it points to"""
-    st = os.fstat(fd)
-    if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+def _check_config_fd(fd, path, *, reject_hardlinks=True):
+    """Close and refuse a special file, or a hard link when running as root."""
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (reject_hardlinks and st.st_nlink > 1):
+            raise OSError(errno.EACCES, 'refusing a hard link or special file',
+                          path)
+    except OSError:
         os.close(fd)
-        raise OSError(errno.EACCES, 'refusing a hard link or special file',
-                      path)
+        raise
 
 
-def _open_config_read(path):
-    """Open the configuration for reading, following no link as root"""
-    if IS_POSIX and os.geteuid() == 0:
-        _check_config_path(path)
-        fd = _open_nofollow_fd(path, os.O_RDONLY)
-        _check_config_fd(fd, path)
-        return open(fd, 'r', encoding='utf-8-sig', errors='surrogateescape')
-    return open(path, 'r', encoding='utf-8-sig', errors='surrogateescape')
+def _open_config_read(path, *, binary=False, errors='surrogateescape'):
+    """Read settings without blocking on a FIFO or following links as root."""
+    def opener(filename, flags):
+        root = os.geteuid() == 0
+        if root:
+            _check_config_path(filename)
+            fd = _open_nofollow_fd(filename, flags)
+        else:
+            # Preserve ordinary users' symlinked settings, but don't block
+            # before fstat() can reject a non-regular file.
+            fd = os.open(filename, flags | os.O_NONBLOCK)
+        _check_config_fd(fd, filename, reject_hardlinks=root)
+        return fd
+
+    config_opener = opener if IS_POSIX else None
+    if binary:
+        return open(path, 'rb', opener=config_opener)
+    return open(path, 'r', encoding='utf-8-sig', errors=errors,
+                opener=config_opener)
 
 
 def _open_config_write(path, encoding='utf-8-sig', errors='surrogateescape'):
@@ -430,7 +443,7 @@ class Options:
         if not force and not self._dirty:
             return
         if self._keep_file:
-            # restore() could not move an unreadable file out of the way
+            # restore() could not read or back up the existing settings.
             return
         if not self.purged:
             self.__purge()
@@ -807,7 +820,7 @@ class Options:
             except configparser.MissingSectionHeaderError as e:
                 # Cleaning with the defaults would ignore the keep list
                 self.read_error = str(e)
-                # Nothing was read, so keep the next write from replacing it
+                self._keep_file = True
                 bad_file = _free_bad_path(bleachbit.options_file)
                 logger.exception("Error reading application's configuration, "
                                  "moving it to %s", bad_file)
@@ -817,9 +830,11 @@ class Options:
                     logger.exception(
                         "Error moving configuration to %s, not saving changes",
                         bad_file)
-                    self._keep_file = True
+                else:
+                    self._keep_file = False
             except Exception as e:
                 self.read_error = str(e)
+                self._keep_file = True
                 logger.exception("Error reading application's configuration")
             if not self.config.has_section("bleachbit"):
                 self.config.add_section("bleachbit")

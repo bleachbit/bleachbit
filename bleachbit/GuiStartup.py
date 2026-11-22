@@ -14,10 +14,10 @@ from importlib.util import find_spec
 import bleachbit
 from bleachbit import General, IS_MAC, IS_POSIX, IS_WINDOWS, SystemInformation
 from bleachbit.FileUtilities import _open_nofollow_fd
-from bleachbit.Options import _check_config_fd, _check_config_path
 from bleachbit.General import unset_sslkeylogfile
 from bleachbit.Language import get_text as _
-from bleachbit.Options import options
+from bleachbit.Options import (_check_config_fd, _check_config_path,
+                               _open_config_read, options)
 
 if IS_WINDOWS:
     from bleachbit import Windows
@@ -257,7 +257,7 @@ def _get_config_permission_issues():
         return lines
 
     try:
-        with open(_options_file, 'rb') as f:
+        with _open_config_read(_options_file, binary=True) as f:
             f.read(1)
     except FileNotFoundError:
         # A missing configuration file is normal on first start and is

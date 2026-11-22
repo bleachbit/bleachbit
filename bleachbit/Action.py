@@ -309,8 +309,9 @@ class FileActionProvider(ActionProvider):
                 if pinned is not None:
                     pinned[root] = top
             if os.path.dirname(path) == root:
-                # Acted on by name directly below the anchor just checked
-                return path, None
+                # No intermediate directory to check. The command decides
+                # whether to unlink or refuse a link at the leaf.
+                return path, top
             try:
                 FileUtilities.check_below(top, path)
             except (OSError, ValueError) as e:

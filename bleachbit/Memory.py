@@ -75,38 +75,15 @@ def get_proc_swaps():
         return ''
 
 
-def parse_swapoff(swapoff):
-    """Parse the output of swapoff and return the device name"""
-    # English is 'swapoff on /dev/sda5' but German is 'swapoff für ...'
-    # Example output in English with LVM and hyphen: 'swapoff on /dev/mapper/lubuntu-swap_1'
-    # This matches swap devices and swap files (including spaces in the path)
-    ret = re.search(r'^swapoff (\w* )?(/[\w/. -]+)$', swapoff)
-    if not ret:
-        # no matches
-        return None
-    return ret.group(2)
-
-
-def disable_swap_linux():
-    """Disable Linux swap and return list of devices"""
-    if 0 == count_swap_linux():
-        return None
+def disable_swap_linux(devices):
+    """Disable only the swap entries that passed preflight."""
+    if not devices:
+        return
     logger.debug(_("Disabling swap."))
-    args = [General.resolve_exe('swapoff'), "-a", "-v"]
-    (rc, stdout, stderr) = General.run_external(args)
+    args = [General.resolve_exe('swapoff'), '--', *devices]
+    (rc, _stdout, stderr) = General.run_external(args)
     if 0 != rc:
-        raise RuntimeError(stderr.replace("\n", ""))
-    devices = []
-    for line in stdout.split('\n'):
-        line = line.replace('\n', '')
-        if '' == line:
-            continue
-        ret = parse_swapoff(line)
-        if ret is None:
-            raise RuntimeError(f"Unexpected output:\nargs='{args}'\n"
-                               f"stdout='{stdout}'\nstderr='{stderr}'")
-        devices.append(ret)
-    return devices
+        raise RuntimeError(stderr.strip() or f'swapoff failed (exit {rc})')
 
 
 def _parse_swap_summary(proc_swaps):
@@ -177,11 +154,9 @@ def enable_swap_linux(proc_swaps, identities=None):
         if real_device in active:
             continue
         try:
-            # The file the admin had on comes back whatever its directory
-            # looks like; one swapped in since must pass the checks
-            identity = (identities or {}).get(device)
-            if identity is None or identity != _swap_file_identity(device):
-                _check_swap_file(device)
+            identity = _check_swap_file(device)
+            if identities is not None and identities[device] != identity:
+                raise RuntimeError(f'swap path changed: {device}')
         except (RuntimeError, OSError) as e:
             errors.append(str(e))
             continue
@@ -424,18 +399,18 @@ def swap_device_node(device):
 
 
 def _check_swap_file(device):
-    """Raise unless a swap file is root's and nobody else can replace it
+    """Validate a swap path and return the identity of a regular swap file.
 
-    The path comes from swapon -s before swapoff ran; a block device is
-    fine as it is, a missing path is left for swapon to report.
+    A block device needs no file identity check. A swap file must be
+    root-owned and not replaceable by unprivileged users.
     """
     node = swap_device_node(device)
     try:
         st = os.lstat(node)
-    except FileNotFoundError:
-        return
+    except FileNotFoundError as e:
+        raise RuntimeError(f'swap path is missing: {node}') from e
     if stat.S_ISBLK(st.st_mode):
-        return
+        return None
     if not stat.S_ISREG(st.st_mode):
         raise RuntimeError(f'swap {node} is neither a file nor a device')
     if st.st_uid != 0 or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
@@ -444,23 +419,12 @@ def _check_swap_file(device):
     if not General._path_dir_is_root_safe(os.path.dirname(node)):
         raise RuntimeError(
             f'the directory of swap file {node} is writable by others')
-
-
-def _swap_file_identity(device):
-    """(device, inode, owner, mode) of a swap file, None for a device
-    node or a path that cannot be looked at"""
-    try:
-        st = os.lstat(swap_device_node(device))
-    except (OSError, RuntimeError):
-        return None
-    if not stat.S_ISREG(st.st_mode):
-        return None
     return (st.st_dev, st.st_ino, st.st_uid, stat.S_IMODE(st.st_mode))
 
 
 def swap_identities(proc_swaps):
-    """Map each active swap path to its identity, taken before swapoff"""
-    return {device: _swap_file_identity(device)
+    """Check all active swap paths and record identities before swapoff."""
+    return {device: _check_swap_file(device)
             for device, _size_kb, _priority in _parse_swap_summary(proc_swaps)}
 
 
@@ -592,7 +556,7 @@ def report_free():
 
 def wipe_swap_linux(devices, proc_swaps):
     """Shred the Linux swap file and then reinitialize it"""
-    if devices is None:
+    if not devices:
         return
     if 0 < count_swap_linux():
         raise RuntimeError('Cannot wipe swap while it is in use')
@@ -651,9 +615,14 @@ def wipe_memory():
     # cache the file because 'swapoff' changes it
     proc_swaps = get_proc_swaps()
     identities = swap_identities(proc_swaps)
+    devices = tuple(identities)
+    if devices:
+        cmd = General.resolve_exe('mkswap')
+        if not FileUtilities.exe_exists(cmd):
+            raise RuntimeError(f"wipe_memory: Command {cmd} not found")
     # Turn swap back on also after an error, a partial swapoff or an abort
     try:
-        devices = disable_swap_linux()
+        disable_swap_linux(devices)
         yield True  # process GTK+ idle loop
         # TRANSLATORS: The variable is a device like /dev/sda2
         logger.debug(_("Detected these swap devices: %s"), str(devices))

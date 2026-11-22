@@ -656,14 +656,15 @@ class ActionTestCase(common.BleachbitTestCase):
                 self.assertIsNone(tops.get(dirname))
         # A single file or a glob match is not found by walking a directory;
         # on Windows the parent lock judges it from the named directory, but
-        # only where the lock is taken (test_glob_pinned_only_under_the_lock)
+        # only where the lock is taken (test_glob_pinned_only_under_the_lock).
+        # On POSIX, root also pins the parent directory.
         if IS_WINDOWS:
             # pylint: disable-next=import-outside-toplevel
             from bleachbit import Windows
             # pylint: disable-next=protected-access
             locked = Windows._delete_parent_lock_needed(filename)
         else:
-            locked = False
+            locked = os.geteuid() == 0
         for search, path in (('file', filename),
                              ('glob', os.path.join(subdir, 'f*'))):
             with self.subTest(search=search):
@@ -674,6 +675,23 @@ class ActionTestCase(common.BleachbitTestCase):
                                         else None})
                 if locked:
                     self.assertIsNotNone(tops[filename].ident)
+
+    @common.skipIfWindows
+    def test_root_direct_child_search_retains_pin(self):
+        """Root's file and glob matches keep the pin for the command."""
+        dirname = self.mkdtemp()
+        filename = self.write_file(os.path.join(dirname, 'cache.log'))
+        for command in ('delete', 'truncate'):
+            for search, path in (('file', filename),
+                                 ('glob', os.path.join(dirname, '*.log'))):
+                with self.subTest(command=command, search=search), \
+                        mock.patch('os.geteuid', return_value=0):
+                    action = (f'<action command="{command}" search="{search}" '
+                              f'path={quoteattr(path)} />')
+                    cmd, = _action_str_to_commands(action)
+                    self.assertEqual(cmd.path, filename)
+                    self.assertEqual(cmd.top, dirname)
+                    self.assertIsNotNone(cmd.top.ident)
 
     @common.skipUnlessWindows
     def test_glob_pins_directory_once(self):
@@ -735,13 +753,14 @@ class ActionTestCase(common.BleachbitTestCase):
                     unittest.mock.patch('os.geteuid', return_value=0), anchor:
                 self.assertEqual(list(_action_str_to_commands(action_str)), [])
         self.assertExists(victim)
-        # Below a real directory the match is still deleted by name
+        # Below a real directory the command retains the directory pin.
         action_str = (f'<action command="delete" search="glob"'
                       f' path="{os.path.join(target, "*.log")}" />')
         with unittest.mock.patch('os.geteuid', return_value=0), anchor:
             cmds = list(_action_str_to_commands(action_str))
         self.assertEqual([cmd.path for cmd in cmds], [victim])
-        self.assertIsNone(cmds[0].top)
+        self.assertEqual(cmds[0].top, target)
+        self.assertIsNotNone(cmds[0].top.ident)
 
     def test_walk_top_link_not_walked(self):
         """A walked directory that is a link is skipped when privileged"""
@@ -868,6 +887,13 @@ class ActionTestCase(common.BleachbitTestCase):
             cmds = list(_action_str_to_commands(action_str))
             self.assertEqual([cmd.path for cmd in cmds], [real])
             self.assertEqual(cmds[0].top, app)
+            direct = self.write_file(os.path.join(app, 'direct.log'))
+            action_str = (f'<action command="delete" search="file"'
+                          f' path="{direct}"/>')
+            cmd, = _action_str_to_commands(action_str)
+            self.assertEqual(cmd.path, direct)
+            self.assertEqual(cmd.top, app)
+            self.assertIsNotNone(cmd.top.ident)
             through = os.path.join(profile, 'bookmarkbackups', 'settings.json')
             action_str = (f'<action command="delete" search="file"'
                           f' path="{through}"/>')

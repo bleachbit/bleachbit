@@ -36,10 +36,10 @@ from bleachbit.Memory import (
     get_swap_size_linux,
     get_swap_uuid,
     make_self_oom_target_linux,
-    parse_swapoff,
     physical_free, physical_free_darwin,
     report_free,
     swap_device_node,
+    swap_identities,
     wipe_memory,
     wipe_swap_linux)
 
@@ -93,29 +93,21 @@ class MemoryTestCase(common.BleachbitTestCase):
         re-enabled. ``scope_return`` and ``fork_return`` select which child
         runner is used; ``fork_called`` asserts whether the fork fallback
         is expected to run."""
-        with mock.patch('bleachbit.Memory._', side_effect=lambda s: s):
-            with mock.patch('bleachbit.FileUtilities.exe_exists',
-                            return_value=True):
-                with mock.patch('bleachbit.Memory.get_proc_swaps',
-                                return_value=''):
-                    with mock.patch('bleachbit.Memory.disable_swap_linux',
-                                    return_value=['/dev/sda1']):
-                        with mock.patch('bleachbit.Memory.wipe_swap_linux'):
-                            with mock.patch(
-                                    'bleachbit.Memory._run_memory_child_systemd_scope',
-                                    return_value=scope_return):
-                                with mock.patch(
-                                        'bleachbit.Memory._run_memory_child_fork',
-                                        return_value=fork_return) as mock_fork:
-                                    with mock.patch(
-                                            'bleachbit.Memory.enable_swap_linux') as mock_enable:
-                                        gen = wipe_memory()
-                                        self.assertTrue(next(gen))
-                                        self.assertTrue(next(gen))
-                                        self.assertEqual(next(gen), 0)
-                                        self.assertTrue(mock_enable.called)
-                                        self.assertEqual(mock_fork.called,
-                                                         fork_called)
+        summary = ('Filename\tType\tSize\tUsed\tPriority\n'
+                   '/dev/sda1\tpartition\t1024\t0\t-2\n')
+        with mock.patch('bleachbit.Memory._', side_effect=lambda s: s), \
+                mock.patch('bleachbit.FileUtilities.exe_exists', return_value=True), \
+                mock.patch('bleachbit.Memory.get_proc_swaps', return_value=summary), \
+                mock.patch('bleachbit.Memory._check_swap_file', return_value=None), \
+                mock.patch('bleachbit.Memory.disable_swap_linux') as mock_disable, \
+                mock.patch('bleachbit.Memory.wipe_swap_linux'), \
+                mock.patch('bleachbit.Memory._run_memory_child_systemd_scope', return_value=scope_return), \
+                mock.patch('bleachbit.Memory._run_memory_child_fork', return_value=fork_return) as mock_fork, \
+                mock.patch('bleachbit.Memory.enable_swap_linux') as mock_enable:
+            self.assertEqual(list(wipe_memory()), [True, True, 0])
+            mock_disable.assert_called_once_with(('/dev/sda1',))
+            mock_enable.assert_called_once_with(summary, {'/dev/sda1': None})
+            self.assertEqual(mock_fork.called, fork_called)
 
     @common.skipUnlessLinux
     def test_get_proc_swaps(self):
@@ -268,8 +260,9 @@ Swapouts:                              20258188.
         # owned by the test user, in the test user's directory
         with self.assertRaises(RuntimeError):
             memory_module._check_swap_file(swapfile)
-        # missing: left for swapon to report
-        memory_module._check_swap_file(os.path.join(self.tempdir, 'missing'))
+        with self.assertRaisesRegex(RuntimeError, 'swap path is missing'):
+            memory_module._check_swap_file(
+                os.path.join(self.tempdir, 'missing'))
         # a device node as it is
         if os.path.exists('/dev/null'):
             with mock.patch('bleachbit.Memory.stat.S_ISBLK',
@@ -306,43 +299,21 @@ Swapouts:                              20258188.
                         return_value=(2, '', '')):
             self.assertIsNone(get_swap_label('/dev/sda5'))
 
-    def test_parse_swapoff(self):
-        """Test for method parse_swapoff"""
-        tests = (
-            # Ubuntu 15.10 has format "swapoff /dev/sda3"
-            ('swapoff /dev/sda3', '/dev/sda3'),
-            ('swapoff for /dev/sda6', '/dev/sda6'),
-            ('swapoff on /dev/mapper/lubuntu-swap_1', '/dev/mapper/lubuntu-swap_1'),
-            ('swapoff /swap file', '/swap file'),
-            ('swapoff on /swap file', '/swap file'))
-
-        for test in tests:
-            self.assertEqual(parse_swapoff(test[0]), test[1])
-
-    @common.skipIfWindows
+    @common.skipUnlessLinux
     def test_disable_swap_linux(self):
-        """Test for disable_swap_linux() with mocks"""
-        # No swap active - early return
-        with mock.patch('bleachbit.Memory.count_swap_linux', return_value=0):
-            self.assertIsNone(disable_swap_linux())
-
-        # Command failure
-        with mock.patch('bleachbit.Memory.count_swap_linux', return_value=1):
-            with mock.patch('bleachbit.Memory.General.run_external', return_value=(1, '', 'swapoff failed')):
-                self.assertRaisesRegex(
-                    RuntimeError, 'swapoff failed', disable_swap_linux)
-
-        # Unexpected output
-        with mock.patch('bleachbit.Memory.count_swap_linux', return_value=1):
-            with mock.patch('bleachbit.Memory.General.run_external', return_value=(0, 'unexpected\n', '')):
-                self.assertRaisesRegex(
-                    RuntimeError, 'Unexpected output', disable_swap_linux)
-
-        # Parse success
-        with mock.patch('bleachbit.Memory.count_swap_linux', return_value=1):
-            with mock.patch('bleachbit.Memory.General.run_external', return_value=(0, 'swapoff /dev/sda3\n', '')):
-                devices = disable_swap_linux()
-                self.assertEqual(devices, ['/dev/sda3'])
+        """Swapoff receives just the checked paths, or is not run at all."""
+        devices = ('/dev/sda3', '/swap file')
+        with mock.patch('bleachbit.Memory._', side_effect=lambda s: s), \
+                mock.patch('bleachbit.Memory.General.run_external',
+                           return_value=(0, '', '')) as mock_run:
+            disable_swap_linux(())
+            mock_run.assert_not_called()
+            disable_swap_linux(devices)
+            mock_run.assert_called_once_with(
+                [General.resolve_exe('swapoff'), '--', *devices])
+            mock_run.return_value = (1, '', 'swapoff failed\n')
+            with self.assertRaisesRegex(RuntimeError, '^swapoff failed$'):
+                disable_swap_linux(devices)
 
     @common.skipIfWindows
     def test_enable_swap_linux(self):
@@ -359,6 +330,10 @@ Swapouts:                              20258188.
                               return_value={})
         no_fstab.start()
         self.addCleanup(no_fstab.stop)
+        check_swap = mock.patch('bleachbit.Memory._check_swap_file',
+                                return_value=None)
+        check_swap.start()
+        self.addCleanup(check_swap.stop)
 
         # An fstab entry comes back with its options, as 'swapon -a' does
         fstab = {os.path.realpath('/dev/sdb1'): 'sw,discard,pri=5'}
@@ -422,6 +397,7 @@ Swapouts:                              20258188.
                     if priority >= 0:
                         base_args += ['-p', str(priority)]
                     with mock.patch('bleachbit.Memory._', side_effect=lambda s: s), \
+                            mock.patch('bleachbit.Memory._check_swap_file', return_value=None), \
                             mock.patch('bleachbit.Memory.get_proc_swaps', return_value=header), \
                             mock.patch('bleachbit.Memory._fstab_swap_options', return_value=fstab), \
                             mock.patch('bleachbit.Memory.logger.warning') as mock_warning, \
@@ -476,6 +452,7 @@ Swapouts:                              20258188.
                     f'UUID=bad{nul}uuid none swap sw 0 0\n'
                     '/last-swap none swap sw,discard 0 0\n'))
                 with mock.patch('bleachbit.Memory._', side_effect=lambda s: s), \
+                        mock.patch('bleachbit.Memory._check_swap_file', return_value=None), \
                         mock.patch('bleachbit.Memory.get_proc_swaps', return_value=header), \
                         mock.patch('bleachbit.Memory._fstab_swap_options',
                                    side_effect=lambda fstab=fstab: _fstab_swap_options(fstab)), \
@@ -556,48 +533,41 @@ Swapouts:                              20258188.
                                    swap_device_node, '/dev/mapper/vg-swap')
 
     def test_enable_swap_linux_identities(self):
-        """A swap file that is still the one that was on comes back"""
-        from bleachbit import Memory as memory_module
+        """Restore only if the swap file is still safe and unchanged."""
         header = 'Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n'
         before = header + '/home/u/swapfile\tfile\t1048572\t0\t-2\n'
         swapon = General.resolve_exe('swapon')
         ident = (1, 2, 0, 0o600)
+        identities = {'/home/u/swapfile': ident}
         with mock.patch('bleachbit.Memory._', side_effect=lambda s: s), \
                 mock.patch('bleachbit.Memory.get_proc_swaps',
                            return_value=header), \
                 mock.patch('bleachbit.Memory._fstab_swap_options',
                            return_value={}), \
                 mock.patch('bleachbit.Memory._check_swap_file',
-                           side_effect=RuntimeError('writable by others')), \
-                mock.patch('bleachbit.Memory._swap_file_identity',
-                           return_value=ident), \
+                           return_value=ident) as mock_check, \
                 mock.patch('bleachbit.Memory.General.run_external',
                            return_value=(0, '', '')) as mock_run:
-            # No record of what was on: the checks decide
+            mock_check.side_effect = RuntimeError('writable by others')
             self.assertRaisesRegex(RuntimeError, 'writable by others',
-                                   enable_swap_linux, before)
+                                   enable_swap_linux, before, identities)
             mock_run.assert_not_called()
-            # The same file as before swapoff: turned back on
-            enable_swap_linux(before, {'/home/u/swapfile': ident})
+            mock_check.side_effect = None
+            mock_check.return_value = (1, 3, 0, 0o600)
+            self.assertRaisesRegex(RuntimeError, 'swap path changed',
+                                   enable_swap_linux, before, identities)
+            mock_run.assert_not_called()
+            mock_check.return_value = ident
+            enable_swap_linux(before, identities)
             mock_run.assert_called_once_with([swapon, '/home/u/swapfile'])
-            # A different file at the same path: the checks decide
-            self.assertRaisesRegex(
-                RuntimeError, 'writable by others', enable_swap_linux,
-                before, {'/home/u/swapfile': (1, 3, 0, 0o600)})
-        # swap_identities() records only files
-        with mock.patch('bleachbit.Memory.swap_device_node',
-                        side_effect=lambda d: d), \
-                mock.patch('os.lstat', return_value=os.stat_result(
-                    (0o100600, 7, 8, 1, 0, 0, 4096, 0, 0, 0))):
-            self.assertEqual(memory_module.swap_identities(before),
-                             {'/home/u/swapfile': (8, 7, 0, 0o600)})
-        partition = header + '/dev/sda1\tpartition\t1\t0\t-1\n'
-        self.assertEqual(memory_module.swap_identities(partition),
-                         {'/dev/sda1': None})
 
     @common.skipIfWindows
     def test_wipe_swap_linux(self):
         """Test for wipe_swap_linux() with mocks"""
+        check_swap = mock.patch('bleachbit.Memory._check_swap_file',
+                                return_value=None)
+        check_swap.start()
+        self.addCleanup(check_swap.stop)
         # devices is None - early return
         wipe_swap_linux(None, '')
 
@@ -700,6 +670,25 @@ Swapouts:                              20258188.
             scope_return=0, fork_return=None, fork_called=False)
 
     @common.skipUnlessLinux
+    def test_wipe_memory_preflight(self):
+        """Refuse to deactivate swap if an entry cannot be safely restored."""
+        summary = ('Filename\tType\tSize\tUsed\tPriority\n'
+                   '/dev/zram0\tpartition\t1024\t0\t100\n'
+                   '/swapfile\tfile\t1024\t0\t-2\n')
+        for error in ('swap path is missing', 'writable by others'):
+            with self.subTest(error=error), \
+                    mock.patch('bleachbit.FileUtilities.exe_exists', return_value=True), \
+                    mock.patch('bleachbit.Memory.get_proc_swaps', return_value=summary), \
+                    mock.patch('bleachbit.Memory._check_swap_file',
+                               side_effect=[None, RuntimeError(error)]), \
+                    mock.patch('bleachbit.Memory.disable_swap_linux') as disable, \
+                    mock.patch('bleachbit.Memory.enable_swap_linux') as enable:
+                with self.assertRaisesRegex(RuntimeError, error):
+                    next(wipe_memory())
+                disable.assert_not_called()
+                enable.assert_not_called()
+
+    @common.skipUnlessLinux
     def test_wipe_memory_reenables_swap(self):
         """wipe_memory() turns swap back on after an error or an abort"""
         with mock.patch('bleachbit.Memory._', side_effect=lambda s: s), \
@@ -713,8 +702,7 @@ Swapouts:                              20258188.
                     RuntimeError, 'swapoff failed', next, wipe_memory())
                 mock_enable.assert_called_once()
 
-            with mock.patch('bleachbit.Memory.disable_swap_linux',
-                            return_value=['/dev/sda1']):
+            with mock.patch('bleachbit.Memory.disable_swap_linux'):
                 # Wiping fails, for example on the size limit
                 with mock.patch('bleachbit.Memory.wipe_swap_linux',
                                 side_effect=RuntimeError('too large')), \
@@ -939,7 +927,7 @@ Swapouts:                              20258188.
             with mock.patch.object(Memory, '_', side_effect=lambda s: s), \\
                     mock.patch.object(Memory.FileUtilities, 'exe_exists', return_value=True), \\
                     mock.patch.object(Memory, 'get_proc_swaps', return_value=''), \\
-                    mock.patch.object(Memory, 'disable_swap_linux', return_value=[]), \\
+                    mock.patch.object(Memory, 'disable_swap_linux'), \\
                     mock.patch.object(Memory, 'wipe_swap_linux'), \\
                     mock.patch.object(Memory, 'enable_swap_linux', side_effect=record_cleanup), \\
                     mock.patch.object(Memory, '_run_memory_child_systemd_scope', return_value=None), \\
@@ -989,11 +977,15 @@ Swapouts:                              20258188.
         mock_exit.assert_called_once_with(1)
         mock_wait.assert_not_called()
 
-    @common.skipIfWindows
+    @common.skipUnlessLinux
+    @common.skipUnlessDestructive
     def test_swap_off_swap_on(self):
         """Test for disabling and enabling swap"""
         if not common.have_root():
             self.skipTest('not enough privileges')
         proc_swaps = get_proc_swaps()
-        disable_swap_linux()
-        enable_swap_linux(proc_swaps)
+        identities = swap_identities(proc_swaps)
+        try:
+            disable_swap_linux(tuple(identities))
+        finally:
+            enable_swap_linux(proc_swaps, identities)

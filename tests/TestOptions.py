@@ -180,6 +180,13 @@ check_online_updates=True
             with bleachbit.Options._open_config_read(linked) as f:
                 self.assertEqual(f.read(), '[bleachbit]\n')
 
+    @common.skipIfWindows
+    def test_config_read_refuses_special_file_as_user(self):
+        """Non-root readers also require a regular file."""
+        with mock.patch('os.geteuid', return_value=1000):
+            with self.assertRaises(PermissionError):
+                bleachbit.Options._open_config_read(os.devnull)
+
     def test_set_rejects_invalid_key(self):
         """A key that would read back as another line or option is refused"""
         options = bleachbit.Options.options
@@ -566,6 +573,7 @@ expert_mode = True
             o.commit()
         finally:
             o.close()
+        self.assertExists(filename)
         with open(filename + '.bad', 'rb') as handle:
             self.assertEqual(handle.read(), contents)
 
@@ -599,6 +607,23 @@ expert_mode = True
         with open(filename, 'r', encoding='utf-8-sig') as handle:
             self.assertEqual(handle.read(), 'no header\n')
         self.assertFalse(os.path.exists(filename + '.bad'))
+
+    def test_failed_read_does_not_overwrite_options(self):
+        """Neither a forced save nor close replaces unread settings."""
+        contents = '[bleachbit]\nshred = True\n'
+        filename = self._write_private_options_file(contents)
+        with mock.patch('bleachbit.Options._open_config_read',
+                        side_effect=PermissionError('cannot read settings')), \
+                self.assertLogs('bleachbit.Options', level='ERROR'):
+            o = bleachbit.Options.Options()
+        try:
+            self.assertEqual(o.read_error, 'cannot read settings')
+            o.commit()
+            o.set('test_key', 'value')
+        finally:
+            o.close()
+        with open(filename, encoding='utf-8-sig') as handle:
+            self.assertEqual(handle.read(), contents)
 
     def test_purge(self):
         """Test purging"""
@@ -839,27 +864,28 @@ expert_mode = True
     @common.skipUnlessWindows
     def test_unopenable_file_is_kept_on_windows(self):
         """A file the user cannot open is left alone instead of replaced"""
-        contents = '[bleachbit]\nkept = 1\n'
-        filename = self._write_private_options_file(contents)
+        filename = self._write_private_options_file('[bleachbit]\nkept = 1\n')
+        with open(filename, 'rb') as handle:
+            original = handle.read()
         user = os.environ['USERNAME']
-        subprocess.run(['icacls', filename, '/deny', f'{user}:(F)'],
+        subprocess.run(['icacls', filename, '/deny', f'{user}:(RD)'],
                        check=True, capture_output=True)
-        self.addCleanup(subprocess.run,
-                        ['icacls', filename, '/remove:d', user],
-                        check=False, capture_output=True)
-        o = bleachbit.Options.Options()
         try:
-            o.set('test_key', 'lost')
-            with self.assertLogs(level='ERROR') as log_context:
-                o.commit()
-            self.assertIn('Permission denied', log_context.output[0])
-            self.assertTrue(o._dirty)
+            with self.assertLogs('bleachbit.Options', level='ERROR'):
+                o = bleachbit.Options.Options()
+            with mock.patch('bleachbit.Options._write_config_file') as write_config:
+                try:
+                    self.assertIn(os.strerror(errno.EACCES), o.read_error)
+                    o.set('test_key', 'lost')
+                    o.commit()
+                finally:
+                    o.close()
+                write_config.assert_not_called()
         finally:
-            o.cancel_pending_flush()
-        subprocess.run(['icacls', filename, '/remove:d', user],
-                       check=True, capture_output=True)
-        with open(filename, 'r', encoding='utf-8-sig') as handle:
-            self.assertEqual(handle.read(), contents)
+            subprocess.run(['icacls', filename, '/remove:d', user],
+                           check=True, capture_output=True)
+        with open(filename, 'rb') as handle:
+            self.assertEqual(handle.read(), original)
 
     def test_error_permission(self):
         """Test graceful degradation with permission errors"""
