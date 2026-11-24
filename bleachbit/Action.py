@@ -603,11 +603,9 @@ class ChromeOrphanedFrameworkVersions(FileActionProvider):
             # This action only ever applies to macOS .app bundles;
             # 'Unix' may not even be imported on other platforms.
             return
-        for versions_dir in self.get_paths():
-            top = FileUtilities.pin_top(versions_dir)
-            if top is None:
-                continue
-            for orphan_path in Unix.orphaned_framework_versions(versions_dir):
+        for versions_dir, search_top in self.get_paths_with_top():
+            for orphan_path, top in Unix.orphaned_framework_versions(
+                    versions_dir, search_top):
                 yield Command.Delete(orphan_path, top=top)
 
 

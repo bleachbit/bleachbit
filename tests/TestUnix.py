@@ -23,7 +23,7 @@ from xml.dom.minidom import parseString
 
 from tests import common
 from bleachbit import General, logger
-from bleachbit.FileUtilities import children_in_directory, exe_exists, getsize
+from bleachbit.FileUtilities import children_in_directory, exe_exists, getsize, pin_top
 from bleachbit.VFS import ListVFS
 from bleachbit.Unix import (
     _is_broken_xdg_desktop_application,
@@ -1705,12 +1705,18 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
             os.symlink(current_target, os.path.join(versions_dir, 'Current'))
         return versions_dir
 
+    @staticmethod
+    def _orphan_paths(versions_dir, search_top=None):
+        """Collect just the paths from the pinned walk."""
+        return [path for path, _top in
+                orphaned_framework_versions(versions_dir, search_top)]
+
     def test_orphaned_framework_versions_basic(self):
         """One orphaned version alongside the current one is detected;
         the current version's own files are never yielded."""
         versions_dir = self._make_versions_dir(
             ['150.0.1.1', '152.0.7977.83'], current_target='152.0.7977.83')
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertTrue(
             any('150.0.1.1' in p for p in result),
             'the orphaned version was not detected')
@@ -1722,7 +1728,7 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         """With only the current version present, nothing is yielded."""
         versions_dir = self._make_versions_dir(
             ['152.0.7977.83'], current_target='152.0.7977.83')
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertEqual(result, [])
 
     def test_orphaned_framework_versions_no_current_symlink(self):
@@ -1730,7 +1736,7 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         which version is genuinely in use would risk deleting it."""
         versions_dir = self._make_versions_dir(
             ['150.0.1.1', '152.0.7977.83'])
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertEqual(result, [])
 
     def test_orphaned_framework_versions_broken_current_symlink(self):
@@ -1740,14 +1746,27 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         versions_dir = self._make_versions_dir(['150.0.1.1'])
         os.symlink('152.0.7977.83-does-not-exist',
                    os.path.join(versions_dir, 'Current'))
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertEqual(result, [])
+
+    def test_orphaned_framework_versions_absolute_current(self):
+        """An absolute target must name a version inside Versions."""
+        versions_dir = self._make_versions_dir(['old', 'active'])
+        current = os.path.join(versions_dir, 'Current')
+        os.symlink(os.path.join(versions_dir, 'active'), current)
+        self.assertEqual(self._orphan_paths(versions_dir), [
+            os.path.join(versions_dir, 'old', 'placeholder.txt'),
+            os.path.join(versions_dir, 'old'),
+        ])
+
+        os.unlink(current)
+        os.symlink(self.mkdtemp(), current)
+        self.assertEqual(self._orphan_paths(versions_dir), [])
 
     def test_orphaned_framework_versions_missing_directory(self):
         """A Versions/ directory that does not exist at all yields
         nothing, rather than raising."""
-        result = list(orphaned_framework_versions(
-            '/nonexistent/path/Versions'))
+        result = self._orphan_paths('/nonexistent/path/Versions')
         self.assertEqual(result, [])
 
     def test_orphaned_framework_versions_multiple_orphans(self):
@@ -1756,7 +1775,7 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         versions_dir = self._make_versions_dir(
             ['150.0.1.1', '151.0.2.2', '152.0.7977.83'],
             current_target='152.0.7977.83')
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertTrue(any('150.0.1.1' in p for p in result))
         self.assertTrue(any('151.0.2.2' in p for p in result))
         self.assertFalse(any('152.0.7977.83' in p for p in result))
@@ -1774,7 +1793,7 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         orphan_folder = os.path.join(versions_dir, '150.0.1.1')
         orphan_file = os.path.join(orphan_folder, 'placeholder.txt')
 
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
 
         self.assertIn(orphan_file, result)
         self.assertNotIn(orphan_folder, result[:-1])
@@ -1782,3 +1801,31 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         # so it too gets removed -- just last, and never as the sole
         # representative of its contents.
         self.assertIn(orphan_folder, result)
+
+    def test_orphaned_framework_versions_replaced_after_open(self):
+        """Selection uses the opened directory, not its former path."""
+        versions_dir = self._make_versions_dir(['active'], 'active')
+        replacement = self._make_versions_dir(['other', 'old'], 'other')
+        real_readlink = os.readlink
+
+        def replace_then_readlink(path, **kwargs):
+            os.rename(versions_dir, versions_dir + '-moved')
+            os.rename(replacement, versions_dir)
+            return real_readlink(path, **kwargs)
+
+        with mock.patch('bleachbit.Unix.os.readlink', side_effect=replace_then_readlink):
+            self.assertEqual(self._orphan_paths(versions_dir), [])
+
+    def test_orphaned_framework_versions_replaced_search_top(self):
+        """A search anchor that has been replaced cannot open Versions."""
+        search_dir = self.mkdtemp()
+        search_top = pin_top(search_dir)
+        self.assertIsNotNone(search_top)
+        replacement = self._make_versions_dir(['old', 'active'], 'active')
+
+        os.rename(search_dir, search_dir + '-moved')
+        os.mkdir(search_dir)
+        versions_dir = os.path.join(search_dir, 'Versions')
+        os.rename(replacement, versions_dir)
+
+        self.assertEqual(self._orphan_paths(versions_dir, search_top), [])

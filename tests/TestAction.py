@@ -997,39 +997,38 @@ class ActionTestCase(common.BleachbitTestCase):
                     mock_run_external.assert_not_called()
 
     @common.skipUnlessMac
-    def test_chrome_orphaned_framework_versions_delegates_to_unix(self):
-        """ChromeOrphanedFrameworkVersions.get_commands() must delegate
-        to Unix.orphaned_framework_versions() and wrap each yielded path
-        in a Command.Delete, and must yield nothing at all on
-        non-macOS platforms (where bleachbit.Unix may not even be
-        importable)."""
-        # search="file" only registers a path get_paths() will later
-        # yield if it exists on disk, so a real (but empty) temp
-        # directory stands in for a genuine Versions/ folder.
-        versions_dir = self.mkdtemp(prefix='bleachbit-test-versions')
+    def test_chrome_orphaned_framework_versions(self):
+        """The action deletes old files before their folder and keeps Current."""
+        versions_dir = os.path.join(
+            self.mkdtemp(), 'Chrome.app', 'Contents', 'Frameworks',
+            'Chrome Framework.framework', 'Versions')
+        orphan_dir = os.path.join(versions_dir, 'old')
+        active_dir = os.path.join(versions_dir, 'active')
+        os.makedirs(orphan_dir)
+        os.mkdir(active_dir)
+        orphan_file = os.path.join(orphan_dir, 'file.txt')
+        active_file = os.path.join(active_dir, 'file.txt')
+        self.write_file(orphan_file, b'old')
+        self.write_file(active_file, b'active')
+        current = os.path.join(versions_dir, 'Current')
+        os.symlink('active', current)
+
         action_xml = (
             f'<action command="macos.orphaned_framework_versions" '
-            f'search="file" path="{versions_dir}"/>')
+            f'search="file" path={quoteattr(versions_dir)}/>')
         action_node = parseString(action_xml).childNodes[0]
         action = ChromeOrphanedFrameworkVersions(action_node)
 
-        fake_orphans = [f'{versions_dir}/150.0.1.1/file.txt',
-                        f'{versions_dir}/150.0.1.1']
-        with mock.patch('bleachbit.Action.IS_MAC', True), \
-                mock.patch('bleachbit.Action.Unix.orphaned_framework_versions',
-                           return_value=iter(fake_orphans)) as mock_orphans:
-            commands = list(action.get_commands())
-
-        mock_orphans.assert_called_once_with(versions_dir)
-        self.assertEqual([c.path for c in commands], fake_orphans)
+        commands = list(action.get_commands())
+        self.assertEqual([c.path for c in commands], [orphan_file, orphan_dir])
         self.assertTrue(all(isinstance(c, Command.Delete) for c in commands))
-
-        with mock.patch('bleachbit.Action.IS_MAC', False), \
-                mock.patch('bleachbit.Action.Unix.orphaned_framework_versions') as mock_orphans_win:
-            commands = list(action.get_commands())
-
-        self.assertEqual(commands, [])
-        mock_orphans_win.assert_not_called()
+        self.assertIsNotNone(commands[0].top.ident)
+        self.assertIs(commands[0].top, commands[1].top)
+        for cmd in commands:
+            self.assertEqual(list(cmd.execute(True))[0]['n_deleted'], 1)
+        self.assertFalse(os.path.lexists(orphan_dir))
+        self.assertTrue(os.path.isfile(active_file))
+        self.assertEqual(os.readlink(current), 'active')
 
 
 def main():
