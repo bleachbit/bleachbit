@@ -342,9 +342,12 @@ class Bleachbit(Gtk.Application):
             raise KeyboardInterrupt
         bleachbit.log_startup_time('quit requested')
         if init_configuration:
-            # After "shred settings and quit", rebuild the minimal configuration.
-            # which is important for portable mode.
-            bleachbit.Options.init_configuration()
+            # Rebuild the minimal configuration, especially for portable mode.
+            try:
+                bleachbit.Options.init_configuration()
+            except Exception:
+                logger.exception(
+                    'Could not rebuild configuration after shredding settings')
         else:
             # Flush any pending preference changes immediately instead of
             # relying on the delayed background timer (FLUSH_DELAY_SECS),

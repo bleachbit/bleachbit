@@ -595,6 +595,16 @@ class GUITestCase(common.BleachbitTestCase):
         for obj in test_files_dirs:
             self.assertNotExists(obj)
 
+    def test_shred_quit_destroys_window_when_config_rebuild_fails(self):
+        """An error rebuilding settings after shredding must not prevent quit"""
+        with mock.patch('bleachbit.Options.init_configuration',
+                        side_effect=PermissionError('configuration path refused')), \
+                mock.patch.object(self.get_window(), 'destroy') as destroy, \
+                self.assertLogs('bleachbit.GUI', level='ERROR'):
+            self.app.quit(init_configuration=True)
+
+        destroy.assert_called_once_with()
+
     @common.skipIfWindows
     def test_shred_quit_linked_options_dir(self):
         """Shred settings through a linked options dir, keeping the link"""
