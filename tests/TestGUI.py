@@ -572,6 +572,102 @@ class GUITestCase(common.BleachbitTestCase):
         # only when delete_confirmation option is True.
         mock_delete_confirmation_dialog.assert_called_once()
 
+    def _run_read_error_dialog(self, gui, response):
+        """Run _resolve_settings_read_error() with a mocked dialog response"""
+        dialog = mock.Mock()
+        dialog.run.return_value = response
+        with mock.patch.object(options, 'read_error', 'test read error'), \
+                mock.patch.object(gui, '_build_read_error_dialog',
+                                  return_value=dialog):
+            return gui._resolve_settings_read_error()
+
+    def test_resolve_read_error_unset(self):
+        """Without a read error there is no dialog and cleaning may proceed"""
+        gui = self.get_window()
+        with mock.patch.object(options, 'read_error', None), \
+                mock.patch.object(gui, '_build_read_error_dialog') as build:
+            self.assertTrue(gui._resolve_settings_read_error())
+        build.assert_not_called()
+
+    def test_resolve_read_error_cancel(self):
+        """Cancel keeps cleaning blocked and keeps the error state"""
+        gui = self.get_window()
+        self.assertFalse(self._run_read_error_dialog(
+            gui, Gtk.ResponseType.CANCEL))
+        self.assertIsNone(options.read_error)  # the mock patch reverted
+
+    def test_resolve_read_error_clean_for_now(self):
+        """Clean for now clears the error in memory only"""
+        gui = self.get_window()
+        with mock.patch.object(options, 'read_error', 'test read error'):
+            dialog = mock.Mock()
+            dialog.run.return_value = gui._RESPONSE_CLEAN_FOR_NOW
+            with mock.patch.object(gui, '_build_read_error_dialog',
+                                   return_value=dialog):
+                self.assertTrue(gui._resolve_settings_read_error())
+            # Cleared for this session only; nothing was written to disk.
+            self.assertIsNone(options.read_error)
+
+    def test_resolve_read_error_reset(self):
+        """Reset moves the settings aside but does not start this clean"""
+        gui = self.get_window()
+
+        def fake_reset():
+            options.read_error = None
+            return '/tmp/fake.ini.bad'
+
+        dialog = mock.Mock()
+        dialog.run.return_value = gui._RESPONSE_RESET_SETTINGS
+        with mock.patch.object(options, 'read_error', 'test read error'), \
+                mock.patch.object(options, 'reset',
+                                  side_effect=fake_reset) as mock_reset, \
+                mock.patch.object(gui, '_build_read_error_dialog',
+                                  return_value=dialog), \
+                mock.patch.object(gui, 'show_infobar') as infobar:
+            self.assertFalse(gui._resolve_settings_read_error())
+        mock_reset.assert_called_once()
+        self.assertIsNone(options.read_error)
+        infobar.assert_called_once()
+        self.assertEqual(infobar.call_args[0][1], Gtk.MessageType.INFO)
+
+    def test_resolve_read_error_reset_failure(self):
+        """A failed reset keeps cleaning blocked and reports the error"""
+        gui = self.get_window()
+        dialog = mock.Mock()
+        dialog.run.return_value = gui._RESPONSE_RESET_SETTINGS
+        with mock.patch.object(options, 'read_error', 'test read error'), \
+                mock.patch.object(options, 'reset',
+                                  side_effect=OSError('cannot move')) as mock_reset, \
+                mock.patch.object(gui, '_build_read_error_dialog',
+                                  return_value=dialog), \
+                mock.patch.object(gui, 'show_infobar') as infobar:
+            self.assertFalse(gui._resolve_settings_read_error())
+            self.assertEqual(options.read_error, 'test read error')
+        mock_reset.assert_called_once()
+        infobar.assert_called_once()
+        self.assertEqual(infobar.call_args[0][1], Gtk.MessageType.ERROR)
+
+    def test_confirm_delete_blocked_by_read_error(self):
+        """Cancel in the read-error dialog skips the delete confirmation"""
+        gui = self.get_window()
+        with mock.patch.object(gui, '_resolve_settings_read_error',
+                               return_value=False), \
+                mock.patch('bleachbit.GuiBasic.delete_confirmation_dialog') as confirm:
+            self.assertFalse(gui._confirm_delete(False, False))
+        confirm.assert_not_called()
+
+    def test_confirm_delete_after_clean_for_now(self):
+        """A resolved read error falls through to the normal confirmation"""
+        gui = self.get_window()
+        options.set('expert_mode', True)
+        options.set('delete_confirmation', True)
+        with mock.patch.object(gui, '_resolve_settings_read_error',
+                               return_value=True), \
+                mock.patch('bleachbit.GuiBasic.delete_confirmation_dialog',
+                           return_value=True) as confirm:
+            self.assertTrue(gui._confirm_delete(False, False))
+        confirm.assert_called_once()
+
     def test_shred_paths(self):
         dirname = self.mkdtemp(prefix='bleachbit-test-shred_paths')
         test_files_dirs = [

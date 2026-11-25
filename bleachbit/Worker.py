@@ -78,11 +78,19 @@ class Worker:
         if not self.operations:
             raise RuntimeError("No work to do")
         if really_delete:
+            import bleachbit
             from bleachbit.Options import options
             if options.read_error:
                 raise RuntimeError(
+                    # TRANSLATORS: Error message when the configuration file
+                    # could not be read. %(error)s is the reason, and %(file)s
+                    # is the path of the configuration file.
                     _("The settings could not be read, so nothing is "
-                      "cleaned: %s") % options.read_error)
+                      "cleaned: %(error)s\n"
+                      "To reset the settings, rename or delete the file: "
+                      "%(file)s")
+                    % {'error': options.read_error,
+                       'file': bleachbit.options_file})
         # A folder can have been replaced since the last run
         FileUtilities.clear_path_spellings()
 

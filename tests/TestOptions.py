@@ -561,8 +561,8 @@ expert_mode = True
         finally:
             o.cancel_pending_flush()
 
-    def test_unreadable_file_is_moved_aside(self):
-        """A file with no section header must not be overwritten"""
+    def test_unreadable_file_stays_in_place(self):
+        """A malformed file is neither moved aside nor overwritten"""
         filename = self._write_private_options_file('')
         contents = '[bleachbit]\nshred = True\n'.encode('utf-16')
         with open(filename, 'wb') as handle:
@@ -570,14 +570,37 @@ expert_mode = True
         with self.assertLogs('bleachbit.Options', level='ERROR'):
             o = bleachbit.Options.Options()
         try:
+            self.assertIsNotNone(o.read_error)
+            o.set('test_key', 'lost')
             o.commit()
+            self.assertTrue(o._dirty)
         finally:
             o.close()
-        self.assertExists(filename)
-        with open(filename + '.bad', 'rb') as handle:
+        with open(filename, 'rb') as handle:
             self.assertEqual(handle.read(), contents)
+        self.assertFalse(os.path.exists(filename + '.bad'))
 
-    def test_unreadable_file_keeps_older_bad_files(self):
+    def test_reset_moves_file_aside_and_restores_defaults(self):
+        """reset() renames the unreadable file and unblocks writing"""
+        filename = self._write_private_options_file('no header\n')
+        with self.assertLogs('bleachbit.Options', level='ERROR'):
+            o = bleachbit.Options.Options()
+        try:
+            self.assertIsNotNone(o.read_error)
+            o.reset()
+            self.assertIsNone(o.read_error)
+            self.assertFalse(os.path.lexists(filename))
+            with open(filename + '.bad', 'r', encoding='utf-8-sig') as handle:
+                self.assertEqual(handle.read(), 'no header\n')
+            o.set('test_key', 'saved')
+            o.commit()
+            self.assertFalse(o._dirty)
+        finally:
+            o.close()
+        with open(filename, encoding='utf-8-sig') as handle:
+            self.assertIn('test_key = saved', handle.read())
+
+    def test_reset_keeps_older_bad_files(self):
         """Moving an unreadable file aside keeps older .bad files"""
         filename = self._write_private_options_file('no header\n')
         for suffix in ('.bad', '.bad.1'):
@@ -585,27 +608,42 @@ expert_mode = True
                 handle.write(suffix)
         with self.assertLogs('bleachbit.Options', level='ERROR'):
             o = bleachbit.Options.Options()
-        o.close()
+        try:
+            o.reset()
+        finally:
+            o.close()
         for suffix, contents in (('.bad', '.bad'), ('.bad.1', '.bad.1'),
                                  ('.bad.2', 'no header\n')):
             with open(filename + suffix, 'r', encoding='utf-8-sig') as handle:
                 self.assertEqual(handle.read(), contents)
 
-    def test_unreadable_file_is_kept_when_move_fails(self):
-        """An unreadable file that cannot be moved is not overwritten"""
+    def test_reset_fails_when_move_fails(self):
+        """reset() raises and stays blocked when the file cannot move"""
         filename = self._write_private_options_file('no header\n')
         denied = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
-        with mock.patch('os.replace', side_effect=denied), \
-                self.assertLogs('bleachbit.Options', level='ERROR'):
+        with self.assertLogs('bleachbit.Options', level='ERROR'):
             o = bleachbit.Options.Options()
         try:
-            o.set('test_key', 'lost')
-            o.commit()
-            self.assertTrue(o._dirty)
+            with mock.patch('os.replace', side_effect=denied):
+                with self.assertRaises(PermissionError):
+                    o.reset()
+            self.assertIsNotNone(o.read_error)
         finally:
             o.close()
         with open(filename, 'r', encoding='utf-8-sig') as handle:
             self.assertEqual(handle.read(), 'no header\n')
+
+    def test_reset_with_missing_file(self):
+        """reset() needs no move when the file is already missing"""
+        filename = self._write_private_options_file('no header\n')
+        with self.assertLogs('bleachbit.Options', level='ERROR'):
+            o = bleachbit.Options.Options()
+        try:
+            os.unlink(filename)
+            o.reset()
+            self.assertIsNone(o.read_error)
+        finally:
+            o.close()
         self.assertFalse(os.path.exists(filename + '.bad'))
 
     def test_failed_read_does_not_overwrite_options(self):

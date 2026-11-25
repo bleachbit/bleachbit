@@ -481,7 +481,119 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         """Return True unless expert mode turned the confirmation off"""
         return options.get("delete_confirmation") or not options.get('expert_mode')
 
+    # Application-defined Gtk.Dialog response IDs for the dialog shown
+    # when the settings could not be read.
+    _RESPONSE_RESET_SETTINGS = 1
+    _RESPONSE_CLEAN_FOR_NOW = 2
+
+    def _build_read_error_dialog(self):
+        """Build the modal dialog shown when settings could not be read"""
+        dialog = Gtk.Dialog(
+            # TRANSLATORS: Title of the dialog shown when the settings
+            # file could not be read and the user tries to clean.
+            title=_("Settings could not be read"),
+            transient_for=self,
+            modal=True,
+            destroy_with_parent=True)
+        dialog.set_default_size(420, -1)
+
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                       homogeneous=False, spacing=10)
+
+        notice = Gtk.Label(
+            # TRANSLATORS: Main text of the dialog shown when the settings
+            # file could not be read. The keep list is the user's list of
+            # files and folders that must not be deleted.
+            label=_("Cleaning is disabled because the settings could not be "
+                    "loaded.\n\n"
+                    "The keep list is not in effect, so cleaning with the "
+                    "default settings may delete files you chose to keep.\n\n"
+                    "Reset settings renames the current settings file and "
+                    "starts fresh with the default values. Clean for now "
+                    "cleans only this time with the default settings, and "
+                    "you will be asked again the next time BleachBit starts.\n\n"
+                    "If you repair the settings file yourself, restart "
+                    "BleachBit to load it."))
+        notice.set_line_wrap(True)
+        vbox.pack_start(notice, False, True, 0)
+
+        detail = Gtk.Label(
+            label="%s: %s" % (bleachbit.options_file, options.read_error))
+        detail.set_line_wrap(True)
+        detail.set_selectable(True)
+        vbox.pack_start(detail, False, True, 0)
+
+        dialog.get_content_area().pack_start(vbox, False, True, 0)
+        dialog.get_content_area().set_spacing(10)
+
+        dialog.add_button(GuiBasic.CANCEL_BUTTON_LABEL,
+                          Gtk.ResponseType.CANCEL)
+        # TRANSLATORS: Button that discards the unreadable settings file
+        # (by renaming it) and starts fresh with default values.
+        dialog.add_button(_("_Reset settings"), self._RESPONSE_RESET_SETTINGS)
+        # TRANSLATORS: Button that cleans this one time with the default
+        # settings, without fixing the unreadable settings file. The user
+        # will be asked again the next time the application starts.
+        dialog.add_button(_("_Clean for now"), self._RESPONSE_CLEAN_FOR_NOW)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        dialog.show_all()
+        return dialog
+
+    def _reset_settings_after_read_error(self):
+        """Move the unreadable settings aside and report the outcome"""
+        try:
+            bad_file = options.reset()
+        except OSError as e:
+            logger.exception('Error resetting settings')
+            self.show_infobar(
+                # TRANSLATORS: Error shown when resetting the settings
+                # failed. %s is the reason.
+                _("Could not reset the settings: %s") % e,
+                Gtk.MessageType.ERROR)
+            return
+        if options.read_error:
+            self.show_infobar(
+                # TRANSLATORS: Error shown when the settings still cannot
+                # be read after a reset. %s is the reason.
+                _("The settings still could not be read: %s") % options.read_error,
+                Gtk.MessageType.ERROR)
+            return
+        if bad_file:
+            self.show_infobar(
+                # TRANSLATORS: Confirmation that the settings were reset.
+                # %s is the path of the backup of the previous settings.
+                _("Settings were reset to the default values. The previous "
+                  "settings were renamed to %s.") % bad_file,
+                Gtk.MessageType.INFO)
+        else:
+            self.show_infobar(
+                # TRANSLATORS: Confirmation that the settings were reset.
+                _("Settings were reset to the default values."),
+                Gtk.MessageType.INFO)
+
+    def _resolve_settings_read_error(self):
+        """Ask how to proceed when the settings could not be read.
+
+        Returns True only when cleaning may proceed now.
+        """
+        if not options.read_error:
+            return True
+        dialog = self._build_read_error_dialog()
+        response = dialog.run()
+        dialog.destroy()
+        if response == self._RESPONSE_CLEAN_FOR_NOW:
+            # Session-only: the question comes back on the next start.
+            options.read_error = None
+            return True
+        if response == self._RESPONSE_RESET_SETTINGS:
+            # Unblocks future cleans, but does not start this one.
+            self._reset_settings_after_read_error()
+        return False
+
     def _confirm_delete(self, mention_preview, shred_settings=False):
+        if not self._resolve_settings_read_error():
+            return False
         if self._delete_confirmation_required():
             return GuiBasic.delete_confirmation_dialog(self, mention_preview, shred_settings=shred_settings)
         return True
@@ -769,10 +881,10 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                 Gtk.MessageType.ERROR)
             return
         if really_delete and options.read_error:
-            self.show_infobar(
-                _("The settings could not be read, so nothing is cleaned: "
-                  "%s") % options.read_error, Gtk.MessageType.ERROR)
-            return
+            # Backstop for destructive operations that skip the
+            # confirmation dialog, such as wiping empty space.
+            if not self._resolve_settings_read_error():
+                return
         try:
             self.set_sensitive(False)
             self.textbuffer.set_text("")

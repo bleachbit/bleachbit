@@ -794,6 +794,23 @@ class Options:
         """Clear all overrides"""
         self.overrides.clear()
 
+    def reset(self):
+        """Move an unreadable configuration aside and restore defaults
+
+        The old file is renamed rather than deleted, so its contents can
+        be recovered manually. A missing file needs no move. Raises
+        OSError when an existing file cannot be moved aside.
+
+        Returns the backup path, or None when there was nothing to move.
+        """
+        bad_file = None
+        if os.path.lexists(bleachbit.options_file):
+            bad_file = _free_bad_path(bleachbit.options_file)
+            os.replace(bleachbit.options_file, bad_file)
+            logger.info('Moved configuration file to %s', bad_file)
+        self.restore()
+        return bad_file
+
     def restore(self):
         """Restore saved options from disk
 
@@ -817,22 +834,10 @@ class Options:
                 if not bleachbit.options_file.startswith('/tmp'):
                     logger.debug("Configuration file does not exist yet: %s",
                                  bleachbit.options_file)
-            except configparser.MissingSectionHeaderError as e:
-                # Cleaning with the defaults would ignore the keep list
-                self.read_error = str(e)
-                self._keep_file = True
-                bad_file = _free_bad_path(bleachbit.options_file)
-                logger.exception("Error reading application's configuration, "
-                                 "moving it to %s", bad_file)
-                try:
-                    os.replace(bleachbit.options_file, bad_file)
-                except OSError:
-                    logger.exception(
-                        "Error moving configuration to %s, not saving changes",
-                        bad_file)
-                else:
-                    self._keep_file = False
             except Exception as e:
+                # Cleaning with the defaults would ignore the keep list.
+                # The unreadable file stays in place, so each start fails
+                # closed again instead of silently resetting the settings.
                 self.read_error = str(e)
                 self._keep_file = True
                 logger.exception("Error reading application's configuration")
