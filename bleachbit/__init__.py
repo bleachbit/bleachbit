@@ -213,13 +213,10 @@ def _home_dir():
     home = os.path.expanduser('~')
     if home != '~':
         return home
-    # A shared /tmp is no home: anyone could have planted the config there
+    # A shared /tmp is no home: anyone could have planted the config
+    # there, so a failed mkdtemp() propagates instead of falling back.
     if not _fallback_home:
-        try:
-            _fallback_home.append(tempfile.mkdtemp(prefix='bleachbit-home-'))
-        except OSError as e:
-            logger.warning('Cannot create a home directory: %s', e)
-            _fallback_home.append('/tmp')
+        _fallback_home.append(tempfile.mkdtemp(prefix='bleachbit-home-'))
         logger.warning('HOME not set and no passwd entry; using %s',
                        _fallback_home[0])
     return _fallback_home[0]
