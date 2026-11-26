@@ -758,9 +758,12 @@ def _final_path_by_handle(handle, pathname):
         'Cannot resolve the locked directory', pathname)
 
 
-def _final_path_of_directory(path, pathname):
-    """Return the \\\\?\\ path of the directory at path, following links"""
+def _final_path_at_path(path, pathname, *, follow):
+    """Return the normalized path of an entry opened for attributes."""
     kernel32 = _kernel32_api()
+    flags = win32con.FILE_FLAG_BACKUP_SEMANTICS
+    if not follow:
+        flags |= FILE_FLAG_OPEN_REPARSE_POINT
     handle = kernel32.CreateFileW(
         path,
         0x80,  # FILE_READ_ATTRIBUTES
@@ -768,14 +771,38 @@ def _final_path_of_directory(path, pathname):
         win32con.FILE_SHARE_DELETE,
         None,
         win32con.OPEN_EXISTING,
-        win32con.FILE_FLAG_BACKUP_SEMANTICS,
+        flags,
         None)
-    if handle is None or handle == ctypes.c_void_p(-1).value:
+    if handle is None or handle == INVALID_HANDLE_VALUE:
         raise _path_check_error(f'Cannot open {path}', pathname)
     try:
         return _final_path_by_handle(handle, pathname)
     finally:
         kernel32.CloseHandle(handle)
+
+
+def _matches_final_path(final, expected, pathname):
+    """Compare a normalized handle path to a spelling that may use case aliases."""
+    final = final.rstrip('\\')
+    expected = expected.rstrip('\\')
+    if final == expected:
+        return True
+    if os.path.normcase(final) != os.path.normcase(expected):
+        return False
+    prefix, final_tail = os.path.splitdrive(final)
+    expected_drive, expected_tail = os.path.splitdrive(expected)
+    if prefix != expected_drive:
+        return False
+    for actual, wanted in zip(final_tail.lstrip('\\').split('\\'),
+                              expected_tail.lstrip('\\').split('\\')):
+        current = prefix + '\\' + actual
+        # Only the filesystem can tell whether a differently cased name
+        # is an alias. Open the entry itself, not a link's target.
+        if actual != wanted and _final_path_at_path(
+                prefix + '\\' + wanted, pathname, follow=False) != current:
+            return False
+        prefix = current
+    return True
 
 
 class _FILE_ATTRIBUTE_TAG_INFO(ctypes.Structure):
@@ -872,8 +899,7 @@ def check_leaf_handle(handle, path):
     """
     if _delete_parent_lock_final is None:
         return
-    if os.path.normcase(_delete_parent_directory(path)) != \
-            _delete_parent_lock_key:
+    if _delete_parent_directory(path) != _delete_parent_lock_key:
         return
     # The handle spells the leaf by its long name, like the parent
     plain = FileUtilities.strip_trailing_sep(
@@ -882,7 +908,8 @@ def check_leaf_handle(handle, path):
         _long_path(FileUtilities.extended_path(plain), path)))
     expected = _delete_parent_lock_final.rstrip('\\') + '\\' + name
     final = _final_path_by_handle(handle, path)
-    if os.path.normcase(final) != os.path.normcase(expected):
+    if os.path.dirname(final) != os.path.dirname(expected) or \
+            not _matches_final_path(final, expected, path):
         logger.debug('%s resolves to %s, not %s', path, final, expected)
         raise OSError(errno.EACCES,
                       "Refusing to act through a directory link", path)
@@ -997,8 +1024,8 @@ def rename_in_place(src, dst):
     name = os.path.basename(FileUtilities.extended_path_undo(dst))
     handle = _open_leaf(src, 0x10000)  # DELETE
     try:
-        if _delete_parent_lock_final is not None and os.path.normcase(
-                _delete_parent_directory(src)) == _delete_parent_lock_key:
+        if _delete_parent_lock_final is not None and \
+                _delete_parent_directory(src) == _delete_parent_lock_key:
             new = _delete_parent_lock_final.rstrip('\\') + '\\' + name
         else:
             new = FileUtilities.extended_path(dst)
@@ -1085,25 +1112,27 @@ def _expected_parent_path(pathname, top=None):
     pinned = getattr(top, 'ident', None)
     if top is not None:
         try:
+            top = FileUtilities.extended_path_undo(top)
+            if not os.path.isabs(top):
+                top = os.path.abspath(top)
             top = FileUtilities.extended_path_undo(_long_path(
-                FileUtilities.extended_path(os.path.abspath(
-                    FileUtilities.extended_path_undo(top))), pathname))
-            rel = os.path.relpath(parent, top)
+                FileUtilities.extended_path(os.path.normpath(top)), pathname))
         except (OSError, ValueError):
-            # Gone, or on another drive
-            rel = os.pardir
-        if rel != os.pardir and not rel.startswith(os.pardir + os.sep):
+            top = None
+        # relpath() folds case and can select a distinct sibling as top.
+        if top is not None and (parent == top or
+                                parent.startswith(top.rstrip('\\') + '\\')):
             anchor = top
     if anchor is None:
         pinned = None
         anchor = os.path.splitdrive(parent)[0] + os.sep
-        rel = os.path.relpath(parent, anchor)
+    rel = parent[len(anchor.rstrip('\\')):].lstrip('\\')
     if pinned is not None:
         final = pinned
     else:
-        final = _final_path_of_directory(
-            FileUtilities.extended_path(anchor), pathname)
-    if rel == os.curdir:
+        final = _final_path_at_path(
+            FileUtilities.extended_path(anchor), pathname, follow=True)
+    if not rel:
         return final
     return final.rstrip('\\') + '\\' + rel
 
@@ -1119,8 +1148,7 @@ def _check_delete_parent_path(handle, pathname, top=None):
     except _FinalPathUnsupported as e:
         logger.debug('%s: %s', pathname, e)
         return None
-    if os.path.normcase(final.rstrip('\\')) != \
-            os.path.normcase(expected.rstrip('\\')):
+    if not _matches_final_path(final, expected, pathname):
         logger.debug('%s resolves to %s, not %s', pathname, final, expected)
         raise OSError(errno.EACCES,
                       "Refusing to delete through a directory link",
@@ -1145,10 +1173,10 @@ def _lock_delete_parent(pathname, top=None):
     # pylint: disable-next=global-statement
     global _delete_parent_lock_final
     parent = _delete_parent_directory(pathname)
-    parent_key = os.path.normcase(parent)
     top_key = (top, getattr(top, 'ident', None))
-    if _delete_parent_lock_handle is not None and _delete_parent_lock_key == parent_key:
-        logger.debug('Reusing parent lock handle for %s', parent_key)
+    # Do not reuse a lock for a different spelling: both names may exist.
+    if _delete_parent_lock_handle is not None and _delete_parent_lock_key == parent:
+        logger.debug('Reusing parent lock handle for %s', parent)
         # The lock does not stop an empty parent becoming a junction.
         try:
             _check_delete_parent(_delete_parent_lock_handle, pathname)
@@ -1191,9 +1219,9 @@ def _lock_delete_parent(pathname, top=None):
     except Exception:
         win32file.CloseHandle(handle)
         raise
-    logger.debug('Opened parent lock handle for %s', parent_key)
+    logger.debug('Opened parent lock handle for %s', parent)
     _delete_parent_lock_handle = handle
-    _delete_parent_lock_key = parent_key
+    _delete_parent_lock_key = parent
     _delete_parent_lock_top = top_key
     _delete_parent_lock_final = final
 

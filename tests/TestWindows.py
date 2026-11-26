@@ -1127,6 +1127,49 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                 self.assertEqual(cm.exception.errno, errno.EACCES)
                 self.assertIsNone(Windows._delete_parent_lock_handle)
 
+    def test_parent_check_distinguishes_case_only_names(self):
+        """A case-only difference is accepted only if Windows resolves it as an alias."""
+        expected = r'\\?\C:\base\Parent\sub'
+        final = r'\\?\C:\base\parent\sub'
+        path = r'C:\base\Parent\sub\file'
+        handle = mock.sentinel.handle
+        with mock.patch.object(Windows, '_expected_parent_path', return_value=expected), \
+                mock.patch.object(Windows, '_final_path_by_handle', return_value=final), \
+                mock.patch.object(Windows, '_final_path_at_path',
+                                  return_value=r'\\?\C:\base\Parent') as resolve:
+            with self.assertRaises(OSError) as cm:
+                Windows._check_delete_parent_path(handle, path)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        resolve.assert_called_once_with(
+            r'\\?\C:\base\Parent', path, follow=False)
+
+    def test_checked_paths_accept_case_aliases(self):
+        """Ordinary Windows case aliases still work for both parent and leaf."""
+        base = self.mkdtemp()
+        parent = self.mkdir(os.path.join(base, 'StoredParent'))
+        original = self.write_file(os.path.join(parent, 'StoredFile'))
+        alias = os.path.join(base, 'storedparent', 'storedfile')
+        if not os.path.isfile(alias):
+            self.skipTest('temporary directory does not support case aliases')
+        Windows._lock_delete_parent(original, base)
+        self.addCleanup(Windows._close_delete_parent_lock)
+        original_lock = Windows._delete_parent_lock_handle
+        Windows._lock_delete_parent(alias, base)
+        self.assertIsNot(Windows._delete_parent_lock_handle, original_lock)
+        handle = Windows._open_leaf(alias, 0x80)
+        Windows._kernel32_api().CloseHandle(handle)
+
+    def test_expected_parent_does_not_fold_case_when_selecting_top(self):
+        """Only an exact path prefix can select the walk anchor."""
+        path = r'C:\base\parent\sub\file'
+        top = FileUtilities.WalkTop(r'C:\base\Parent')
+        top.ident = r'\\?\D:\pinned'
+        with mock.patch.object(Windows, 'untrusted_chain', return_value=False), \
+                mock.patch.object(Windows, '_long_path', side_effect=lambda p, _: p), \
+                mock.patch.object(Windows, '_final_path_at_path', return_value='\\\\?\\C:\\'):
+            self.assertEqual(Windows._expected_parent_path(path, top),
+                             r'\\?\C:\base\parent\sub')
+
     def test_expected_parent_path(self):
         """The expected parent has long names below the drive's final path"""
         dirname = self.mkdtemp(prefix='bleachbit-expected-parent')
