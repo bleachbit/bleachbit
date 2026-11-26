@@ -45,6 +45,24 @@ function Assert-FileHash($Path, $Expected) {
     }
 }
 
+# Microsoft revs the binary at the evergreen aka.ms URL, so a pinned hash
+# would break; verify the Authenticode signature instead. Chain trust does
+# the heavy lifting; the CN pattern is delimited so a name like
+# "CN=Microsoft Corporation.evil.example" does not match.
+function Assert-MicrosoftSignature($Path) {
+    $sig = Get-AuthenticodeSignature -FilePath $Path
+    $signer = "(none)"
+    if ($sig.SignerCertificate) {
+        $signer = $sig.SignerCertificate.Subject
+    }
+    if ($sig.Status -ne 'Valid' -or $signer -notmatch 'CN=Microsoft Corporation\s*(,|$)') {
+        Remove-Item -Path $Path -Force
+        Write-Error "Signature verification failed for ${Path}: status=$($sig.Status), signer=$signer. The file was removed; run the script again to re-download."
+        exit 1
+    }
+    Write-Host "Verified signature: $signer"
+}
+
 function Expand-7z($Path) {
     $seven_zip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
     if (-not $seven_zip) {
@@ -68,14 +86,10 @@ if (-not $env:GITHUB_ACTIONS) {
     if (-not (Test-Path $VC_REDIST_FN)) {
         Write-Host "Downloading Visual C++ Redistributable..."
         Invoke-WebRequest -Uri $VC_REDIST_URL -OutFile $VC_REDIST_FN
-        Get-FileHash -Path $VC_REDIST_FN -Algorithm SHA256 | Format-List
-        $fileSizeMB = (Get-Item $VC_REDIST_FN).Length / 1MB
-        if ($fileSizeMB -lt 5) {
-            Write-Warning "The downloaded Visual C++ Redistributable file is smaller than expected (< 5MB). Please verify its integrity."
-        }
     } else {
         Write-Host "Visual C++ Redistributable is already downloaded."
     }
+    Assert-MicrosoftSignature $VC_REDIST_FN
     if (-not (Test-Path "C:\Windows\SysWOW64\vcruntime140.dll")) {
         Write-Host "Installing Visual C++ Redistributable..."
         Write-Host "Tip: If this step seems to freeze, press ALT+TAB to check for the UAC dialog."
