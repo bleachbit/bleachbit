@@ -167,12 +167,33 @@ def _open_windows_debug_log(path):
         raise
 
 
+def _open_linux_debug_log(path):
+    """Open an absolute log path for append without following symlinks."""
+    parts = os.fsdecode(path).split(os.sep)
+    # O_PATH needs only search permission on directories. Keep each
+    # directory pinned while opening the next component relative to it.
+    dir_flags = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(os.sep, dir_flags)
+    try:
+        for part in parts[:-1]:
+            if part:
+                parent_fd = fd
+                fd = os.open(part, dir_flags, dir_fd=parent_fd)
+                os.close(parent_fd)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+        return os.open(parts[-1], flags, 0o600, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
 class NoFollowFileHandler(logging.FileHandler):
     """FileHandler that creates the log private and follows no link to it"""
 
     def _open(self):
         if os.name == 'nt':
             fd = _open_windows_debug_log(self.baseFilename)
+        elif sys.platform.startswith('linux'):
+            fd = _open_linux_debug_log(self.baseFilename)
         else:
             flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | \
                 getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)

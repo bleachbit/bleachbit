@@ -88,6 +88,24 @@ class LogTestCase(common.BleachbitTestCase):
         with open(target, encoding='utf-8') as f:
             self.assertEqual(f.read(), 'previous content\n')
 
+    @common.skipUnlessLinux
+    def test_debug_log_parent_symlink(self):
+        """Do not append to or create logs under a symlinked directory."""
+        target = self.mkdtemp(prefix='target-')
+        nested = self.mkdtemp(dir=target, prefix='nested-')
+        existing = self.write_file(os.path.join(target, 'existing.log'),
+                                   text='previous content\n')
+        link = os.path.join(self.tempdir, 'link')
+        os.symlink(target, link)
+
+        for path in (os.path.join(link, 'existing.log'),
+                     os.path.join(link, os.path.basename(nested), 'new.log')):
+            with self.subTest(path=path), self.assertRaises(OSError):
+                NoFollowFileHandler(path, encoding='utf-8').close()
+        with open(existing, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'previous content\n')
+        self.assertNotExists(os.path.join(nested, 'new.log'))
+
     @common.skipUnlessWindows
     def test_debug_log_junction(self):
         """Only unelevated logs can traverse a junction in a parent directory."""
