@@ -57,6 +57,7 @@ _gdi32 = ctypes.WinDLL('gdi32', use_last_error=True) if IS_WINDOWS else None
 
 if IS_WINDOWS:
     import winreg
+    import ntsecuritycon
     import pywintypes
     import win32api
     import win32clipboard
@@ -1713,7 +1714,7 @@ def _is_single_link_file(path):
 def _appdata_acl_targets(options_dir):
     """Yield options_dir, the files directly in it, and the cleaners subtree.
 
-    Symlinks, junctions, and hard-linked files are skipped.
+    For inspection only. Repair opens and verifies targets by handle.
     """
     yield options_dir
     try:
@@ -1766,31 +1767,174 @@ def has_broken_appdata_acl(options_dir=None, user_sid=None):
     return False
 
 
-def fix_appdata_acl(options_dir=None):
-    """Reset the DACL on options_dir and its children to inherit from the parent.
+class _UNICODE_STRING(ctypes.Structure):
+    _fields_ = [('Length', wintypes.USHORT),
+                ('MaximumLength', wintypes.USHORT),
+                ('Buffer', wintypes.LPWSTR)]
 
-    Equivalent to ``icacls "%APPDATA%\\BleachBit" /reset /T``.
-    """
+
+class _OBJECT_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [('Length', wintypes.ULONG),
+                ('RootDirectory', wintypes.HANDLE),
+                ('ObjectName', ctypes.POINTER(_UNICODE_STRING)),
+                ('Attributes', wintypes.ULONG),
+                ('SecurityDescriptor', wintypes.LPVOID),
+                ('SecurityQualityOfService', wintypes.LPVOID)]
+
+
+class _IO_STATUS_BLOCK(ctypes.Structure):
+    _fields_ = [('StatusOrPointer', wintypes.LPVOID),
+                ('Information', ctypes.c_size_t)]
+
+
+@functools.lru_cache(maxsize=None)
+def _acl_ntdll_api():
+    """Load the native API for opening paths relative to directory handles."""
+    ntdll = ctypes.WinDLL(
+        'ntdll', winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+    ntdll.NtOpenFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE), wintypes.ULONG,
+        ctypes.POINTER(_OBJECT_ATTRIBUTES), ctypes.POINTER(_IO_STATUS_BLOCK),
+        wintypes.ULONG, wintypes.ULONG]
+    ntdll.NtOpenFile.restype = wintypes.LONG
+    ntdll.RtlNtStatusToDosError.argtypes = [wintypes.LONG]
+    ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
+    return ntdll
+
+
+def _appdata_acl_nt_path(path):
+    """Resolve the drive once, without accepting network or SUBST drives."""
+    drive, tail = os.path.splitdrive(os.path.abspath(
+        FileUtilities.extended_path_undo(os.fsdecode(path))))
+    if re.fullmatch(r'[A-Za-z]:', drive) and tail.startswith('\\') \
+            and ':' not in tail and '\0' not in tail:
+        device = win32file.QueryDosDevice(drive).split('\0', 1)[0]
+        if re.fullmatch(r'\\Device\\HarddiskVolume[0-9]+', device, re.IGNORECASE):
+            return device + tail
+    # A remote server can resolve a reparse point without reporting it.
+    raise OSError(
+        errno.EACCES, 'ACL repair requires a direct local volume', path)
+
+
+def _open_appdata_acl_target(name, parent, *, is_dir):
+    """Open an ACL target, or return None if it is missing or redirects."""
+    buffer = ctypes.create_unicode_buffer(name)
+    size = ctypes.sizeof(buffer)
+    if size > 0xffff:
+        raise OSError(errno.ENAMETOOLONG, 'ACL target name is too long', name)
+    nt_name = _UNICODE_STRING(size - ctypes.sizeof(wintypes.WCHAR), size,
+                              ctypes.cast(buffer, wintypes.LPWSTR))
+    # OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE: check every component of the open.
+    attrs = _OBJECT_ATTRIBUTES(ctypes.sizeof(_OBJECT_ATTRIBUTES), parent,
+                               ctypes.pointer(nt_name), 0x40 | 0x1000, None, None)
+    handle = wintypes.HANDLE()
+    ntdll = _acl_ntdll_api()
+    # Directories need MAXIMUM_ALLOWED to stop SetSecurityInfo from propagating
+    # to unverified children. For files, omit DELETE so we can coexist with
+    # ordinary readers and writers. FILE_READ_DATA keeps the no-delete share
+    # restriction in effect; metadata-only access would not enforce it.
+    if is_dir:
+        access = win32con.MAXIMUM_ALLOWED
+    else:
+        access = (win32con.READ_CONTROL | win32con.WRITE_DAC |
+                  # pylint: disable-next=possibly-used-before-assignment
+                  ntsecuritycon.FILE_READ_DATA | ntsecuritycon.FILE_READ_ATTRIBUTES)
+    status = ntdll.NtOpenFile(
+        ctypes.byref(handle), access | win32con.SYNCHRONIZE,
+        ctypes.byref(attrs), ctypes.byref(_IO_STATUS_BLOCK()),
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE,
+        0x20)  # FILE_SYNCHRONOUS_IO_NONALERT
+    if status < 0:
+        code = ntdll.RtlNtStatusToDosError(status)
+        # ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_REPARSE_POINT_ENCOUNTERED
+        if code in (2, 3, 4395):
+            return None
+        raise OSError(0, ctypes.FormatError(code).strip(), name, code)
+    return handle.value
+
+
+def _appdata_acl_entries(handle, root):
+    """Enumerate candidates by handle, keeping the top-level scope narrow."""
+    while True:
+        entries = win32file.GetFileInformationByHandleEx(
+            handle, win32file.FileIdBothDirectoryInfo)
+        if not entries:
+            return
+        for entry in entries:
+            name = entry['FileName']
+            attrs = entry['FileAttributes']
+            if name in ('.', '..') or any(c in name for c in '\\/:\0') \
+                    or attrs & FILE_ATTRIBUTE_REPARSE_POINT:
+                continue
+            if (root and attrs & FILE_ATTRIBUTE_DIRECTORY
+                    and name.lower() != 'cleaners'):
+                continue
+            yield entry
+
+
+def fix_appdata_acl(options_dir=None):
+    """Restore ACL inheritance on the options directory, files, and cleaners."""
     if not IS_WINDOWS:
         return
     if options_dir is None:
         if bleachbit.portable_mode:
             return
         options_dir = bleachbit.options_dir
-    if not options_dir or not os.path.exists(options_dir) or os.path.islink(options_dir):
+    if not options_dir:
         return
+    nt_path = _appdata_acl_nt_path(options_dir)
     empty_dacl = win32security.ACL()
     flags = (win32security.DACL_SECURITY_INFORMATION |
              win32security.UNPROTECTED_DACL_SECURITY_INFORMATION)
     failed = []
-    for target in _appdata_acl_targets(options_dir):
+
+    def repair(path, name, parent=None, entry=None):
+        """Verify and repair this object, then visit its children by handle."""
+        expected_dir = entry is None or bool(
+            entry['FileAttributes'] & FILE_ATTRIBUTE_DIRECTORY)
         try:
-            win32security.SetNamedSecurityInfo(
-                target, win32security.SE_FILE_OBJECT, flags,
-                None, None, empty_dacl, None)
-        except Exception:
-            failed.append(target)
-            logger.exception('Error resetting ACL on %s', target)
+            handle = _open_appdata_acl_target(
+                name, parent, is_dir=expected_dir)
+        except OSError:
+            failed.append(path)
+            logger.exception('Error opening ACL target %s', path)
+            return
+        if handle is None:
+            return
+        try:
+            info = win32file.GetFileInformationByHandle(handle)
+            attrs = info[0]
+            links, index_high, index_low = info[-3:]
+            is_dir = bool(attrs & FILE_ATTRIBUTE_DIRECTORY)
+            if is_dir != expected_dir:
+                return
+            if attrs & FILE_ATTRIBUTE_REPARSE_POINT or (not is_dir and links != 1):
+                return
+            if entry is not None:
+                file_id = index_high << 32 | index_low
+                if file_id != ctypes.c_uint64(entry['FileId']).value:
+                    # The directory entry was replaced after enumeration.
+                    return
+
+            try:
+                win32security.SetSecurityInfo(
+                    handle, win32security.SE_FILE_OBJECT, flags,
+                    None, None, empty_dacl, None)
+            except (OSError, pywintypes.error):
+                failed.append(path)
+                logger.exception('Error resetting ACL on %s', path)
+            if is_dir:
+                for child in _appdata_acl_entries(handle, root=entry is None):
+                    child_name = child['FileName']
+                    repair(os.path.join(path, child_name),
+                           child_name, handle, child)
+        except (OSError, pywintypes.error):
+            failed.append(path)
+            logger.exception('Error inspecting ACL target %s', path)
+        finally:
+            win32file.CloseHandle(handle)
+
+    repair(os.fsdecode(options_dir), nt_path)
     if failed:
         raise OSError(
             f'Failed to reset ACL on {len(failed)} path(s), '

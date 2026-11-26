@@ -13,6 +13,7 @@ Test case for module Windows
 
 
 # standard imports
+from contextlib import closing
 import ctypes
 import errno
 import itertools
@@ -38,6 +39,7 @@ import bleachbit
 from bleachbit import FileUtilities, General
 from bleachbit.Command import Delete, Function
 from bleachbit.FileUtilities import extended_path, extended_path_undo
+from bleachbit.Log import NoFollowFileHandler
 from bleachbit.Windows import (
     cleanup_nonce,
     clear_clipboard,
@@ -2576,6 +2578,18 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         os.mkdir(cleaners_dir, 0o700)
         ini_file = os.path.join(broken_dir, 'bleachbit.ini')
         self.write_file(ini_file, b'[bleachbit]\n')
+        # An unprotected child directory outside the repair scope must not
+        # receive an ACL update indirectly when its parent is repaired.
+        unrelated_dir = os.path.join(broken_dir, 'unrelated')
+        os.mkdir(unrelated_dir)
+        dacl_info = win32security.DACL_SECURITY_INFORMATION
+
+        def unrelated_dacl():
+            sd = win32security.GetFileSecurity(unrelated_dir, dacl_info)
+            return win32security.ConvertSecurityDescriptorToStringSecurityDescriptor(
+                sd, win32security.SDDL_REVISION_1, dacl_info)
+
+        dacl_before = unrelated_dacl()
 
         # A 0o700 folder owned by the current user works, so it is not flagged.
         # When elevated the owner is Administrators, so read it from the file.
@@ -2587,6 +2601,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         fix_appdata_acl(broken_dir)
         self.assertFalse(has_broken_appdata_acl(broken_dir, other_sid))
         self.assertFalse(has_broken_appdata_acl(cleaners_dir, other_sid))
+        self.assertEqual(dacl_before, unrelated_dacl())
 
         # Child-only broken DACL is also detected and repaired
         os.rmdir(cleaners_dir)
@@ -2612,8 +2627,21 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         with mock.patch('bleachbit.portable_mode', True):
             self.assertFalse(has_broken_appdata_acl())
 
+    def test_fix_appdata_acl_with_open_debug_log(self):
+        """Repair the log's inherited ACL while BleachBit has it open."""
+        other_sid = Windows.win32security.ConvertStringSidToSid('S-1-5-32-545')
+        options_dir = os.path.join(self.tempdir, 'appdata_open_log')
+        os.mkdir(options_dir, 0o700)
+        log_path = os.path.join(options_dir, 'debug.log')
+
+        with closing(NoFollowFileHandler(log_path, encoding='utf-8')):
+            self.assertTrue(Windows._is_path_acl_broken(log_path, other_sid))
+            fix_appdata_acl(options_dir)
+            self.assertFalse(Windows._is_path_acl_broken(log_path, other_sid))
+
     def test_fix_appdata_acl_continues_after_failure(self):
         """A failure on one path does not prevent repairing the others"""
+        import win32file  # pylint: disable=import-outside-toplevel
         import win32security  # pylint: disable=import-outside-toplevel
         other_sid = win32security.ConvertStringSidToSid('S-1-5-32-545')
         parent = os.path.join(self.tempdir, 'appdata_partial')
@@ -2622,36 +2650,65 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         os.mkdir(broken_dir, 0o700)
         cleaners_dir = os.path.join(broken_dir, 'cleaners')
         os.mkdir(cleaners_dir, 0o700)
-        ini_file = os.path.join(broken_dir, 'bleachbit.ini')
-        self.write_file(ini_file, b'[bleachbit]\n')
+        # Repair visits cleaners/ before its children.
+        child_dir = os.path.join(cleaners_dir, 'child')
+        os.mkdir(child_dir, 0o700)
+        failing_id = os.stat(cleaners_dir).st_ino
 
-        real_set = win32security.SetNamedSecurityInfo
+        real_set = win32security.SetSecurityInfo
 
-        def flaky_set(target, *args, **kwargs):
-            if target == ini_file:
+        def flaky_set(handle, *args):
+            high, low = win32file.GetFileInformationByHandle(handle)[-2:]
+            if (high << 32 | low) == failing_id:
                 raise OSError('simulated failure')
-            return real_set(target, *args, **kwargs)
+            return real_set(handle, *args)
 
-        with mock.patch.object(win32security, 'SetNamedSecurityInfo',
+        with mock.patch.object(win32security, 'SetSecurityInfo',
                                side_effect=flaky_set) as setter:
-            with self.assertRaises(OSError):
+            with self.assertRaisesRegex(OSError, 'cleaners'):
                 fix_appdata_acl(broken_dir)
-        attempted = [call.args[0] for call in setter.call_args_list]
-        # cleaners/ is yielded after the top-level files, so its presence
-        # proves iteration continued past the failing file.
-        self.assertIn(cleaners_dir, attempted)
-        self.assertFalse(has_broken_appdata_acl(cleaners_dir, other_sid))
+        self.assertEqual(3, setter.call_count)  # options, cleaners, child
+        protected = win32security.SE_DACL_PROTECTED
+        sd = win32security.GetFileSecurity(
+            child_dir, win32security.DACL_SECURITY_INFORMATION)
+        self.assertFalse(sd.GetSecurityDescriptorControl()[0] & protected)
+        self.assertTrue(has_broken_appdata_acl(cleaners_dir, other_sid))
+
+    def test_fix_appdata_acl_skips_stale_directory_entry(self):
+        """Repair must verify the opened object matches the enumerated entry."""
+        import win32security  # pylint: disable=import-outside-toplevel
+        other_sid = win32security.ConvertStringSidToSid('S-1-5-32-545')
+        options_dir = os.path.join(self.tempdir, 'appdata_stale')
+        stale_dir = os.path.join(options_dir, 'cleaners', 'stale')
+        os.makedirs(stale_dir, mode=0o700)
+        self.assertTrue(has_broken_appdata_acl(stale_dir, other_sid))
+
+        # pylint: disable-next=protected-access
+        real_entries = Windows._appdata_acl_entries
+
+        def stale_entries(handle, root):
+            for entry in real_entries(handle, root):
+                if entry['FileName'] == 'stale':
+                    entry = {**entry, 'FileId': entry['FileId'] ^ 1}
+                yield entry
+
+        with mock.patch.object(Windows, '_appdata_acl_entries', stale_entries):
+            fix_appdata_acl(options_dir)
+        self.assertTrue(has_broken_appdata_acl(stale_dir, other_sid))
 
     def test_appdata_acl_targets_skip_junction(self):
-        """The ACL repair does not reach through a junction under cleaners/"""
+        """Neither detection nor repair follows a junction under cleaners/."""
+        import win32security  # pylint: disable=import-outside-toplevel
+        other_sid = win32security.ConvertStringSidToSid('S-1-5-32-545')
         options_dir = os.path.join(self.tempdir, 'appdata_junction')
         cleaners_dir = os.path.join(options_dir, 'cleaners')
         real_dir = os.path.join(cleaners_dir, 'real')
-        os.makedirs(real_dir)
+        os.makedirs(real_dir, mode=0o700)
         real_file = self.write_file(os.path.join(real_dir, 'a.xml'), b'<x/>')
         outside_dir = os.path.join(self.tempdir, 'outside_junction')
-        os.makedirs(os.path.join(outside_dir, 'sub'))
-        self.write_file(os.path.join(outside_dir, 'sub', 'victim.txt'), b'x')
+        outside_subdir = os.path.join(outside_dir, 'sub')
+        os.makedirs(outside_subdir, mode=0o700)
+        self.write_file(os.path.join(outside_subdir, 'victim.txt'), b'x')
         junction = os.path.join(cleaners_dir, 'j')
         self._create_win_junction(outside_dir, junction)
         # pylint: disable-next=protected-access
@@ -2663,3 +2720,23 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         # Parents come before their children
         self.assertLess(targets.index(cleaners_dir), targets.index(real_dir))
         self.assertLess(targets.index(real_dir), targets.index(real_file))
+
+        self.assertTrue(has_broken_appdata_acl(real_dir, other_sid))
+        self.assertTrue(has_broken_appdata_acl(outside_subdir, other_sid))
+        fix_appdata_acl(options_dir)
+        self.assertFalse(has_broken_appdata_acl(real_dir, other_sid))
+        self.assertTrue(has_broken_appdata_acl(outside_subdir, other_sid))
+
+    def test_fix_appdata_acl_skips_junction_in_ancestor(self):
+        """A repair must not open the options directory through a junction."""
+        import win32security  # pylint: disable=import-outside-toplevel
+        other_sid = win32security.ConvertStringSidToSid('S-1-5-32-545')
+        actual_parent = os.path.join(self.tempdir, 'actual_appdata')
+        actual_options = os.path.join(actual_parent, 'BleachBit')
+        os.makedirs(actual_options, mode=0o700)
+        junction = os.path.join(self.tempdir, 'aliased_appdata')
+        self._create_win_junction(actual_parent, junction)
+
+        self.assertTrue(has_broken_appdata_acl(actual_options, other_sid))
+        fix_appdata_acl(os.path.join(junction, 'BleachBit'))
+        self.assertTrue(has_broken_appdata_acl(actual_options, other_sid))
