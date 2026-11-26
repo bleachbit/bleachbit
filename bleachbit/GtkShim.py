@@ -93,7 +93,7 @@ from contextlib import contextmanager
 from pathlib import PureWindowsPath
 from traceback import format_exc
 
-from bleachbit import bleachbit_exe_path, log_startup_time, IS_MAC, IS_POSIX, IS_WINDOWS
+from bleachbit import bleachbit_exe_path, log_startup_time, IS_BSD, IS_LINUX, IS_MAC, IS_POSIX, IS_WINDOWS
 
 HELP_URL = 'https://link.bleachbit.org/get-help'
 PYGOBJECT_URL = 'https://link.bleachbit.org/pygobject-lib-bin-error'
@@ -367,6 +367,13 @@ def _import_gtk_libraries():
     """
     if not _gtk_preconditions_met or gi is None:
         return False, _gtk_unavailable_reason or 'GTK preconditions not met'
+
+    if (IS_LINUX or IS_BSD) and os.geteuid() == 0:
+        # Security: keep privileged GUI actions off an unprivileged user's bus.
+        # NON_UNIQUE does not prevent GApplication from exporting actions.
+        # Block the bus before GTK or GIO can cache a connection. Unsetting
+        # the address would allow GLib to discover a bus instead.
+        os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
