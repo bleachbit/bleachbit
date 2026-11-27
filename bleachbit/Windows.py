@@ -665,6 +665,10 @@ def _close_delete_parent_lock():
         win32file.CloseHandle(handle)
 
 
+class UnsafeDeletePathError(PermissionError):
+    """A link or a path mismatch made a locked delete unsafe."""
+
+
 def _check_delete_parent(handle, pathname):
     """Refuse the parent locked by handle if it is a symlink or junction"""
     try:
@@ -679,9 +683,8 @@ def _check_delete_parent(handle, pathname):
         attrs = win32file.GetFileInformationByHandle(handle)[0]
         is_link = True
     if attrs & FILE_ATTRIBUTE_REPARSE_POINT and is_link:
-        raise OSError(errno.EACCES,
-                      "Refusing to delete through a directory link",
-                      pathname)
+        raise UnsafeDeletePathError(
+            errno.EACCES, "Refusing to delete through a directory link", pathname)
 
 
 @functools.lru_cache(maxsize=None)
@@ -846,11 +849,12 @@ def _handle_attributes_and_tag(handle, pathname):
     return basic.dwFileAttributes, IO_REPARSE_TAG_NAME_SURROGATE
 
 
-def directory_final_path(path, follow=False):
+def directory_final_path(path, follow=False, *, on_link=None):
     """Return the final path of the directory at path, else None
 
     A missing path, a file, and a junction or symlink unless follow is
-    set, give None.
+    set, give None. If supplied, on_link reports a directory link that
+    was refused.
     """
     kernel32 = _kernel32_api()
     flags = win32con.FILE_FLAG_BACKUP_SEMANTICS
@@ -870,6 +874,9 @@ def directory_final_path(path, follow=False):
             return None
         if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
                 tag & IO_REPARSE_TAG_NAME_SURROGATE:
+            # The bare mask is the fallback when no tag could be read.
+            if on_link is not None and tag != IO_REPARSE_TAG_NAME_SURROGATE:
+                on_link(path)
             return None
         return _final_path_by_handle(handle, path)
     except _FinalPathUnsupported:
@@ -899,7 +906,13 @@ def check_leaf_handle(handle, path):
     """
     if _delete_parent_lock_final is None:
         return
-    if _delete_parent_directory(path) != _delete_parent_lock_key:
+    parent = _delete_parent_directory(path)
+    if parent != _delete_parent_lock_key:
+        # A case-only spelling can name a different directory.
+        if os.path.normcase(parent) == os.path.normcase(_delete_parent_lock_key):
+            raise UnsafeDeletePathError(
+                errno.EACCES, "The parent path spelling did not match the lock",
+                path)
         return
     # The handle spells the leaf by its long name, like the parent
     plain = FileUtilities.strip_trailing_sep(
@@ -911,8 +924,8 @@ def check_leaf_handle(handle, path):
     if os.path.dirname(final) != os.path.dirname(expected) or \
             not _matches_final_path(final, expected, path):
         logger.debug('%s resolves to %s, not %s', path, final, expected)
-        raise OSError(errno.EACCES,
-                      "Refusing to act through a directory link", path)
+        raise UnsafeDeletePathError(
+            errno.EACCES, "The opened path did not match the expected path", path)
 
 
 class _FILE_BASIC_INFO(ctypes.Structure):
@@ -1150,9 +1163,9 @@ def _check_delete_parent_path(handle, pathname, top=None):
         return None
     if not _matches_final_path(final, expected, pathname):
         logger.debug('%s resolves to %s, not %s', pathname, final, expected)
-        raise OSError(errno.EACCES,
-                      "Refusing to delete through a directory link",
-                      pathname)
+        raise UnsafeDeletePathError(
+            errno.EACCES, "The locked directory did not match the expected path",
+            pathname)
     return final
 
 

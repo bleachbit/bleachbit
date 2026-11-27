@@ -1144,7 +1144,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             r'\\?\C:\base\Parent', path, follow=False)
 
     def test_checked_paths_accept_case_aliases(self):
-        """Ordinary Windows case aliases still work for both parent and leaf."""
+        """A case alias works only after locking the parent by that spelling."""
         base = self.mkdtemp()
         parent = self.mkdir(os.path.join(base, 'StoredParent'))
         original = self.write_file(os.path.join(parent, 'StoredFile'))
@@ -1154,6 +1154,10 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         Windows._lock_delete_parent(original, base)
         self.addCleanup(Windows._close_delete_parent_lock)
         original_lock = Windows._delete_parent_lock_handle
+        with self.assertRaises(Windows.UnsafeDeletePathError) as cm:
+            handle = Windows._open_leaf(alias, 0x80)
+            Windows._kernel32_api().CloseHandle(handle)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
         Windows._lock_delete_parent(alias, base)
         self.assertIsNot(Windows._delete_parent_lock_handle, original_lock)
         handle = Windows._open_leaf(alias, 0x80)

@@ -320,6 +320,33 @@ class WorkerTestCase(common.BleachbitTestCase):
                 self.assertNotIn('Traceback', output)
                 self.assertEqual(worker.total_errors, 1)
 
+    @common.skipUnlessWindows
+    def test_directory_link_refusal_explains_why_file_was_skipped(self):
+        """A refused Windows junction is not reported as generic access denied"""
+        import _winapi
+
+        target = self.mkdtemp()
+        subdir = self.mkdir(os.path.join(target, 'subdir'))
+        junction = os.path.join(self.tempdir, 'junction')
+        _winapi.CreateJunction(target, junction)
+        for folder in (target, subdir):
+            with self.subTest(folder=folder):
+                file = self.write_file(os.path.join(folder, 'file'))
+                path = os.path.join(junction, os.path.relpath(file, target))
+                worker = Worker(CLI.CliCallback(), True, {'test': ['option1']})
+                with mock.patch('bleachbit.Windows._delete_parent_lock_needed',
+                                return_value=True), \
+                        self.assertLogs('bleachbit.Worker', 'ERROR') as cm:
+                    list(worker.execute(Command.Delete(path), 'test.option1'))
+                self.assertEqual(1, len(cm.records))
+                message = cm.records[0].getMessage()
+                self.assertIn(f'Skipped deleting {path}', message)
+                self.assertIn("use the target folder's path directly", message)
+                self.assertIsNone(cm.records[0].exc_info)
+                self.assertEqual(worker.total_errors, 1)
+                self.assertEqual(worker.total_deleted, 0)
+                self.assertExists(file)
+
     def test_DoesNotExist(self):
         """Test Worker using Action.DoesNotExistAction"""
         with self.assertLogs(level='ERROR') as log_context:

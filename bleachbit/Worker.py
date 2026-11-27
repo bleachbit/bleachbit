@@ -28,6 +28,9 @@ from bleachbit.Language import get_text as _, nget_text as ngettext
 from bleachbit.FileUtilities import close_delete_parent_lock
 from bleachbit.Process import process_cache
 
+if IS_WINDOWS:
+    from bleachbit import Windows
+
 logger = logging.getLogger(__name__)
 
 # Delayed ops run last, sorted ascending: memory, then empty space
@@ -125,7 +128,15 @@ class Worker:
         except SystemExit:
             logger.debug('%s raised SystemExit, which we do not honor', cmd)
         except Exception as e:
-            if isinstance(e, OSError) and e.errno == errno.ENOENT:
+            # pylint: disable-next=possibly-used-before-assignment
+            if IS_WINDOWS and isinstance(e, Windows.UnsafeDeletePathError):
+                # TRANSLATORS: %s is the path of the item not deleted.
+                logger.error(
+                    _("Skipped deleting %s because its folder path could not "
+                      "be verified. If the path goes through a folder link, "
+                      "use the target folder's path directly."),
+                    FileUtilities.extended_path_undo(e.filename))
+            elif isinstance(e, OSError) and e.errno == errno.ENOENT:
                 # ENOENT (Error NO ENTry) means file not found.
                 # Normalize Windows extended paths (\\?\) before logging
                 # so the user sees the canonical form and tests avoid

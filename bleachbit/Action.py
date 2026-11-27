@@ -344,14 +344,6 @@ class FileActionProvider(ActionProvider):
                 return None
             return resolved
 
-        def pin_walked(path):
-            """Pin a directory a cleaner walks: an unprivileged user's own
-            link is followed, root and an elevated instance follow only a
-            root-owned link at a system directory"""
-            if FileUtilities.is_privileged():
-                return FileUtilities.pin_system_top(path)
-            return FileUtilities.pin_home_top(path)
-
         def anchor(path, pattern):
             """Return the directory to anchor path at, or None"""
             root = FileUtilities.sandbox_root(path)
@@ -360,6 +352,14 @@ class FileActionProvider(ActionProvider):
             if root is None or not FileUtilities.path_startswith(path, root):
                 return None
             return root
+
+        def warn_skipped_link(path):
+            # TRANSLATORS: %s is the linked folder's path.
+            logger.warning(
+                _("Skipped scanning a linked folder while running as "
+                  "administrator: %s\nTry running BleachBit without "
+                  "administrator privileges or selecting the target folder directly."),
+                FileUtilities.extended_path_undo(path))
 
         def walk(expanded, pattern, list_directories):
             """Yield (path, top) below the directory expanded
@@ -375,9 +375,13 @@ class FileActionProvider(ActionProvider):
                 return
             root = anchor(expanded, pattern) if IS_POSIX else None
             if root is None:
-                top = pin_walked(expanded)
+                if FileUtilities.is_privileged():
+                    top = FileUtilities.pin_system_top(
+                        expanded, on_link=warn_skipped_link)
+                else:
+                    top = FileUtilities.pin_home_top(expanded)
                 if top is None:
-                    logger.info('not walking %s', expanded)
+                    logger.debug('not walking %s', expanded)
                     return
                 for path in FileUtilities.children_in_directory(
                         top, list_directories):

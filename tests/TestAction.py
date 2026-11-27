@@ -781,7 +781,20 @@ class ActionTestCase(common.BleachbitTestCase):
             with self.subTest(search=search, suffix=suffix), \
                     mock.patch('bleachbit.FileUtilities.is_privileged',
                                return_value=True):
-                self.assertEqual([], list(_action_str_to_commands(action_str)))
+                if IS_WINDOWS:
+                    with self.assertLogs('bleachbit.Action', 'WARNING') as cm:
+                        self.assertEqual(
+                            [], list(_action_str_to_commands(action_str)))
+                    self.assertEqual(len(cm.records), 1)
+                    message = cm.records[0].getMessage()
+                    self.assertIn(f'linked folder while running as administrator: {link}',
+                                  message)
+                    self.assertIn('without administrator privileges', message)
+                    self.assertIn(
+                        'selecting the target folder directly', message)
+                else:
+                    self.assertEqual(
+                        [], list(_action_str_to_commands(action_str)))
             # The user's own link is walked, pinned at its target
             Delete.invalidate_cache()
             with self.subTest(search=search, suffix=suffix, user=True), \
@@ -801,6 +814,22 @@ class ActionTestCase(common.BleachbitTestCase):
                 [cmd.path for cmd in _action_str_to_commands(action_str)],
                 [link])
         self.assertExists(inside)
+
+    @common.skipUnlessWindows
+    def test_walk_failed_pin_does_not_warn_about_link(self):
+        """A failed pin alone is not evidence of a directory link"""
+        path = self.write_file('not-a-directory')
+        inaccessible = self.mkdtemp(prefix='walk-inaccessible')
+        action_str = (f'<action command="delete" search="walk.files"'
+                      f' path={quoteattr(path)} />')
+        with mock.patch('bleachbit.FileUtilities.is_privileged', return_value=True), \
+                self.assertNoLogs('bleachbit.Action', 'WARNING'):
+            self.assertEqual(list(_action_str_to_commands(action_str)), [])
+            with mock.patch('bleachbit.Windows._final_path_by_handle',
+                            side_effect=PermissionError):
+                action_str = (f'<action command="delete" search="walk.files"'
+                              f' path={quoteattr(inaccessible)} />')
+                self.assertEqual(list(_action_str_to_commands(action_str)), [])
 
     @common.skipIfWindows
     def test_walk_trailing_sep_root(self):

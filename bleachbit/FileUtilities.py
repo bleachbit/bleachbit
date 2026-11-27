@@ -606,15 +606,17 @@ def strip_trailing_sep(path):
     return drive + (stripped or tail[:1])
 
 
-def pin_top(path, follow=False):
+def pin_top(path, follow=False, *, on_link=None):
     """Return path as a WalkTop, or None if it is not a directory
 
     A link at path is refused unless follow is set, for a directory the
-    user may have linked elsewhere on purpose.
+    user may have linked elsewhere on purpose. On Windows, on_link
+    reports a directory link that was refused.
     """
     path = strip_trailing_sep(path)
     if IS_WINDOWS:
-        ident = bleachbit.Windows.directory_final_path(path, follow)
+        ident = bleachbit.Windows.directory_final_path(
+            path, follow, on_link=on_link)
     else:
         try:
             st = os.stat(path, follow_symlinks=follow)
@@ -817,10 +819,11 @@ def _pin_root_top(path, *, follow_root_leaf=False):
     return top
 
 
-def pin_system_top(path):
+def pin_system_top(path, *, on_link=None):
     """Pin a system directory, allowing a trusted leaf link such as macOS /var.
 
-    As root, refuse other links below a trusted ancestor.
+    As root, refuse other links below a trusted ancestor. On Windows,
+    on_link reports a directory link that was refused.
     """
     if IS_POSIX and os.geteuid() == 0:
         return _pin_root_top(path, follow_root_leaf=True)
@@ -831,7 +834,7 @@ def pin_system_top(path):
             _trusts_root_link(os.path.dirname(path), st)
     except (OSError, ValueError):
         return None
-    return pin_top(path, follow=follow)
+    return pin_top(path, follow=follow, on_link=on_link)
 
 
 def _trusts_root_link(parent, st):
