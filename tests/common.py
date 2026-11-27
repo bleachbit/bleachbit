@@ -57,6 +57,8 @@ except ImportError:  # pytest is optional for plain unittest discovery
             pass
     pytest = _PytestShim()
 
+from tests.sandbox import make_sandbox
+
 import bleachbit
 from bleachbit import logger
 
@@ -241,14 +243,9 @@ class BleachbitTestCase(unittest.TestCase):
         bootstrap()
         warnings.simplefilter("error")
         cls._install_py314_asyncio_filters()
-        cls.tempdir = tempfile.mkdtemp(prefix=cls.__name__)
+        cls.tempdir = make_sandbox(cls.__name__)
         if 'BLEACHBIT_TEST_OPTIONS_DIR' not in os.environ:
             cls._patch_options_paths()
-        if bleachbit.IS_WINDOWS:
-            # Conftest creates the shared xdist parent with an inherited
-            # DACL. Workers must not open that directory for ACL repair.
-            Windows.fix_appdata_acl(cls.tempdir)
-            Windows.fix_appdata_acl(bleachbit.options_dir)
         bleachbit.Options.options.reset_overrides()
         bleachbit.Options.options.set_override("first_start", False)
 

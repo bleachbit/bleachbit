@@ -18,25 +18,10 @@ is interrupted).
 import atexit
 import logging
 import os
-import secrets
 import shutil
 import tempfile
 
-
-def _make_options_dir(prefix, parent=None):
-    """Create a unique sandbox with an inherited DACL on Windows."""
-    if os.name != 'nt':
-        return tempfile.mkdtemp(prefix=prefix, dir=parent)
-    # mkdtemp uses mode 0o700, which can lock out non-elevated users
-    # when an elevated process creates the directory (issue #2401).
-    parent = os.path.abspath(parent or tempfile.gettempdir())
-    while True:
-        path = os.path.join(parent, prefix + secrets.token_hex(4))
-        try:
-            os.mkdir(path)
-        except FileExistsError:
-            continue
-        return path
+from tests.sandbox import make_sandbox
 
 
 # BleachBit's atexit handlers (delete-lock cleanup, GTK nonce cleanup) log
@@ -57,7 +42,7 @@ if _worker:
     # contain a worker id such as gw1.
     if (not _options_dir
             or not os.path.basename(_options_dir).startswith(_prefix)):
-        _options_dir = _created_dir = _make_options_dir(
+        _options_dir = _created_dir = make_sandbox(
             _prefix, _options_dir or None)
         os.environ['BLEACHBIT_TEST_OPTIONS_DIR'] = _options_dir
     # Give each worker a private temporary directory so that tests
@@ -67,7 +52,7 @@ if _worker:
         os.environ[_env_var] = _options_dir
     tempfile.tempdir = _options_dir
 elif not _options_dir:
-    _options_dir = _created_dir = _make_options_dir('bleachbit-test-master-')
+    _options_dir = _created_dir = make_sandbox('bleachbit-test-master-')
     os.environ['BLEACHBIT_TEST_OPTIONS_DIR'] = _options_dir
 
 
