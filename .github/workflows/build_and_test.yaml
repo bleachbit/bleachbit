@@ -77,6 +77,7 @@ jobs:
             gtk*-x86-windows.7z
             gtk-themes.zip
             pygobject-*-win32.whl
+            psutil-*-win32.whl
             nsis-*-setup.exe
             advancecomp.zip
           key: win-build-deps-${{ hashFiles('.github/workflows/build_and_test.yaml', 'windows/install-build-tools.ps1', 'windows/python-gtk3-deps.lst', 'windows/python-gtk3-install.ps1', 'windows/requirements-pip.txt') }}

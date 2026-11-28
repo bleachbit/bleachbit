@@ -202,16 +202,38 @@ if (Test-Path "gtk-themes") {
     Remove-Item -Path "gtk-themes" -Recurse
 }
 
-# psutil 7.1.2 stopped providing 32-bit wheels.
-# It needs MSVC++ with the python3.lib.
-Write-Host "Copying python312.lib..."
-New-Item -ItemType Directory -Path "$python_home\libs" -Force
-$pylibdest = "$python_home\libs\python3.lib"
-Copy-Item -Path "$root_dir\lib\python312.lib" -Destination $pylibdest
-Get-ChildItem -Path $pylibdest | Format-List -Property Name, Length
+# psutil 7.1.2 stopped publishing 32-bit Windows wheels, so install a
+# reproducibly built wheel (bleachbit/psutil-win32-wheel) instead of compiling
+# from source. Keep the version in sync with requirements.txt: without a match,
+# pip would try to build psutil from source, and this environment no longer
+# stages python3.lib for that.
+$PSUTIL_VERSION = "7.2.2"
+$PSUTIL_WHEEL_FN = "psutil-$PSUTIL_VERSION-cp37-abi3-win32.whl"
+$requirements_txt = Get-Content (Join-Path $script_dir "..\requirements.txt") -Raw
+if ($requirements_txt -notmatch "(?m)^psutil==$([regex]::Escape($PSUTIL_VERSION))\b") {
+    Write-Error "requirements.txt does not pin psutil==$PSUTIL_VERSION. Update the psutil wheel in sync."
+    exit 1
+}
+
+if (-not (Test-Path $PSUTIL_WHEEL_FN)) {
+    Write-Host "Downloading psutil wheel..."
+    Invoke-WebRequest -Uri "https://github.com/bleachbit/psutil-win32-wheel/releases/download/v2026-12-05/$PSUTIL_WHEEL_FN" -OutFile "$PSUTIL_WHEEL_FN"
+} else {
+    Write-Host "psutil wheel is already downloaded."
+}
+Assert-FileHash $PSUTIL_WHEEL_FN "d09c6ea50c740d7cf620305c5e4cd2ce54ffd8ffa5475a8dbcb9bcd8c405d5c2"
 
 # Install pip packages
 if (-not $python_exists) {
+    # Install psutil first, so pip sees the pin in requirements.txt as
+    # satisfied and does not build psutil from source.
+    Write-Host "pip install $PSUTIL_WHEEL_FN..."
+    & "$python_home\Scripts\pip3.exe" install --disable-pip-version-check $PSUTIL_WHEEL_FN
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to install psutil wheel: exit code $LASTEXITCODE"
+        exit $LASTEXITCODE
+    }
+
     Write-Host "pip install -r requirements.txt..."
     & "$python_home\Scripts\pip3.exe" install --disable-pip-version-check -r "$script_dir\requirements.txt"
     if ($LASTEXITCODE -ne 0) {

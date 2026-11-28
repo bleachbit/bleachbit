@@ -627,6 +627,10 @@ def build():
     copy_file('windows\\bleachbit.ico', 'dist\\share\\bleachbit.ico')
     for dll in glob.glob('*.dll', root_dir=GTK_LIBDIR):
         copy_file(os.path.join(GTK_LIBDIR, dll), 'dist\\' + dll)
+    # The psutil abi3 wheel links against python3.dll instead of python312.dll.
+    # Check that we bundle it, even if the build environment can load a copy.
+    assert_exist('dist\\python3.dll',
+                 'python3.dll is required by the psutil abi3 wheel')
 
     # Copy share files
     copy_file('share\\app-menu.ui', 'dist\\share\\app-menu.ui')
@@ -969,6 +973,8 @@ def shrink(settings):
 
     # After all the shrink changes, check that the app still works.
     assert_execute_console()
+    assert_execute([r'dist\bleachbit_console.exe', '--psutil-check', '--no-uac'],
+                   'psutil imported:')
     assert_execute_comms_check()
 
 
