@@ -475,18 +475,17 @@ def delete_mozilla_url_history(path):
         cmds += "update moz_origins set frecency=-1;"
 
     if sqlite_table_exists(path, 'moz_meta'):
-        cmds += "delete from moz_meta where key like 'origin_frecency_%';"
+        cmds += "delete from moz_meta where key like 'origin_frecency_%' " \
+            "or key = 'bookmarks/lastusedfolders';"
 
     # Delete all history visits.
     if sqlite_table_exists(path, "moz_historyvisits"):
         cmds += "delete from moz_historyvisits;"
 
-    # delete any orphaned input history
-    if have_places:
-        input_suffix = "where place_id not in (select distinct id from moz_places)"
-        cols = ('input',)
-        cmds += __shred_sqlite_char_columns('moz_inputhistory',
-                                            cols, input_suffix, path)
+    # Delete all input history, including searches such as '*example'
+    # that point to bookmarks. Nothing else references this table.
+    cmds += __shred_sqlite_char_columns('moz_inputhistory',
+                                        ('input',), path=path)
 
     # delete the whole moz_hosts table
     # Reference: https://bugzilla.mozilla.org/show_bug.cgi?id=932036

@@ -528,6 +528,28 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
         self.sqlite_clean_helper(
             sql_palemoon, None, Special.delete_mozilla_url_history)
 
+    def test_delete_mozilla_url_history_bookmarks(self):
+        """Test delete_mozilla_url_history removes bookmark-related history
+
+        See https://github.com/bleachbit/bleachbit/issues/1483
+        """
+        # Place 4 is bookmarked, so it stays in moz_places.
+        sql = FIREFOX78_PLACES_SQL + """
+INSERT INTO moz_inputhistory VALUES(4,'*about',0.5);
+INSERT INTO moz_meta VALUES('bookmarks/lastusedfolders','data:application/json;base64,WyJoMWJTWE9oc1dIYXgiXQ==');
+"""
+
+        def check_func(self, filename):
+            self.assertEqual(Special.get_sqlite_int(
+                filename, 'select count(*) from moz_places where id=4'), [1])
+            self.assertEqual(Special.get_sqlite_int(
+                filename, 'select count(*) from moz_inputhistory'), [0])
+            self.assertEqual(Special.get_sqlite_int(
+                filename, "select count(*) from moz_meta where key='bookmarks/lastusedfolders'"), [0])
+
+        self.sqlite_clean_helper(
+            sql, None, Special.delete_mozilla_url_history, check_func)
+
     def test_delete_mozilla_no_places(self):
         """Test for delete_mozilla_url_history without places.sqlite
 
