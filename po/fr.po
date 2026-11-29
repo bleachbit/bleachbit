@@ -7,7 +7,7 @@ msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-11-15 11:40-0700\n"
-"PO-Revision-Date: 2026-11-28 11:53+0000\n"
+"PO-Revision-Date: 2026-11-29 23:34+0000\n"
 "Last-Translator: \"David D.\" <dadu042@users.noreply.hosted.weblate.org>\n"
 "Language-Team: French <https://hosted.weblate.org/projects/bleachbit/main/"
 "fr/>\n"
@@ -750,10 +750,7 @@ msgstr "Listes des paquets"
 #. Cleaner description: the category of application. 'Container' means a software container that packages and runs applications in isolation, not a physical shipping container.
 #: ../cleaners/docker.xml
 msgid "Container platform"
-msgstr ""
-"Description plus claire : la catégorie de l’application. « Conteneur » "
-"désigne un conteneur logiciel qui regroupe et exécute des applications de "
-"manière isolée, et non un conteneur d’expédition physique."
+msgstr "Plateforme de conteneurs"
 
 #. Label for Claude coding assistant
 #: ../cleaners/docker.xml ../cleaners/claude.xml
@@ -834,7 +831,7 @@ msgid ""
 "Delete the notes Claude Code automatically saves about you and your projects"
 msgstr ""
 "Supprime les notes que Claude Code sauvegarde automatiquement à propos de "
-"vous et de vos projets."
+"vous et de vos projets"
 
 #: ../cleaners/claude.xml
 msgid ""
@@ -842,7 +839,7 @@ msgid ""
 "and your projects"
 msgstr ""
 "Claude Code oublierait l'information qu'il a sauvegardé automatiquement à "
-"propos de vous et de vos projets."
+"propos de vous et de vos projets"
 
 #: ../cleaners/claude.xml
 msgid "You would lose resume, continue, and rewind for past sessions"
@@ -1478,11 +1475,10 @@ msgstr ""
 #. path of the XML cleaner file whose directory is world
 #. writable.
 #: ../bleachbit/CleanerML.py
-#, fuzzy, python-format
-#| msgid "Ignoring cleaner because it is world writable: %s"
+#, python-format
 msgid "Ignoring cleaner because its directory is world writable: %s"
 msgstr ""
-"Le nettoyeur suivant va être ignoré car celui-ci peut écrire partout : %s"
+"Le nettoyeur suivant va être ignoré car celui-ci peut écrire partout : %s"
 
 #. TRANSLATORS: Error message printed to the log.
 #. %s expands to the path of the XML cleaner file
