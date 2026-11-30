@@ -549,7 +549,7 @@ def is_broken_xdg_desktop(pathname):
     Reference: https://specifications.freedesktop.org/desktop-entry/latest/"""
     config = configparser.RawConfigParser()
     try:
-        config.read(pathname)
+        read_ok = config.read(pathname)
     except UnicodeDecodeError:
         logger.info(
             "is_broken_xdg_menu: cannot decode file: '%s'", pathname)
@@ -559,8 +559,14 @@ def is_broken_xdg_desktop(pathname):
             "is_broken_xdg_menu: %s: '%s'", e, pathname)
         return True
     if not config.has_section('Desktop Entry'):
-        logger.info(
-            "is_broken_xdg_menu: missing required section 'Desktop Entry': '%s'", pathname)
+        if not read_ok:
+            # read() silently skips a file it cannot open, such as a dangling
+            # symlink, which would otherwise look like a missing section.
+            logger.info(
+                "is_broken_xdg_menu: cannot read file: '%s'", pathname)
+        else:
+            logger.info(
+                "is_broken_xdg_menu: missing required section 'Desktop Entry': '%s'", pathname)
         return True
     # Hidden=true hides a system entry, so it may omit the other keys
     if config.has_option('Desktop Entry', 'Hidden') and \

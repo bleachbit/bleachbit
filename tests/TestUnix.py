@@ -12,6 +12,8 @@ Test case for module Unix
 # pylint: disable=protected-access
 
 from unittest import mock
+import configparser
+import errno
 import os
 import posixpath
 import random
@@ -23,6 +25,7 @@ from xml.dom.minidom import parseString
 
 from tests import common
 from bleachbit import General, logger
+from bleachbit.Cleaner import System
 from bleachbit.FileUtilities import children_in_directory, exe_exists, getsize
 from bleachbit.VFS import ListVFS
 from bleachbit.Unix import (
@@ -347,6 +350,80 @@ class UnixTestCase(common.BleachbitTestCase):
                 result, msg=f"Expected is_broken_xdg_desktop({filename}) to return True, but got {result}")
             mock_logger.assert_called()
             mock_logger.reset_mock()
+
+    @common.skipIfWindows
+    @mock.patch('bleachbit.Unix.logger.info')
+    def test_is_broken_xdg_desktop_unreadable(self, mock_logger):
+        """is_broken_xdg_desktop() reports a .desktop file it cannot read
+
+        https://github.com/bleachbit/bleachbit/issues/2579
+        """
+        with tempfile.TemporaryDirectory(prefix='bleachbit-xdg-') as dirname:
+            dangling = os.path.join(dirname, 'dangling.desktop')
+            os.symlink(os.path.join(dirname, 'missing.desktop'), dangling)
+            directory = os.path.join(dirname, 'directory.desktop')
+            os.mkdir(directory)
+            for pathname in (dangling, directory):
+                with self.subTest(pathname=pathname):
+                    mock_logger.reset_mock()
+                    self.assertTrue(is_broken_xdg_desktop(pathname))
+                    mock_logger.assert_called_once_with(
+                        "is_broken_xdg_menu: cannot read file: '%s'", pathname)
+
+            # A readable file without the section keeps its own message.
+            empty = os.path.join(dirname, 'empty.desktop')
+            with open(empty, 'w', encoding='utf-8'):
+                pass
+            mock_logger.reset_mock()
+            self.assertTrue(is_broken_xdg_desktop(empty))
+            mock_logger.assert_called_once_with(
+                "is_broken_xdg_menu: missing required section 'Desktop Entry': '%s'", empty)
+
+    @common.skipIfWindows
+    @mock.patch('bleachbit.Unix.logger.info')
+    def test_is_broken_xdg_desktop_read_error(self, mock_logger):
+        """is_broken_xdg_desktop() keeps a valid entry read before an I/O error
+
+        read() returns an empty list when reading fails part way, but it
+        keeps the sections it parsed before the error.
+        """
+
+        class FailAfterContent:
+            """Text file that raises EIO after yielding its content"""
+
+            def __init__(self, fileobj):
+                self.fileobj = fileobj
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc_info):
+                self.fileobj.close()
+
+            def __iter__(self):
+                yield from self.fileobj
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+        def open_then_fail(filename, *args, **kwargs):
+            # pylint: disable-next=consider-using-with
+            return FailAfterContent(open(filename, *args, **kwargs))
+
+        system = System()
+        with tempfile.TemporaryDirectory(prefix='bleachbit-xdg-') as dirname:
+            pathname = os.path.join(dirname, 'link.desktop')
+            with open(pathname, 'w', encoding='utf-8') as f:
+                f.write('[Desktop Entry]\nType=Link\nName=Example\n'
+                        'URL=https://www.bleachbit.org/\n')
+            with mock.patch('configparser.open', side_effect=open_then_fail, create=True), \
+                    mock.patch('bleachbit.Cleaner.MENU_DIRS', (dirname,)):
+                parser = configparser.RawConfigParser()
+                self.assertEqual(parser.read(pathname), [])
+                self.assertTrue(parser.has_section('Desktop Entry'))
+                self.assertFalse(is_broken_xdg_desktop(pathname))
+                mock_logger.assert_not_called()
+                commands = list(system.get_commands('desktop_entry'))
+            self.assertEqual(commands, [])
+            self.assertTrue(os.path.exists(pathname))
 
     def test_is_unregistered_mime_without_gio(self):
         """is_unregistered_mime() when GtkShim has no Gio (no display)"""
