@@ -1092,7 +1092,7 @@ State=AAAA/wA...
 
     @common.skipIfWindows
     def test_root_owned_anchor_links(self):
-        """root_owned_anchor() follows only a root's link off a nosuid mount"""
+        """An anchor follows only a root-owned link in a protected parent"""
         base = self.mkdtemp()
         drive = self.mkdir(os.path.join(base, 'drive'))
         outside = self.mkdir(os.path.join(base, 'outside'))
@@ -1103,12 +1103,13 @@ State=AAAA/wA...
         drive_ino = os.stat(drive).st_ino
         outside_ino = os.stat(outside).st_ino
 
-        def owned(st, uid):
-            return os.stat_result((st.st_mode, st.st_ino, st.st_dev,
-                                   st.st_nlink, uid, uid, st.st_size,
-                                   0, 0, 0))
+        def owned(st, uid, mode=None):
+            return os.stat_result((st.st_mode if mode is None else mode,
+                                   st.st_ino, st.st_dev, st.st_nlink, uid, uid,
+                                   st.st_size, 0, 0, 0))
 
-        def anchor_for(nosuid, user_link=False, user_target=False):
+        def anchor_for(nosuid, user_link=False, user_target=False,
+                       group_writable=False):
             real_stat, real_fstat = os.stat, os.fstat
 
             def fake_stat(name, *args, **kwargs):
@@ -1119,7 +1120,10 @@ State=AAAA/wA...
             def fake_fstat(fd):
                 st = real_fstat(fd)
                 user = user_target and st.st_ino == outside_ino
-                return owned(st, 1000 if user else 0)
+                mode = None
+                if st.st_ino == drive_ino:
+                    mode = stat.S_IFDIR | (0o775 if group_writable else 0o755)
+                return owned(st, 1000 if user else 0, mode)
 
             def fake_statvfs(fd):
                 flag = os.ST_NOSUID if nosuid and \
@@ -1134,6 +1138,7 @@ State=AAAA/wA...
 
         self.assertEqual(anchor_for(False), link)
         self.assertEqual(anchor_for(False, user_link=True), drive)
+        self.assertEqual(anchor_for(False, group_writable=True), drive)
         anchor = anchor_for(True)
         self.assertEqual(anchor, drive)
         with self.assertRaises(OSError):
@@ -1262,7 +1267,7 @@ State=AAAA/wA...
 
     @common.skipIfWindows
     def test_pin_system_top_root_leaf_link(self):
-        """Root follows a trusted leaf using the open parent's mount flags"""
+        """Root checks the open parent's ownership, mode, and mount flags"""
         base = os.path.realpath(self.mkdtemp())
         target = self.mkdir(os.path.join(base, 'target'))
         link = os.path.join(base, 'link')
@@ -1271,7 +1276,11 @@ State=AAAA/wA...
         target_ident = pin_top(target).ident
         link_stat = unittest.mock.Mock(st_mode=os.lstat(link).st_mode)
         mount = unittest.mock.Mock()
-        real_stat = os.stat
+        parent_stat = unittest.mock.Mock(st_dev=parent_ident[0],
+                                         st_ino=parent_ident[1],
+                                         st_uid=0,
+                                         st_mode=stat.S_IFDIR | 0o755)
+        real_stat, real_fstat = os.stat, os.fstat
 
         def stat_at(name, *args, **kwargs):
             if name == 'link' and kwargs.get('dir_fd') is not None and \
@@ -1279,13 +1288,18 @@ State=AAAA/wA...
                 return link_stat
             return real_stat(name, *args, **kwargs)
 
+        def fstat(fd):
+            st = real_fstat(fd)
+            return parent_stat if (st.st_dev, st.st_ino) == parent_ident else st
+
         def statvfs(fd):
-            parent = os.fstat(fd)
+            parent = real_fstat(fd)
             self.assertEqual((parent.st_dev, parent.st_ino), parent_ident)
             return mount
 
         with unittest.mock.patch('os.geteuid', return_value=0), \
                 unittest.mock.patch('os.stat', side_effect=stat_at), \
+                unittest.mock.patch('os.fstat', side_effect=fstat), \
                 unittest.mock.patch('os.statvfs', side_effect=statvfs):
             link_stat.st_uid = 0
             mount.f_flag = 0
@@ -1298,6 +1312,13 @@ State=AAAA/wA...
             mount.f_flag = 0
             link_stat.st_uid = 1000
             self.assertIsNone(pin_system_top(link))
+
+            link_stat.st_uid = 0
+            for uid, mode in ((1000, 0o755), (0, 0o775), (0, 0o757)):
+                with self.subTest(uid=uid, mode=oct(mode)):
+                    parent_stat.st_uid = uid
+                    parent_stat.st_mode = stat.S_IFDIR | mode
+                    self.assertIsNone(pin_system_top(link))
 
     @common.skipIfWindows
     def test_open_nofollow_fd_fifo(self):

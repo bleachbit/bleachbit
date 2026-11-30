@@ -799,8 +799,6 @@ def _pin_root_top(path, *, follow_root_leaf=False):
                 if stat.S_ISLNK(lst.st_mode):
                     if not _trusts_root_link(parent_fd, lst):
                         return None
-                    # Following the checked link assumes other users
-                    # cannot replace entries in its parent.
                 else:
                     flags |= os.O_NOFOLLOW
                 fd = os.open(leaf, flags, dir_fd=parent_fd)
@@ -831,16 +829,23 @@ def pin_system_top(path, *, on_link=None):
     try:
         st = os.lstat(path)
         follow = IS_POSIX and stat.S_ISLNK(st.st_mode) and \
-            _trusts_root_link(os.path.dirname(path), st)
+            _is_root_owned_link(os.path.dirname(path), st)
     except (OSError, ValueError):
         return None
     return pin_top(path, follow=follow, on_link=on_link)
 
 
-def _trusts_root_link(parent, st):
-    """Whether root may follow the link in parent with lstat result st
+def _trusts_root_link(parent_fd, st):
+    """As root, follow a root-owned link only in a protected parent."""
+    if not _is_root_owned_link(parent_fd, st):
+        return False
+    parent = os.fstat(parent_fd)
+    return parent.st_uid == 0 and not (
+        parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH))
 
-    Parent may be a directory descriptor or path.
+
+def _is_root_owned_link(parent, st):
+    """Check link ownership using the parent directory descriptor or path.
 
     Root owns /var on macOS, but a drive the user formatted can claim
     uid 0 for its links, so none on a nosuid mount counts.
