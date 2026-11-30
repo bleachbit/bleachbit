@@ -432,11 +432,11 @@ PrefersNonDefaultGPU=false""")
 
     @common.skipIfWindows
     def test_get_trash_paths(self):
-        """Unit test for get_trash_paths()"""
+        """Check live trash paths without following the returned symlinks"""
         seen = []
         for p in get_trash_paths():
             seen.append(p)
-            self.assertExists(p.path)
+            self.assertLExists(p.path)
         self.assertEqual(len(seen), len(
             set(p.path for p in seen)), "Duplicate trash paths found")
 

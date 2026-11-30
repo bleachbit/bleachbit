@@ -656,12 +656,16 @@ class FileUtilitiesTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.write_file(os.path.join(outside, 'outside-file'))
         dir_link = os.path.join(top, 'dir-link')
         os.symlink(outside, dir_link)
+        dangling_link = os.path.join(top, 'dangling-link')
+        os.symlink('missing-target', dangling_link)
 
         found = dict(children_below(top))
-        self.assertCountEqual(found, [real_file, nested_file, dir_link])
+        self.assertCountEqual(found, [real_file, nested_file, dir_link,
+                                      dangling_link])
         self.assertTrue(stat.S_ISREG(found[real_file].st_mode))
         self.assertEqual(found[real_file].st_size, 3)
         self.assertTrue(stat.S_ISLNK(found[dir_link].st_mode))
+        self.assertTrue(stat.S_ISLNK(found[dangling_link].st_mode))
 
     @common.skipIfWindows
     def test_children_below_deep(self):
