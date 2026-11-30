@@ -637,23 +637,30 @@ class ActionTestCase(common.BleachbitTestCase):
                     list(cmd.execute(True))
         self.assertExists(inner)
 
+    @common.also_with_sudo
     def test_walk_top_for_delete(self):
-        """walk.* actions hand the walked directory to Command.Delete as top"""
+        """walk.* actions hand a pinned directory to Command.Delete as top"""
         dirname = self.mkdtemp(prefix='bleachbit-walk-top')
         subdir = os.path.join(dirname, 'sub')
         os.mkdir(subdir)
         filename = os.path.join(subdir, 'file')
         common.touch_file(filename)
+        root = IS_POSIX and os.geteuid() == 0
+        # As root, pin the parent so the walked directory is checked too.
+        walk_top = os.path.dirname(dirname) if root else dirname
         for search in ('walk.all', 'walk.files', 'walk.top'):
             with self.subTest(search=search):
                 action_str = f'<action command="delete" search="{search}" path="{dirname}" />'
                 tops = {cmd.path: cmd.top
                         for cmd in _action_str_to_commands(action_str)}
-                self.assertEqual(tops[filename], dirname)
+                self.assertEqual(tops[filename], walk_top)
+                self.assertIsNotNone(tops[filename].ident)
                 if search == 'walk.all':
-                    self.assertEqual(tops[subdir], dirname)
-                # The walked directory is not below itself
-                self.assertIsNone(tops.get(dirname))
+                    self.assertEqual(tops[subdir], walk_top)
+                if search == 'walk.top':
+                    self.assertIsNone(tops[dirname])
+                else:
+                    self.assertNotIn(dirname, tops)
         # A single file or a glob match is not found by walking a directory;
         # on Windows the parent lock judges it from the named directory, but
         # only where the lock is taken (test_glob_pinned_only_under_the_lock).
@@ -664,7 +671,7 @@ class ActionTestCase(common.BleachbitTestCase):
             # pylint: disable-next=protected-access
             locked = Windows._delete_parent_lock_needed(filename)
         else:
-            locked = os.geteuid() == 0
+            locked = root
         for search, path in (('file', filename),
                              ('glob', os.path.join(subdir, 'f*'))):
             with self.subTest(search=search):
@@ -762,6 +769,7 @@ class ActionTestCase(common.BleachbitTestCase):
         self.assertEqual(cmds[0].top, target)
         self.assertIsNotNone(cmds[0].top.ident)
 
+    @common.also_with_sudo
     def test_walk_top_link_not_walked(self):
         """A walked directory that is a link is skipped when privileged"""
         target = self.mkdtemp(prefix='bleachbit-walk-link-target')
@@ -771,8 +779,11 @@ class ActionTestCase(common.BleachbitTestCase):
         if IS_WINDOWS:
             import _winapi
             _winapi.CreateJunction(target, link)
+            unprivileged = mock.patch('bleachbit.FileUtilities.is_privileged',
+                                      return_value=False)
         else:
             os.symlink(target, link)
+            unprivileged = mock.patch('os.geteuid', return_value=1000)
         for search, suffix in itertools.product(
                 ('walk.all', 'walk.files'), ('', os.sep)):
             action_str = (f'<action command="delete" search="{search}"'
@@ -797,9 +808,7 @@ class ActionTestCase(common.BleachbitTestCase):
                         [], list(_action_str_to_commands(action_str)))
             # The user's own link is walked, pinned at its target
             Delete.invalidate_cache()
-            with self.subTest(search=search, suffix=suffix, user=True), \
-                    mock.patch('bleachbit.FileUtilities.is_privileged',
-                               return_value=False):
+            with self.subTest(search=search, suffix=suffix, user=True), unprivileged:
                 cmds = list(_action_str_to_commands(action_str))
                 self.assertEqual([cmd.path for cmd in cmds],
                                  [os.path.join(link, 'file')])
@@ -891,6 +900,7 @@ class ActionTestCase(common.BleachbitTestCase):
         self.assertExists(secret)
 
     @common.skipIfWindows
+    @common.also_with_sudo
     def test_sandbox_glob_and_file_pinned(self):
         """glob and file searches in a sandboxed app refuse a planted link"""
         home = self.mkdtemp(prefix='bleachbit-sandbox-home')
@@ -927,15 +937,16 @@ class ActionTestCase(common.BleachbitTestCase):
             action_str = (f'<action command="delete" search="file"'
                           f' path="{through}"/>')
             self.assertEqual([], list(_action_str_to_commands(action_str)))
-            # outside a sandbox a user's own glob has no top
+            # Outside the sandbox, only root pins this glob.
             downloads = self.mkdir(os.path.join(home, 'Downloads'))
             plain = self.write_file(os.path.join(downloads, 'a.log'))
             pattern = os.path.join(downloads, '*.log')
             action_str = (f'<action command="delete" search="glob"'
                           f' path="{pattern}"/>')
             cmds = list(_action_str_to_commands(action_str))
+            top = downloads if os.geteuid() == 0 else None
             self.assertEqual([(cmd.path, cmd.top) for cmd in cmds],
-                             [(plain, None)])
+                             [(plain, top)])
         self.assertExists(secret)
 
     @common.skipIfWindows

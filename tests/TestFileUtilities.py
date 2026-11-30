@@ -1343,13 +1343,15 @@ State=AAAA/wA...
             os.close(fd)
 
     @common.skipIfWindows
+    @common.also_with_sudo
     def test_pin_root_link_above(self):
-        """As root a user's link above the pinned directory is refused"""
+        """A link above the pinned directory is allowed for users but not root"""
         base = self.mkdtemp()
         real = self.mkdir(os.path.join(base, 'real', 'share'))
         os.symlink(os.path.join(base, 'real'), os.path.join(base, 'link'))
         linked = os.path.join(base, 'link', 'share')
-        self.assertIsNotNone(pin_home_top(linked))
+        with unittest.mock.patch('os.geteuid', return_value=1000):
+            self.assertIsNotNone(pin_home_top(linked))
         with unittest.mock.patch('os.geteuid', return_value=0), \
                 unittest.mock.patch(
                     'bleachbit.FileUtilities.root_owned_anchor',
