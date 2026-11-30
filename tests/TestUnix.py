@@ -382,17 +382,19 @@ class UnixTestCase(common.BleachbitTestCase):
     @common.skipIfWindows
     @mock.patch('bleachbit.Unix.logger.info')
     def test_is_broken_xdg_desktop_read_error(self, mock_logger):
-        """is_broken_xdg_desktop() keeps a valid entry read before an I/O error
+        """is_broken_xdg_desktop() keeps an entry whose read failed part way
 
         read() returns an empty list when reading fails part way, but it
-        keeps the sections it parsed before the error.
+        keeps the sections it parsed before the error. Before Python 3.11
+        their values are also left as lists.
         """
 
-        class FailAfterContent:
-            """Text file that raises EIO after yielding its content"""
+        class FailAfterLines:
+            """Text file that raises EIO after yielding its first lines"""
 
-            def __init__(self, fileobj):
+            def __init__(self, fileobj, count):
                 self.fileobj = fileobj
+                self.count = count
 
             def __enter__(self):
                 return self
@@ -401,12 +403,15 @@ class UnixTestCase(common.BleachbitTestCase):
                 self.fileobj.close()
 
             def __iter__(self):
-                yield from self.fileobj
+                for _, line in zip(range(self.count), self.fileobj):
+                    yield line
                 raise OSError(errno.EIO, os.strerror(errno.EIO))
 
-        def open_then_fail(filename, *args, **kwargs):
-            # pylint: disable-next=consider-using-with
-            return FailAfterContent(open(filename, *args, **kwargs))
+        def fail_after(count):
+            def open_then_fail(filename, *args, **kwargs):
+                # pylint: disable-next=consider-using-with
+                return FailAfterLines(open(filename, *args, **kwargs), count)
+            return open_then_fail
 
         system = System()
         with tempfile.TemporaryDirectory(prefix='bleachbit-xdg-') as dirname:
@@ -414,15 +419,20 @@ class UnixTestCase(common.BleachbitTestCase):
             with open(pathname, 'w', encoding='utf-8') as f:
                 f.write('[Desktop Entry]\nType=Link\nName=Example\n'
                         'URL=https://www.bleachbit.org/\n')
-            with mock.patch('configparser.open', side_effect=open_then_fail, create=True), \
-                    mock.patch('bleachbit.Cleaner.MENU_DIRS', (dirname,)):
-                parser = configparser.RawConfigParser()
-                self.assertEqual(parser.read(pathname), [])
-                self.assertTrue(parser.has_section('Desktop Entry'))
-                self.assertFalse(is_broken_xdg_desktop(pathname))
-                mock_logger.assert_not_called()
-                commands = list(system.get_commands('desktop_entry'))
-            self.assertEqual(commands, [])
+            for count, desc in ((1, 'section header'),
+                                (2, 'header and Type'),
+                                (4, 'complete entry')):
+                with self.subTest(read_before_error=desc), \
+                        mock.patch('configparser.open', side_effect=fail_after(count), create=True), \
+                        mock.patch('bleachbit.Cleaner.MENU_DIRS', (dirname,)):
+                    mock_logger.reset_mock()
+                    parser = configparser.RawConfigParser()
+                    self.assertEqual(parser.read(pathname), [])
+                    self.assertTrue(parser.has_section('Desktop Entry'))
+                    self.assertFalse(is_broken_xdg_desktop(pathname))
+                    mock_logger.assert_not_called()
+                    commands = list(system.get_commands('desktop_entry'))
+                    self.assertEqual(commands, [])
             self.assertTrue(os.path.exists(pathname))
 
     def test_is_unregistered_mime_without_gio(self):

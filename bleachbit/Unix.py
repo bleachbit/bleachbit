@@ -568,6 +568,11 @@ def is_broken_xdg_desktop(pathname):
             logger.info(
                 "is_broken_xdg_menu: missing required section 'Desktop Entry': '%s'", pathname)
         return True
+    if not read_ok:
+        # An I/O error stopped read() after it parsed the section, so the
+        # entry may be incomplete, and before Python 3.11 its values are
+        # still lists. Do not report a file broken because reading failed.
+        return False
     # Hidden=true hides a system entry, so it may omit the other keys
     if config.has_option('Desktop Entry', 'Hidden') and \
             config.get('Desktop Entry', 'Hidden').strip().lower() == 'true':
