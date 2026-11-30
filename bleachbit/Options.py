@@ -799,10 +799,11 @@ class Options:
 
         The old file is renamed rather than deleted, so its contents can
         be recovered manually. A missing file needs no move. Raises
-        OSError when an existing file cannot be moved aside.
+        OSError when the path is unsafe or the file cannot be moved aside.
 
         Returns the backup path, or None when there was nothing to move.
         """
+        _check_config_path(bleachbit.options_file)
         bad_file = None
         if os.path.lexists(bleachbit.options_file):
             bad_file = _free_bad_path(bleachbit.options_file)

@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import threading
+from contextlib import nullcontext
 from unittest import mock
 
 from tests.common import pytest
@@ -580,6 +581,7 @@ expert_mode = True
             self.assertEqual(handle.read(), contents)
         self.assertFalse(os.path.exists(filename + '.bad'))
 
+    @common.also_with_sudo
     def test_reset_moves_file_aside_and_restores_defaults(self):
         """reset() renames the unreadable file and unblocks writing"""
         filename = self._write_private_options_file('no header\n')
@@ -599,6 +601,42 @@ expert_mode = True
             o.close()
         with open(filename, encoding='utf-8-sig') as handle:
             self.assertIn('test_key = saved', handle.read())
+
+    @common.skipIfWindows
+    @common.also_with_sudo
+    def test_reset_refuses_linked_config_dir_as_root(self):
+        """Root cannot reset settings through a user-owned directory link."""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        contents = b'[bleachbit]\nshred = True\n'
+        filename = self.write_file(os.path.join(target, 'bleachbit.ini'),
+                                   contents)
+        link = os.path.join(base, 'bleachbit')
+        os.symlink(target, link)
+        if common.have_root():
+            # Root trusts its own links, so make this one user-owned.
+            os.chown(link, bleachbit.General.get_real_uid() or 1, -1,
+                     follow_symlinks=False)
+            root_context = nullcontext()
+        else:
+            root_context = mock.patch('os.geteuid', return_value=0)
+
+        with root_context, mock.patch.object(
+                bleachbit, 'options_file', os.path.join(link, 'bleachbit.ini')):
+            with self.assertLogs('bleachbit.Options', level='ERROR'):
+                o = bleachbit.Options.Options()
+            try:
+                read_error = o.read_error
+                self.assertIn('refusing to go through a link', read_error)
+                with self.assertRaises(PermissionError):
+                    o.reset()
+                self.assertEqual(o.read_error, read_error)
+            finally:
+                o.close()
+
+        self.assertEqual(os.listdir(target), ['bleachbit.ini'])
+        with open(filename, 'rb') as handle:
+            self.assertEqual(handle.read(), contents)
 
     def test_reset_keeps_older_bad_files(self):
         """Moving an unreadable file aside keeps older .bad files"""
