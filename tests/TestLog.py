@@ -89,8 +89,24 @@ class LogTestCase(common.BleachbitTestCase):
             self.assertEqual(f.read(), 'previous content\n')
 
     @common.skipUnlessLinux
-    def test_debug_log_parent_symlink(self):
-        """Do not append to or create logs under a symlinked directory."""
+    def test_init_log_debug_log_through_symlinked_directory(self):
+        """An unprivileged user can log through a link such as /home."""
+        target = self.mkdtemp(prefix='target-')
+        nested = self.mkdtemp(dir=target, prefix='nested-')
+        link = os.path.join(self.tempdir, 'linked-home')
+        os.symlink(target, link)
+        path = os.path.join(link, os.path.basename(nested), 'debug.log')
+
+        with mock.patch.object(os, 'geteuid', return_value=1000), \
+                mock.patch.object(sys, 'argv', ['bleachbit', '--debug-log', path]):
+            init_log()
+
+        with open(os.path.join(nested, 'debug.log'), encoding='utf-8') as f:
+            self.assertIn('Debug log file initialized', f.read())
+
+    @common.skipUnlessLinux
+    def test_debug_log_parent_symlink_as_root(self):
+        """As root, do not append to or create logs under a symlinked directory."""
         target = self.mkdtemp(prefix='target-')
         nested = self.mkdtemp(dir=target, prefix='nested-')
         existing = self.write_file(os.path.join(target, 'existing.log'),
@@ -100,7 +116,8 @@ class LogTestCase(common.BleachbitTestCase):
 
         for path in (os.path.join(link, 'existing.log'),
                      os.path.join(link, os.path.basename(nested), 'new.log')):
-            with self.subTest(path=path), self.assertRaises(OSError):
+            with self.subTest(path=path), mock.patch.object(os, 'geteuid', return_value=0), \
+                    self.assertRaises(OSError):
                 NoFollowFileHandler(path, encoding='utf-8').close()
         with open(existing, encoding='utf-8') as f:
             self.assertEqual(f.read(), 'previous content\n')

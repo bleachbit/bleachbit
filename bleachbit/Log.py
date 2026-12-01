@@ -187,12 +187,13 @@ def _open_linux_debug_log(path):
 
 
 class NoFollowFileHandler(logging.FileHandler):
-    """FileHandler that creates the log private and follows no link to it"""
+    """FileHandler that creates a private log and refuses a symlink at the file"""
 
     def _open(self):
         if os.name == 'nt':
             fd = _open_windows_debug_log(self.baseFilename)
-        elif sys.platform.startswith('linux'):
+        elif sys.platform.startswith('linux') and os.geteuid() == 0:
+            # A parent symlink could redirect a privileged write.
             fd = _open_linux_debug_log(self.baseFilename)
         else:
             flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | \
