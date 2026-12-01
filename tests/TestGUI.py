@@ -691,6 +691,51 @@ class GUITestCase(common.BleachbitTestCase):
         for obj in test_files_dirs:
             self.assertNotExists(obj)
 
+    def test_shred_quit_cancel_preserves_unread_settings(self):
+        """Cancel keeps the window and the unread settings file intact"""
+        gui = self.get_window()
+        self.refresh_gui()
+        config_dir = self.mkdtemp()
+        contents = b'settings without a section header\n'
+        config_file = self.write_file(
+            os.path.join(config_dir, 'bleachbit.ini'), contents)
+        self.addCleanup(backends.pop, '_gui', None)
+        dialog = mock.Mock()
+        dialog.run.return_value = Gtk.ResponseType.CANCEL
+
+        with mock.patch.object(bleachbit, 'options_dir', config_dir), \
+                mock.patch.object(bleachbit, 'options_file', config_file), \
+                mock.patch.object(gui, '_quit_after_worker', False), \
+                mock.patch.object(gui, '_build_read_error_dialog', return_value=dialog), \
+                mock.patch.object(gui, 'destroy') as destroy:
+            with self.assertLogs('bleachbit.Options', level='ERROR'):
+                options.restore()
+            options.set('expert_mode', True)
+            options.set('delete_confirmation', False)
+            self.app.cb_shred_quit(None, None)
+            self.refresh_gui()
+
+            dialog.run.assert_called_once_with()
+            with open(config_file, 'rb') as config:
+                self.assertEqual(contents, config.read())
+            destroy.assert_not_called()
+            self.assertNotIn('_gui', backends)
+
+    def test_shred_quit_does_not_quit_after_worker_setup_error(self):
+        """A worker setup failure also prevents quitting and rebuilding settings"""
+        self.refresh_gui()
+        options.set('expert_mode', True)
+        options.set('delete_confirmation', False)
+        self.addCleanup(backends.pop, '_gui', None)
+        with mock.patch('bleachbit.Worker.Worker', side_effect=RuntimeError), \
+                mock.patch.object(self.app, 'quit') as quit_app, \
+                mock.patch.object(self.get_window(), '_quit_after_worker', False), \
+                self.assertLogs('bleachbit.GUI', level='ERROR'):
+            self.app.cb_shred_quit(None, None)
+            self.refresh_gui()
+            quit_app.assert_not_called()
+            self.assertNotIn('_gui', backends)
+
     def test_shred_quit_destroys_window_when_config_rebuild_fails(self):
         """An error rebuilding settings after shredding must not prevent quit"""
         with mock.patch('bleachbit.Options.init_configuration',
@@ -1024,7 +1069,7 @@ class GUITestCase(common.BleachbitTestCase):
         self.addCleanup(backends.pop, '_gui', None)
         worker = mock.Mock()
         with mock.patch.object(gui, 'worker', worker, create=True), \
-                mock.patch.object(gui, 'preview_or_run_operations'), \
+                mock.patch.object(gui, 'preview_or_run_operations', return_value=True), \
                 mock.patch.object(gui, '_confirm_delete', return_value=True), \
                 mock.patch('bleachbit.GuiWindow.sys.exit') as mock_exit:
             self.assertTrue(gui.shred_paths([self.tempdir],

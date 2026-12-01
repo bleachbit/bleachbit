@@ -265,10 +265,8 @@ class Bleachbit(Gtk.Application):
         else:
             paths.extend(_settings_paths(bleachbit.options_dir))
 
-        # prompt the user to confirm
         if not GUI.shred_paths(self._window, paths, shred_settings=True):
-            logger.debug('user aborted shred')
-            # aborted
+            logger.debug('Settings shred did not start')
             return
 
         # Quit the application through the idle loop to allow the worker

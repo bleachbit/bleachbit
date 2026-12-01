@@ -633,12 +633,16 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         5. Shred application settings and quit.
         6. Integration with the Windows Explorer context menu.
 
-        When shred_settings=True, the caller checks if the user confirmed to delete,
-        so return True or False, depending on the user's confirmation.
+        When shred_settings=True, return whether the deletion worker was queued.
 
         Otherwise, return False to remove from idle queue.
         """
         if self.refuse_if_busy():
+            return False
+        # Resolve the read error before registering a temporary cleaner:
+        # the dialog runs a nested GTK main loop.
+        if options.read_error and (
+                not self._resolve_settings_read_error() or self.refuse_if_busy()):
             return False
         # create a temporary cleaner object
         backends['_gui'] = Cleaner.create_simple_cleaner(paths)
@@ -647,7 +651,9 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         # If no confirmation is requested, skip the preview.
         if self._delete_confirmation_required():
-            self.preview_or_run_operations(False, operations)
+            if not self.preview_or_run_operations(False, operations):
+                backends.pop('_gui', None)
+                return False
             preview = self.worker
             # Set the pending flag before the confirmation dialog because
             # the dialog runs a nested GTK main loop in which the preview
@@ -676,7 +682,11 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         # Either confirmation was not required or user approved, so
         # continue with deletion.
-        self.preview_or_run_operations(True, operations)
+        if not self.preview_or_run_operations(True, operations):
+            # Clearing the clipboard can dispatch events that start a worker.
+            if self._worker_source is None:
+                backends.pop('_gui', None)
+            return False
         if shred_settings:
             # Exiting in worker_done() would skip the caller's config rebuild
             self._quit_after_worker = True
@@ -859,12 +869,12 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         return filtered
 
     def preview_or_run_operations(self, really_delete, operations=None):
-        """Preview operations or run operations (delete files)"""
+        """Queue a preview or deletion worker, returning whether it was queued"""
 
         assert isinstance(really_delete, bool)
         if self._worker_source is not None:
             self.refuse_if_busy()
-            return
+            return False
         from bleachbit import Worker
         self.start_time = None
         if not operations:
@@ -879,12 +889,12 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                 # the preview or clean button without selecting any cleaner options.
                 _("You must select an operation"),
                 Gtk.MessageType.ERROR)
-            return
+            return False
         if really_delete and options.read_error:
             # Backstop for destructive operations that skip the
             # confirmation dialog, such as wiping empty space.
             if not self._resolve_settings_read_error():
-                return
+                return False
         try:
             self.set_sensitive(False)
             self.textbuffer.set_text("")
@@ -894,17 +904,18 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             if not operations:
                 self.set_sensitive(True)
                 self.progressbar.hide()
-                return
+                return False
             self.worker = Worker.Worker(self, really_delete, operations)
         except Exception:
             logger.exception('Error in Worker()')
             self.set_sensitive(True)
             self.progressbar.hide()
-        else:
-            self.start_time = time.time()
-            self._worker_run = self.worker.run()
-            self._worker_source = GLib.idle_add(self._step_worker,
-                                                self._worker_run)
+            return False
+        self.start_time = time.time()
+        self._worker_run = self.worker.run()
+        self._worker_source = GLib.idle_add(self._step_worker,
+                                            self._worker_run)
+        return True
 
     def _step_worker(self, worker_run):
         """Run the worker up to its next yield"""
