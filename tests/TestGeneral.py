@@ -179,7 +179,7 @@ class GeneralTestCase(common.BleachbitTestCase):
                         'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP',
                         'PYTHONEXECUTABLE', 'PYTHONUSERBASE',
                         'PYTHONPYCACHEPREFIX', 'PYTHONINSPECT',
-                        'PYTHONBREAKPOINT', 'PYTHONPLATLIBDIR',
+                        'PYTHONBREAKPOINT', 'PYTHONPLATLIBDIR', 'PYTHONWARNINGS',
                         'BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'IFS',
                         'PERL5LIB', 'PERLLIB', 'PERL5OPT', 'PERL5DB',
                         'PERLDB_OPTS', 'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS',

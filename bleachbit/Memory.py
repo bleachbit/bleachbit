@@ -184,9 +184,8 @@ def enable_swap_linux(proc_swaps, identities=None):
 def make_self_oom_target_linux(uid=None):
     """Make the current process the primary target for Linux out-of-memory killer
 
-    The optional ``uid`` avoids relying on environment variables such as
-    SUDO_UID, which systemd-run does not forward to transient units by
-    default. When ``uid`` is None, the real user ID is looked up as before.
+    The optional ``uid`` lets the parent pass the real user ID it looked up.
+    When ``uid`` is None, the current process looks it up.
     """
     path = f'/proc/{os.getpid()}/oom_score_adj'
     if os.path.exists(path):
@@ -234,15 +233,13 @@ def fill_memory_linux():
 def _memory_child_script(real_uid):
     """Return the Python source executed by the memory-wiping child process
 
-    The child makes itself the OOM target and fills memory. ``real_uid`` is
-    passed explicitly because systemd-run does not forward the caller's
-    environment (e.g. SUDO_UID) to transient units. When ``real_uid`` is
-    None the child re-derives it via ``General.get_real_uid()``, which
-    inside a systemd scope typically resolves to 0 (root) and skips the
-    privilege drop -- this is acceptable because the scope already runs
-    with the caller's credentials.
+    The first argument is the BleachBit package's parent directory, which
+    isolated Python would not otherwise search in a source checkout or
+    a share-directory install.
     """
     return (
+        "import sys; "
+        "sys.path.insert(0, sys.argv[1]); "
         "from bleachbit.Memory import make_self_oom_target_linux, "
         "fill_memory_linux; "
         f"make_self_oom_target_linux({real_uid!r}); "
@@ -271,13 +268,10 @@ def _run_memory_child_systemd_scope():
         real_uid = General.get_real_uid()
     except Exception:
         real_uid = None
-    # This child runs Python as root, so keep an inherited PATH/LD_*/PYTHONPATH
-    # from redirecting it. sanitize_root_env drops LD_* and unsafe PATH entries;
-    # PYTHONPATH is set to only our package's parent (enough to import
-    # bleachbit) rather than appending the inherited value.
+    # Sanitize the environment for systemd-run itself. Use -I for the Python
+    # child so it ignores PYTHON* settings, the user site, and the implicit cwd.
     pkg_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = General.sanitize_root_env(os.environ.copy())
-    env['PYTHONPATH'] = pkg_parent
     # The child is launched via "python -c", so it cannot see --debug in
     # sys.argv. Forward the parent's debug state via an environment variable
     # so the child's logger (initialized on import) matches the parent's.
@@ -289,14 +283,13 @@ def _run_memory_child_systemd_scope():
         systemd_run, '--scope', '--collect', '--quiet',
         f'--unit=bleachbit-wipe-memory-{os.getpid()}',
         '--property=OOMPolicy=kill',
-        '--', sys.executable, '-c', _memory_child_script(real_uid),
+        '--', sys.executable, '-I', '-c', _memory_child_script(real_uid),
+        pkg_parent,
     ]
 
     def run_scope(scope_args):
         logger.debug('Running command: %s', ' '.join(scope_args))
         try:
-            # cwd=pkg_parent so "python -c"'s implicit '' sys.path entry
-            # resolves there, not an attacker-controlled working directory.
             return subprocess.run(
                 scope_args, env=env, cwd=pkg_parent,
                 capture_output=True, text=True, check=False)

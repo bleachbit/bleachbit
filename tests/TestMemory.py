@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from unittest import mock
 
 from tests import common
-from bleachbit import General, logger
+from bleachbit import General, Memory, logger
 from bleachbit.FileUtilities import exe_exists
 from bleachbit.Memory import (
     _fstab_swap_options,
@@ -255,29 +255,28 @@ Swapouts:                              20258188.
     @common.skipIfWindows
     def test_check_swap_file(self):
         """A swap file must be root's and in a root-safe directory"""
-        from bleachbit import Memory as memory_module
         swapfile = self.write_file('swapfile', b'\0' * 4096)
         # owned by the test user, in the test user's directory
         with self.assertRaises(RuntimeError):
-            memory_module._check_swap_file(swapfile)
+            Memory._check_swap_file(swapfile)
         with self.assertRaisesRegex(RuntimeError, 'swap path is missing'):
-            memory_module._check_swap_file(
+            Memory._check_swap_file(
                 os.path.join(self.tempdir, 'missing'))
         # a device node as it is
         if os.path.exists('/dev/null'):
             with mock.patch('bleachbit.Memory.stat.S_ISBLK',
                             return_value=True):
-                memory_module._check_swap_file('/dev/null')
+                Memory._check_swap_file('/dev/null')
         root_file = os.stat_result((0o100600, 0, 0, 1, 0, 0, 4096, 0, 0, 0))
         with mock.patch('os.lstat', return_value=root_file), \
                 mock.patch('bleachbit.General._path_dir_is_root_safe',
                            return_value=True):
-            memory_module._check_swap_file(swapfile)
+            Memory._check_swap_file(swapfile)
         with mock.patch('os.lstat', return_value=root_file), \
                 mock.patch('bleachbit.General._path_dir_is_root_safe',
                            return_value=False):
             with self.assertRaises(RuntimeError):
-                memory_module._check_swap_file(swapfile)
+                Memory._check_swap_file(swapfile)
 
     def test_get_swap_uuid(self):
         """Test for method get_swap_uuid"""
@@ -780,32 +779,26 @@ Swapouts:                              20258188.
         self.assertEqual(len(unit_args), 1)
         self.assertIn(f'bleachbit-wipe-memory-{os.getpid()}', unit_args[0])
 
-    @common.skipIfWindows
-    def test_run_memory_child_systemd_scope_sanitizes_env(self):
-        """The root child gets a fixed PYTHONPATH and a safe cwd, not the inherited env"""
-        import bleachbit.Memory as Memory_mod
+    @common.skipUnlessLinux
+    def test_run_memory_child_systemd_scope_isolates_python(self):
+        """Use isolated Python with an explicit package path and a scrubbed env."""
         pkg_parent = os.path.dirname(
-            os.path.dirname(os.path.abspath(Memory_mod.__file__)))
-        captured = {}
-
-        # pylint: disable-next=unused-argument
-        def fake_run(args, env=None, **kwargs):
-            captured['env'] = env
-            captured['kwargs'] = kwargs
-            proc = mock.Mock()
-            proc.returncode = 0
-            proc.stderr = ''
-            return proc
-
-        with self._mock_systemd_scope_common():
-            with mock.patch.dict(os.environ,
-                                 {'PYTHONPATH': '/tmp/attacker'}):
-                with mock.patch('bleachbit.Memory.subprocess.run',
-                                side_effect=fake_run):
-                    _run_memory_child_systemd_scope()
-        self.assertEqual(captured['env']['PYTHONPATH'], pkg_parent)
-        self.assertNotIn('/tmp/attacker', captured['env']['PYTHONPATH'])
-        self.assertEqual(captured['kwargs'].get('cwd'), pkg_parent)
+            os.path.dirname(os.path.abspath(Memory.__file__)))
+        inherited = {'PYTHONPATH': self.tempdir, 'PYTHONWARNINGS': 'error'}
+        with self._mock_systemd_scope_common(), \
+                mock.patch('os.geteuid', return_value=0), \
+                mock.patch.dict(os.environ, inherited), \
+                mock.patch('bleachbit.Memory.subprocess.run',
+                           return_value=mock.Mock(returncode=0)) as mock_run:
+            self.assertEqual(_run_memory_child_systemd_scope(), 0)
+        args = mock_run.call_args.args[0]
+        python_args = args[args.index('--') + 1:]
+        self.assertEqual(python_args[:3], [sys.executable, '-I', '-c'])
+        self.assertEqual(python_args[4:], [pkg_parent])
+        env = mock_run.call_args.kwargs['env']
+        self.assertNotIn('PYTHONPATH', env)
+        self.assertNotIn('PYTHONWARNINGS', env)
+        self.assertEqual(env['BLEACHBIT_DEBUG'], '1')
 
     @common.skipIfWindows
     def test_run_memory_child_systemd_scope_signal(self):
