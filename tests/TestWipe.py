@@ -287,6 +287,20 @@ class WipeTestCase(common.BleachbitTestCase):
                 wipe_contents(filename)
         self.assertEqual(os.path.getsize(filename), 0)
 
+    @common.skipUnlessWindows
+    def test_wipe_contents_windows_admin_unsupported_file_system(self):
+        """On a file system file_wipe() refuses, wipe_contents() overwrites and truncates"""
+        filename = self.write_file('wipe_contents_refs', b'abc')
+        with mock.patch('bleachbit.Wipe.IsUserAnAdmin', return_value=True), \
+                mock.patch('bleachbit.WindowsWipe.GetVolumeInformation',
+                           return_value=('', 0, 255, 0, 'ReFS')), \
+                mock.patch('bleachbit.Wipe.wipe_write',
+                           wraps=Wipe.wipe_write) as mock_wipe_write:
+            with self.assertWarns(UserWarning):
+                wipe_contents(filename)
+        mock_wipe_write.assert_called_once_with(filename)
+        self.assertEqual(os.path.getsize(filename), 0)
+
     def wipe_name_helper(self, filename):
         """Helper for test_wipe_name()"""
 

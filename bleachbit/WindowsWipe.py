@@ -610,6 +610,9 @@ def volume_from_file(file_name):
 class UnsupportedFileSystemError(Exception):
     """An exception for an unsupported file system"""
 
+
+_SUPPORTED_FILE_SYSTEMS = frozenset(('NTFS', 'FAT', 'FAT32', 'EXFAT'))
+
 # Given a volume, get the relevant volume information.
 # We are interested in:
 # First call: Drive Name; Max Path; File System.
@@ -643,11 +646,11 @@ def get_volume_information(volume):
             raise UnsupportedFileSystemError(
                 f"This file is on {error_reason} and can't be wiped.")
 
-    # Only NTFS and FAT variations are supported.
-    # UDF (file system for CD-RW etc) is not supported.
-    if result1[4].upper() == "UDF":
+    # Only NTFS and FAT variations are supported. ReFS can report clusters
+    # that are not allocated yet and has no NTFS compression.
+    if result1[4].upper() not in _SUPPORTED_FILE_SYSTEMS:
         raise UnsupportedFileSystemError(
-            "This file system (UDF) is not supported.")
+            f"This file system ({result1[4]}) is not supported.")
 
     volume_info = namedtuple('VolumeInfo', [
         'drive_name', 'max_path', 'file_system',
