@@ -36,7 +36,7 @@ $themes_dir = Join-Path $python_home "share\themes"
 $python_exists = Test-Path "$python_home\python.exe"
 # location of this .ps1 script
 $script_dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$base_download_url = "https://github.com/bleachbit/pygtkwin/releases/download/v2026-12-01/"
+$base_download_url = "https://github.com/XhmikosR/pygtkwin/releases/download/v2026-12-10-b1-python314/"
 
 function Assert-FileHash($Path, $Expected) {
     $actual = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
@@ -109,7 +109,7 @@ if (-not (Test-Path $GTK_ARCHIVE_FN)) {
 } else {
     Write-Host "Python and GTK+ are already downloaded."
 }
-Assert-FileHash $GTK_ARCHIVE_FN "b49f62b2e66bae23c20d18b1c6df6a46d46541b5afb5c3fddb75eaf6f3245637"
+Assert-FileHash $GTK_ARCHIVE_FN "1b59ada232b184c29af983ec8a125aa644e94ae946d7d242776a60741b4e72e4"
 
 if (-not (Test-Path $python_home\python.exe)) {
     Write-Host "Unpacking Python and GTK+..."
@@ -242,14 +242,14 @@ if (-not $python_exists) {
     }
 }
 
-$PYGOBJECT_FN = "pygobject-3.58.1-cp312-cp312-win32.whl"
+$PYGOBJECT_FN = "pygobject-3.58.1-cp314-cp314-win32.whl"
 if (-not (Test-Path $PYGOBJECT_FN)) {
     Write-Host "Downloading PyGObject..."
     Invoke-WebRequest -Uri "$base_download_url/$PYGOBJECT_FN" -OutFile "$PYGOBJECT_FN"
 } else {
     Write-Host "PyGObject is already downloaded."
 }
-Assert-FileHash $PYGOBJECT_FN "6e39d12f8c345fc52cb5049078a95edd96ef47860debc7eadd14ab0c399a262f"
+Assert-FileHash $PYGOBJECT_FN "857cf2eea41d799e32aabdebc525e14e7c8455e7e38b347231f16c8c29eb39a4"
 
 if (-not $python_exists) {
     Write-Host "pip install $PYGOBJECT_FN..."
