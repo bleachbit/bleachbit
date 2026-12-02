@@ -658,7 +658,7 @@ def build():
     copy_file('windows\\bleachbit.ico', 'dist\\share\\bleachbit.ico')
     for dll in glob.glob('*.dll', root_dir=GTK_LIBDIR):
         copy_file(os.path.join(GTK_LIBDIR, dll), 'dist\\' + dll)
-    # The psutil abi3 wheel links against python3.dll instead of python312.dll.
+    # The psutil abi3 wheel links against python3.dll instead of python314.dll.
     # Check that we bundle it, even if the build environment can load a copy.
     assert_exist('dist\\python3.dll',
                  'python3.dll is required by the psutil abi3 wheel')
@@ -926,6 +926,7 @@ def repack_library(settings):
     # Prune unneeded codecs from the encodings package.
     encodings_keep_list = (
         '__init__', 'aliases',
+        '_win_cp_codecs',  # imported by encodings on Windows since Python 3.14
         'cp*',  # every Windows ANSI codepage
         'utf_8', 'utf_8_sig',
         'utf_16', 'utf_16_le', 'utf_16_be',
