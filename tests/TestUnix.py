@@ -12,6 +12,7 @@ Test case for module Unix
 # pylint: disable=protected-access
 
 from unittest import mock
+import errno
 import os
 import posixpath
 import random
@@ -22,7 +23,8 @@ import unittest
 from xml.dom.minidom import parseString
 
 from tests import common
-from bleachbit import General, logger
+from bleachbit import General, IS_MAC, logger
+from bleachbit.Cleaner import System
 from bleachbit.FileUtilities import children_in_directory, exe_exists, getsize
 from bleachbit.VFS import ListVFS
 from bleachbit.Unix import (
@@ -347,6 +349,121 @@ class UnixTestCase(common.BleachbitTestCase):
                 result, msg=f"Expected is_broken_xdg_desktop({filename}) to return True, but got {result}")
             mock_logger.assert_called()
             mock_logger.reset_mock()
+
+    @common.skipIfWindows
+    @mock.patch('bleachbit.Unix.logger.info')
+    def test_is_broken_xdg_desktop_unreadable(self, mock_logger):
+        """is_broken_xdg_desktop() reports a .desktop file it cannot read
+
+        https://github.com/bleachbit/bleachbit/issues/2579
+        """
+        with tempfile.TemporaryDirectory(prefix='bleachbit-xdg-') as dirname:
+            dangling = os.path.join(dirname, 'dangling.desktop')
+            os.symlink(os.path.join(dirname, 'missing.desktop'), dangling)
+            directory = os.path.join(dirname, 'directory.desktop')
+            os.mkdir(directory)
+            for pathname in (dangling, directory):
+                with self.subTest(pathname=pathname):
+                    mock_logger.reset_mock()
+                    self.assertTrue(is_broken_xdg_desktop(pathname))
+                    mock_logger.assert_called_once_with(
+                        "is_broken_xdg_menu: cannot read file: '%s'", pathname)
+
+            # root can open any file, so simulate a missing read permission.
+            denied = os.path.join(dirname, 'denied.desktop')
+            with open(denied, 'w', encoding='utf-8') as f:
+                f.write('[Desktop Entry]\n')
+
+            def deny(filename, *args, **kwargs):
+                if filename == denied:
+                    raise PermissionError(
+                        errno.EACCES, os.strerror(errno.EACCES), filename)
+                return open(filename, *args, **kwargs)
+
+            with mock.patch('bleachbit.Unix.open', side_effect=deny, create=True) as mock_open:
+                mock_logger.reset_mock()
+                self.assertTrue(is_broken_xdg_desktop(denied))
+                mock_logger.assert_called_once_with(
+                    "is_broken_xdg_menu: cannot read file: '%s'", denied)
+                mock_open.assert_called_once()
+                self.assertEqual(mock_open.call_args.args[0], denied)
+
+            # A readable file without the section keeps its own message.
+            empty = os.path.join(dirname, 'empty.desktop')
+            with open(empty, 'w', encoding='utf-8'):
+                pass
+            mock_logger.reset_mock()
+            self.assertTrue(is_broken_xdg_desktop(empty))
+            mock_logger.assert_called_once_with(
+                "is_broken_xdg_menu: missing required section 'Desktop Entry': '%s'", empty)
+
+    @common.skipIfWindows
+    @mock.patch('bleachbit.Unix.logger.info')
+    def test_is_broken_xdg_desktop_read_error(self, mock_logger):
+        """is_broken_xdg_desktop() keeps an entry whose read failed part way
+
+        The error may come before or after the parser reaches the
+        [Desktop Entry] header. Before Python 3.11 the values of a section
+        parsed before the error are also left as lists.
+        """
+
+        class FailAfterLines:
+            """Text file that raises EIO after yielding its first lines"""
+
+            def __init__(self, fileobj, count):
+                self.fileobj = fileobj
+                self.count = count
+                self.failed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc_info):
+                self.fileobj.close()
+
+            def __iter__(self):
+                for _, line in zip(range(self.count), self.fileobj):
+                    yield line
+                self.failed = True
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+        def fail_after(pathname, count, streams):
+            def open_then_fail(filename, *args, **kwargs):
+                # pylint: disable-next=consider-using-with
+                fileobj = open(filename, *args, **kwargs)
+                if filename != pathname:
+                    return fileobj
+                stream = FailAfterLines(fileobj, count)
+                streams.append(stream)
+                return stream
+            return open_then_fail
+
+        system = System()
+        with tempfile.TemporaryDirectory(prefix='bleachbit-xdg-') as dirname:
+            pathname = os.path.join(dirname, 'link.desktop')
+            with open(pathname, 'w', encoding='utf-8') as f:
+                f.write('# Example launcher\n[Desktop Entry]\nType=Link\n'
+                        'Name=Example\nURL=https://www.bleachbit.org/\n')
+            for count, desc in ((0, 'nothing'),
+                                (1, 'leading comment'),
+                                (2, 'section header'),
+                                (3, 'header and Type'),
+                                (5, 'complete entry')):
+                streams = []
+                with self.subTest(read_before_error=desc), \
+                        mock.patch('bleachbit.Unix.open', side_effect=fail_after(pathname, count, streams), create=True), \
+                        mock.patch('bleachbit.Cleaner.MENU_DIRS', (dirname,)):
+                    mock_logger.reset_mock()
+                    self.assertFalse(is_broken_xdg_desktop(pathname))
+                    mock_logger.assert_not_called()
+                    self.assertEqual(len(streams), 1)
+                    self.assertTrue(streams[0].failed)
+                    commands = list(system.get_commands('desktop_entry'))
+                    self.assertEqual(commands, [])
+                    # The cleaner checks .desktop files except on macOS.
+                    self.assertEqual(len(streams), 1 if IS_MAC else 2)
+                    self.assertTrue(all(stream.failed for stream in streams))
+            self.assertTrue(os.path.exists(pathname))
 
     def test_is_unregistered_mime_without_gio(self):
         """is_unregistered_mime() when GtkShim has no Gio (no display)"""
