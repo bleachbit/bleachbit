@@ -152,6 +152,7 @@ jobs:
         with:
           name: windows-build-${{ steps.revision.outputs.version }}
           if-no-files-found: error
+          retention-days: 3
           # The installer and the portable zip are already compressed
           compression-level: 0
           path: |
@@ -164,6 +165,7 @@ jobs:
         with:
           name: windows-build-english-${{ steps.revision.outputs.version }}
           if-no-files-found: error
+          retention-days: 3
           compression-level: 0
           path: |
             BleachBit-*-setup-English.exe
