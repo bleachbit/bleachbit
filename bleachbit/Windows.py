@@ -54,6 +54,7 @@ _kernel32 = ctypes.WinDLL(
     'kernel32', use_last_error=True) if IS_WINDOWS else None
 _user32 = ctypes.WinDLL('user32', use_last_error=True) if IS_WINDOWS else None
 _gdi32 = ctypes.WinDLL('gdi32', use_last_error=True) if IS_WINDOWS else None
+_ntdll = ctypes.WinDLL('ntdll') if IS_WINDOWS else None
 
 if IS_WINDOWS:
     import winreg
@@ -107,6 +108,17 @@ class _POINT(ctypes.Structure):
 
 class _SIZE(ctypes.Structure):
     _fields_ = [('cx', wintypes.LONG), ('cy', wintypes.LONG)]
+
+
+class _OSVERSIONINFOW(ctypes.Structure):
+    _fields_ = [
+        ('dwOSVersionInfoSize', wintypes.DWORD),
+        ('dwMajorVersion', wintypes.DWORD),
+        ('dwMinorVersion', wintypes.DWORD),
+        ('dwBuildNumber', wintypes.DWORD),
+        ('dwPlatformId', wintypes.DWORD),
+        ('szCSDVersion', wintypes.WCHAR * 128),
+    ]
 
 
 class _BLENDFUNCTION(ctypes.Structure):
@@ -1280,10 +1292,21 @@ def get_recycle_bin():
 
 @functools.lru_cache(maxsize=None)
 def get_windows_version():
-    """Get the Windows major and minor version in a decimal like 10.0"""
-    v = win32api.GetVersionEx(0)
-    vstr = '%d.%d' % (v[0], v[1])
-    return Decimal(vstr)
+    """Get the Windows major and minor version in a decimal like 10.0
+
+    GetVersionEx() depends on the exe manifest and reports 6.2 without
+    one, so ask RtlGetVersion() instead.
+    """
+    rtl_get_version = _ntdll.RtlGetVersion
+    rtl_get_version.argtypes = [ctypes.POINTER(_OSVERSIONINFOW)]
+    rtl_get_version.restype = ctypes.c_long
+    info = _OSVERSIONINFOW()
+    info.dwOSVersionInfoSize = ctypes.sizeof(info)
+    status = rtl_get_version(ctypes.byref(info))
+    if status != 0:
+        raise OSError(
+            f'RtlGetVersion() failed with NTSTATUS {status & 0xFFFFFFFF:#010x}')
+    return Decimal(f'{info.dwMajorVersion}.{info.dwMinorVersion}')
 
 
 def is_junction(path):

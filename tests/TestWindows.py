@@ -1569,6 +1569,18 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.assertGreaterEqual(v, 5.1)
         self.assertGreater(v, 5)
         self.assertIsInstance(v, Decimal)
+        # platform asks WMI or "ver", neither of which goes through the manifest
+        self.assertEqual(v, parse_windows_build(platform.version()))
+
+    def test_get_windows_version_failure(self):
+        """get_windows_version raises when RtlGetVersion fails"""
+        get_windows_version.cache_clear()
+        self.addCleanup(get_windows_version.cache_clear)
+        ntdll = mock.Mock()
+        ntdll.RtlGetVersion.return_value = -0x3fffffff  # STATUS_UNSUCCESSFUL
+        with mock.patch('bleachbit.Windows._ntdll', ntdll):
+            with self.assertRaisesRegex(OSError, '0xc0000001'):
+                get_windows_version()
 
     @pytest.mark.xdist_group('recycle-bin')
     def test_empty_recycle_bin(self):
