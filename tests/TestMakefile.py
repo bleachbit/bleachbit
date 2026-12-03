@@ -223,6 +223,35 @@ class MakefileTestCase(common.BleachbitTestCase):
                       encoding='utf-8') as f:
                 self.assertEqual(f.readline(), f'#!{odd_python}\n')
 
+        # the launcher is staged in bindir, never in TMPDIR, and cleaned up
+        stage_tgt_dir = os.path.join(self.tempdir, 'install-stage')
+        # rel_env without the relative PATH: no make variables from outside
+        stage_env = dict(rel_env, PATH=os.environ['PATH'],
+                         TMPDIR=os.path.join(self.tempdir, 'no-such-dir'))
+        proc = subprocess.run(
+            [make_exe, 'install', 'DESTDIR=' + stage_tgt_dir],
+            env=stage_env, capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(
+            os.listdir(os.path.join(stage_tgt_dir, 'usr/local/bin')),
+            ['bleachbit'])
+
+        # a default ACL on bindir must not leave the staged file read-only
+        acl_tgt_dir = os.path.join(self.tempdir, 'install-acl')
+        acl_bin_dir = os.path.join(acl_tgt_dir, 'usr/local/bin')
+        os.makedirs(acl_bin_dir)
+        # root ignores the missing write bit, so only a user run shows it
+        # pylint: disable-next=no-member
+        acl_set = (exe_exists('setfacl') and os.geteuid() != 0 and
+                   run_external(['setfacl', '-d', '-m', 'u::r-x',
+                                 acl_bin_dir])[0] == 0)
+        if acl_set:
+            proc = subprocess.run(
+                [make_exe, 'install', 'DESTDIR=' + acl_tgt_dir],
+                env=stage_env, capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(os.listdir(acl_bin_dir), ['bleachbit'])
+
         # a symlinked launcher must be replaced, not written through
         link_tgt_dir = os.path.join(self.tempdir, 'install-link')
         link_bin_dir = os.path.join(link_tgt_dir, 'usr/local/bin')
