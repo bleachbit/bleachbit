@@ -253,6 +253,30 @@ def assert_execute_comms_check():
                    'FIVE BY FIVE')
 
 
+def assert_execute_windows_version():
+    """Check the exe manifest lets Windows report its real version"""
+    logger.info('Checking bleachbit_console.exe sees the real Windows version')
+    args = [r'dist\bleachbit_console.exe', '--sysinfo', '--no-uac']
+    output = subprocess.check_output(
+        args, stderr=subprocess.STDOUT, timeout=120).decode(SetupEncoding)
+
+    def find(key):
+        match = re.search(rf'^{re.escape(key)} = (\d+\.\d+)', output, re.M)
+        if not match:
+            raise RuntimeError(
+                f'{key} not found in --sysinfo output:\n{output}')
+        return match.group(1)
+
+    # platform asks WMI or "ver", which don't go through the exe manifest
+    real = find('platform.uname().version')
+    for key in ('sys.getwindowsversion()', 'get_windows_version()'):
+        reported = find(key)
+        if reported != real:
+            raise RuntimeError(
+                f'{key} is {reported} in the exe but the real version is '
+                f'{real}. Check the manifest in windows/bleachbit.manifest.')
+
+
 def run_cmd(cmd, check=True, log_cmd=True, env=None):
     """Run a command and log the output
 
@@ -979,6 +1003,7 @@ def shrink(settings):
     # After all the shrink changes, check that the app still works.
     assert_execute_console()
     assert_execute_comms_check()
+    assert_execute_windows_version()
 
 
 def rebuild_loaders_cache():
