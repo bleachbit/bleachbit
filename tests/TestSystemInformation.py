@@ -32,6 +32,10 @@ class SystemInformationTestCase(common.BleachbitTestCase):
         # at least it does not crash
         ret = get_system_information()
         self.assertIsString(ret)
+        if bleachbit.IS_WINDOWS:
+            self.assertRegex(ret, r'(?m)^get_windows_version\(\) = \d+\.\d+$')
+            self.assertRegex(
+                ret, r'(?m)^sys\.getwindowsversion\(\) = \d+\.\d+\.\d+$')
 
     def test_get_system_information_mac_version_name(self):
         """macOS dropped the '10.' version prefix starting with 11
