@@ -102,8 +102,11 @@ class GUITestCase(common.BleachbitTestCase):
 
     @classmethod
     def refresh_gui(cls, delay=0):
-        while Gtk.events_pending():
-            Gtk.main_iteration_do(blocking=False)
+        # GLib.MainContext avoids the PyGObject Gtk.main_iteration_do
+        # override, which triggers a DeprecationWarning on Python 3.15
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
         time.sleep(delay)
 
     @classmethod
