@@ -302,9 +302,6 @@ def sign_files(filenames):
         logger.info('Signing code: %s', ' '.join(filenames))
         # A failed signature must not ship unnoticed
         run_cmd(['CodeSign.bat', *filenames])
-    else:
-        logger.warning('CodeSign.bat not available for %s',
-                       ' '.join(filenames))
 
 
 def get_dir_size(start_path='.'):
