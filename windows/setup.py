@@ -476,7 +476,7 @@ def environment_check():
         NSIS_EXE, 'NSIS executable not found: will try to build portable BleachBit')
 
     logger.info('Checking for 7-Zip')
-    check_exist(SZ_EXE, '7-Zip executable not found')
+    assert_exist(SZ_EXE)
 
 
 def build_py2exe():
@@ -904,10 +904,6 @@ def delete_foreign_cleaners():
 
 def repack_library(settings):
     """Prune library.zip and repack it stored, so imports skip inflate"""
-    if not os.path.exists(SZ_EXE):
-        logger.warning('%s does not exist', SZ_EXE)
-        return
-
     logger.info('Repacking library.zip with 7-Zip')
 
     # extract library.zip
@@ -1158,14 +1154,11 @@ def package_installer(settings, nsi_path=r'windows\bleachbit.nsi'):
         # English-only installer skipped (e.g., non-tag CI build).
         sign_files((exe_name_multilang,))
 
-    if os.path.exists(SZ_EXE):
-        logger.info('Zipping installer')
-        # The archive does not have the folder name.
-        infile = f'{ROOT_DIR}\\{exe_name_multilang}'
-        outfile = os.path.splitext(infile)[0] + '.zip'
-        archive(infile, outfile, settings)
-    else:
-        logger.warning('%s does not exist', SZ_EXE)
+    logger.info('Zipping installer')
+    # The archive does not have the folder name.
+    infile = f'{ROOT_DIR}\\{exe_name_multilang}'
+    outfile = os.path.splitext(infile)[0] + '.zip'
+    archive(infile, outfile, settings)
 
 
 def main():
