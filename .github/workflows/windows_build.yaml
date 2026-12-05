@@ -133,11 +133,12 @@ jobs:
         # and the English-only installer).
         env:
           SETUP_ARGS: ${{ github.event_name == 'pull_request' && 'fast' || (github.ref_type == 'tag' && 'max-effort' || '') }}
+        # cmd runs on after a failure and only the last exit code counts
         run: |
           set PATH=%MSYS_BIN%;%PATH%
-          "%PYTHON_EXE%" -u -m windows.setup %SETUP_ARGS%
-          move windows\BleachBit*.exe .
-          move windows\BleachBit*.zip .
+          "%PYTHON_EXE%" -u -m windows.setup %SETUP_ARGS% || exit /b
+          move windows\BleachBit*.exe . >nul || exit /b
+          move windows\BleachBit*.zip . >nul
 
       - name: Show artifact sizes and hashes
         shell: pwsh
