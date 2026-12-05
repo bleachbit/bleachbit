@@ -302,9 +302,6 @@ def sign_files(filenames):
         logger.info('Signing code: %s', ' '.join(filenames))
         # A failed signature must not ship unnoticed
         run_cmd(['CodeSign.bat', *filenames])
-    else:
-        logger.warning('CodeSign.bat not available for %s',
-                       ' '.join(filenames))
 
 
 def get_dir_size(start_path='.'):
@@ -451,7 +448,7 @@ def environment_check():
         NSIS_EXE, 'NSIS executable not found: will try to build portable BleachBit')
 
     logger.info('Checking for 7-Zip')
-    check_exist(SZ_EXE, '7-Zip executable not found')
+    assert_exist(SZ_EXE)
 
 
 def build_py2exe():
@@ -882,10 +879,6 @@ def delete_linux_only():
 
 def repack_library(settings):
     """Prune library.zip and repack it stored, so imports skip inflate"""
-    if not os.path.exists(SZ_EXE):
-        logger.warning('%s does not exist', SZ_EXE)
-        return
-
     logger.info('Repacking library.zip with 7-Zip')
 
     # extract library.zip
@@ -1055,16 +1048,16 @@ def keep_font_cache_in_portable(portable_dir):
 
 
 def package_portable(settings):
-    """Package the portable version"""
+    """Package the portable version and return the archive path"""
     logger.info('Building portable')
     copy_tree('dist', 'BleachBit-Portable')
     with open("BleachBit-Portable\\BleachBit.ini", "w", encoding=SetupEncoding) as text_file:
         text_file.write("[Portable]")
     keep_font_cache_in_portable('BleachBit-Portable')
 
-    archive('BleachBit-Portable',
-            f'BleachBit-{get_version()}-portable{settings["upx_tag"]}.zip',
-            settings, use_advzip=True)
+    outfile = f'BleachBit-{get_version()}-portable{settings["upx_tag"]}.zip'
+    archive('BleachBit-Portable', outfile, settings, use_advzip=True)
+    return outfile
 
 
 def nsis(opts, exe_name, nsi_path, settings):
@@ -1091,14 +1084,14 @@ def installer_name(settings, lang='', ext='exe'):
 
 
 def package_installer(settings, nsi_path=r'windows\bleachbit.nsi'):
-    """Package the installer"""
+    """Package the installer and return the paths it built"""
 
     assert isinstance(settings, dict)
     assert isinstance(nsi_path, str)
 
     if not os.path.exists(NSIS_EXE):
         logger.warning('NSIS not found, so not building installer')
-        return
+        return []
 
     logger.info('Building installer')
 
@@ -1120,6 +1113,7 @@ def package_installer(settings, nsi_path=r'windows\bleachbit.nsi'):
     # development builds skip it by default; pass max-effort to enable.
     build_english = settings['build_english']
 
+    outputs = [exe_name_multilang]
     if settings['fast']:
         sign_files((exe_name_multilang,))
     elif build_english:
@@ -1131,18 +1125,18 @@ def package_installer(settings, nsi_path=r'windows\bleachbit.nsi'):
         # version as malware.
         nsis(opts + ' /DNoTranslations', exe_name_en, nsi_path, settings)
         sign_files((exe_name_multilang, exe_name_en))
+        outputs.append(exe_name_en)
     else:
         # English-only installer skipped (e.g., non-tag CI build).
         sign_files((exe_name_multilang,))
 
-    if os.path.exists(SZ_EXE):
-        logger.info('Zipping installer')
-        # The archive does not have the folder name.
-        infile = f'{ROOT_DIR}\\{exe_name_multilang}'
-        outfile = os.path.splitext(infile)[0] + '.zip'
-        archive(infile, outfile, settings)
-    else:
-        logger.warning('%s does not exist', SZ_EXE)
+    logger.info('Zipping installer')
+    # The archive does not have the folder name.
+    infile = f'{ROOT_DIR}\\{exe_name_multilang}'
+    outfile = os.path.splitext(infile)[0] + '.zip'
+    archive(infile, outfile, settings)
+    outputs.append(outfile)
+    return outputs
 
 
 def main():
@@ -1155,13 +1149,13 @@ def main():
                 settings['preset'], settings['upx'], settings['advzip'])
     build()
     shrink(settings)
-    package_portable(settings)
-    package_installer(settings)
+    outputs = [package_portable(settings)]
+    outputs += package_installer(settings)
     # Clearly show the sizes of the files that end users download because the
     # goal is to minimize them.
-    subprocess.run(
-        ['cmd', '/c', 'dir', '*.zip', r'windows\*.exe', r'windows\*.zip'],
-        check=False)
+    for fn in outputs:
+        logger.info('%15s B  %s', f'{os.path.getsize(fn):,}',
+                    os.path.relpath(fn))
     duration = time.time() - start_time
     minutes = int(duration // 60)
     seconds = int(duration % 60)
