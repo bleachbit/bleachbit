@@ -499,6 +499,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
                        homogeneous=False, spacing=10)
+        vbox.set_border_width(12)
 
         notice = Gtk.Label(
             # TRANSLATORS: "Keep list" is the Preferences page for files and
