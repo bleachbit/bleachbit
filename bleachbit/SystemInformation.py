@@ -287,6 +287,11 @@ def get_system_information():
                 info['platform.mac_ver()'] = mac_version
     else:
         info['platform.uname().version'] = platform.uname().version
+    if IS_WINDOWS:
+        from bleachbit.Windows import get_windows_version
+        info['get_windows_version()'] = get_windows_version()
+        # Reported through the exe manifest, unlike get_windows_version()
+        info['sys.getwindowsversion()'] = '%d.%d.%d' % sys.getwindowsversion()[:3]
 
     # System information
     info['sys.argv'] = sys.argv
