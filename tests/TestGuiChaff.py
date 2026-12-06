@@ -106,6 +106,12 @@ class GuiChaffTestCase(common.BleachbitTestCase):
         self.refresh_gui()
         self.assertTrue(condition(), 'Timed out waiting for GUI worker')
 
+    def wait_for_make_files(self, mock_make_files):
+        self.wait_until(lambda: mock_make_files.called)
+        # mock sets .called before call_args, let the worker return first
+        self.dialog.thread.join(5)
+        self.assertFalse(self.dialog.thread.is_alive())
+
     def setUp(self):
         """Set up test fixtures before each test method."""
         super().setUp()
@@ -258,7 +264,7 @@ class GuiChaffTestCase(common.BleachbitTestCase):
 
         # Simulate clicking make button
         self.dialog.make_button.clicked()
-        self.wait_until(lambda: mock_make_files.called)
+        self.wait_for_make_files(mock_make_files)
 
         # Verify models were downloaded
         mock_download_models.assert_called_once()
@@ -360,7 +366,7 @@ class GuiChaffTestCase(common.BleachbitTestCase):
 
         # Simulate clicking make button
         self.dialog.make_button.clicked()
-        self.wait_until(lambda: mock_make_files.called)
+        self.wait_for_make_files(mock_make_files)
 
         # Verify make_files_thread was called with correct arguments
         mock_make_files.assert_called_once()
@@ -424,7 +430,7 @@ class GuiChaffTestCase(common.BleachbitTestCase):
 
         # Start generation
         self.dialog.make_button.clicked()
-        self.wait_until(lambda: mock_make_files.called)
+        self.wait_for_make_files(mock_make_files)
         mock_make_files.assert_called_once()
 
         # The abort button should now be enabled.
@@ -450,7 +456,7 @@ class GuiChaffTestCase(common.BleachbitTestCase):
         self.dialog.inspiration_combo.set_active(0)
 
         self.dialog.make_button.clicked()
-        self.wait_until(lambda: mock_make_files.called)
+        self.wait_for_make_files(mock_make_files)
         mock_make_files.assert_called_once()
 
         # Get the on_progress callback passed to the thread
