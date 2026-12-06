@@ -40,8 +40,9 @@ import certifi
 # local import
 import bleachbit
 from setup import supported_languages
-from bleachbit.CleanerML import CleanerML
+from bleachbit.CleanerML import prune_cleaners
 from bleachbit.FileUtilities import children_in_directory
+from bleachbit.Windows import GDK_DLL
 from bleachbit.SystemInformation import get_version
 from windows.NsisUtilities import write_nsis_expressions_to_files
 
@@ -251,6 +252,30 @@ def assert_execute_comms_check():
     logger.info('Check the frozen network stack can talk')
     assert_execute([r'dist\bleachbit_console.exe', '--comms-check', '--no-uac'],
                    'FIVE BY FIVE')
+
+
+def assert_execute_windows_version():
+    """Check the exe manifest lets Windows report its real version"""
+    logger.info('Checking bleachbit_console.exe sees the real Windows version')
+    args = [r'dist\bleachbit_console.exe', '--sysinfo', '--no-uac']
+    output = subprocess.check_output(
+        args, stderr=subprocess.STDOUT, timeout=120).decode(SetupEncoding)
+
+    def find(key):
+        match = re.search(rf'^{re.escape(key)} = (\d+\.\d+)', output, re.M)
+        if not match:
+            raise RuntimeError(
+                f'{key} not found in --sysinfo output:\n{output}')
+        return match.group(1)
+
+    # platform asks WMI or "ver", which don't go through the exe manifest
+    real = find('platform.uname().version')
+    for key in ('sys.getwindowsversion()', 'get_windows_version()'):
+        reported = find(key)
+        if reported != real:
+            raise RuntimeError(
+                f'{key} is {reported} in the exe but the real version is '
+                f'{real}. Check the manifest in windows/bleachbit.manifest.')
 
 
 def run_cmd(cmd, check=True, log_cmd=True, env=None):
@@ -473,10 +498,19 @@ def build_py2exe():
         'copyright': bleachbit.APP_COPYRIGHT,
     }
 
+    # py2exe drops the manifest of its template exe. Without one Windows
+    # reports version 6.2 (Windows 8) to the application.
+    manifest_path = 'windows/bleachbit.manifest'
+    assert_exist(manifest_path)
+    with open(manifest_path, encoding='utf-8') as f:
+        manifest = f.read()
+    rt_manifest = 24
+
     # GUI bleachbit.exe
     gui_target = {
         'script': 'bleachbit.py',
         'icon_resources': [(1, 'windows/bleachbit.ico')],
+        'other_resources': [(rt_manifest, 1, manifest)],
         'version_info': version_info
     }
 
@@ -631,6 +665,7 @@ def build():
     # Check that we bundle it, even if the build environment can load a copy.
     assert_exist('dist\\python3.dll',
                  'python3.dll is required by the psutil abi3 wheel')
+    assert_exist(os.path.join('dist', GDK_DLL))
 
     # Copy share files
     copy_file('share\\app-menu.ui', 'dist\\share\\app-menu.ui')
@@ -864,15 +899,11 @@ def upx():
 
 
 @count_size_improvement
-def delete_linux_only():
-    """Delete Linux-only cleaners to reduce size"""
-    logger.info('Deleting Linux-only cleaners')
-    files = recursive_glob('dist/share/cleaners/', ['*.xml'])
-    for fn in files:
-        cml = CleanerML(fn)
-        if not cml.get_cleaner().is_usable():
-            logger.info('Deleting cleaner not usable on this OS: %s', fn)
-            os.remove(fn)
+def delete_foreign_cleaners():
+    """Delete the cleaners that have nothing to do on Windows"""
+    logger.info('Deleting cleaners for other operating systems')
+    for fn in prune_cleaners('dist\\share\\cleaners', 'win32'):
+        logger.info('Deleted cleaner: %s', fn)
 
 
 def repack_library(settings):
@@ -960,7 +991,7 @@ def shrink(settings):
         upx()
     clean_dist_locale()
 
-    delete_linux_only()
+    delete_foreign_cleaners()
 
     if settings['recompress_lib']:
         repack_library(settings)
@@ -976,6 +1007,7 @@ def shrink(settings):
     assert_execute([r'dist\bleachbit_console.exe', '--psutil-check', '--no-uac'],
                    'psutil imported:')
     assert_execute_comms_check()
+    assert_execute_windows_version()
 
 
 def rebuild_loaders_cache():

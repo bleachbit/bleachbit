@@ -458,7 +458,7 @@ Version: 2023-02-223
 !ifdef LANG_CATALAN
 	LangString ALREADY_INSTALLED ${LANG_CATALAN} "El ${prodname} ja està instal·lat.$\r$\nFeu clic a «D'acord» per desinstal·lar la versió antiga abans d'actualitzar o feu clic a «Cancel·la» per cancel·lar l'actualització."
 	LangString BLEACHBIT_MUI_FINISHPAGE_LINK ${LANG_CATALAN} "Visita el lloc web del ${prodname}"
-	LangString BLEACHBIT_RUNNING ${LANG_CATALAN} "${prodname} is running.$\r$\nClose it and click 'Retry' to continue, or click 'Cancel' to abort the installation."
+	LangString BLEACHBIT_RUNNING ${LANG_CATALAN} "El ${prodname} s'està executant.$\r$\nTanqueu-lo i feu clic a «Reintenta» per continuar, o feu clic a «Cancel·la» per interrompre la instal·lació."
 	LangString INSTALLER_CAPTION ${LANG_CATALAN} "Instal·lació del ${prodname} ${VERSION}"
 	LangString MULTIPRINT1 ${LANG_CATALAN} "El següent pas és construir la memòria cau de fonts, durant la qual pot aparèixer una finestra de consola."
 	LangString MULTIPRINT2 ${LANG_CATALAN} "Normalment acaba en un minut, però de vegades triga fins a deu minuts."
@@ -507,7 +507,7 @@ Version: 2023-02-223
 	LangString SHORTCUT_DEBUGGING_TERMINAL ${LANG_CATALAN} "Terminal de depuració del ${prodname}"
 	LangString SHORTCUT_NO_UAC ${LANG_CATALAN} "${prodname} (Sense UAC)."
 	LangString SHRED_SHELL_MENU ${LANG_CATALAN} "Destrueix amb ${prodname}"
-	LangString UNINSTALL_TEXT ${LANG_CATALAN} "${prodname} will be uninstalled from the following folder.$\r$\nClick Uninstall to start the uninstallation.$\r$\nFiles you added to this folder, such as custom cleaners, are kept."
+	LangString UNINSTALL_TEXT ${LANG_CATALAN} "El ${prodname} es desinstal·larà de la carpeta següent.$\r$\nFeu clic a «Desinstal·la» per iniciar la desinstal·lació.$\r$\nEls fitxers que hàgiu afegit a aquesta carpeta, com ara eines de neteja personalitzades, es conservaran."
 !endif
 
 !ifdef LANG_CROATIAN
@@ -2108,7 +2108,7 @@ Version: 2023-02-223
 !ifdef LANG_SPANISH
 	LangString ALREADY_INSTALLED ${LANG_SPANISH} "${prodname} ya está instalado.$\r$\nPulse en ‘Aceptar’ para desinstalar la versión anterior antes de mejorar, o pulse ‘Cancelar’ para interrumpir la instalación."
 	LangString BLEACHBIT_MUI_FINISHPAGE_LINK ${LANG_SPANISH} "Visite el sitio web ${prodname}"
-	LangString BLEACHBIT_RUNNING ${LANG_SPANISH} "${prodname} is running.$\r$\nClose it and click 'Retry' to continue, or click 'Cancel' to abort the installation."
+	LangString BLEACHBIT_RUNNING ${LANG_SPANISH} "${prodname} ya está instalado.$\r$\nCiérrelo y pulse en ‘Reintentar’ para continuar, o pulse 'Cancelar' para interrumpir la instalación."
 	LangString INSTALLER_CAPTION ${LANG_SPANISH} "Configurar ${prodname} ${VERSION}"
 	LangString MULTIPRINT1 ${LANG_SPANISH} "Es siguiente paso está creando el caché de tipografías, durante los cueles puede aparecer una ventana de consola en blanco."
 	LangString MULTIPRINT2 ${LANG_SPANISH} "Usualmente finaliza en un minuto, pero a veces toma hasta diez minutos."
@@ -2157,13 +2157,13 @@ Version: 2023-02-223
 	LangString SHORTCUT_DEBUGGING_TERMINAL ${LANG_SPANISH} "Terminal de Depurador ${prodname}"
 	LangString SHORTCUT_NO_UAC ${LANG_SPANISH} "${prodname} (Sin UAC)."
 	LangString SHRED_SHELL_MENU ${LANG_SPANISH} "Fragmentado con ${prodname}"
-	LangString UNINSTALL_TEXT ${LANG_SPANISH} "${prodname} will be uninstalled from the following folder.$\r$\nClick Uninstall to start the uninstallation.$\r$\nFiles you added to this folder, such as custom cleaners, are kept."
+	LangString UNINSTALL_TEXT ${LANG_SPANISH} "${prodname} será desinstalado desde la carpeta a continuación.$\r$\nPulse sobre Desinstalar para iniciar la desinstalación.$\r$\nLos archivos añadidos por usted en esta carpeta, tales como vaciadores personales, son conservados."
 !endif
 
 !ifdef LANG_SWEDISH
 	LangString ALREADY_INSTALLED ${LANG_SWEDISH} "${prodname} är redan installerat.$\r$\nKlicka på 'OK' för att avinstallera den gamla versionen innan du uppgraderar, eller klicka på 'Avbryt' för att avbryta uppgraderingen."
 	LangString BLEACHBIT_MUI_FINISHPAGE_LINK ${LANG_SWEDISH} "Besök webbplatsen för ${prodname}"
-	LangString BLEACHBIT_RUNNING ${LANG_SWEDISH} "${prodname} is running.$\r$\nClose it and click 'Retry' to continue, or click 'Cancel' to abort the installation."
+	LangString BLEACHBIT_RUNNING ${LANG_SWEDISH} "${prodname} körs.$\r$\nStäng det och klicka på ”Försök igen” för att fortsätta, eller klicka på ”Avbryt” för att avbryta installationen."
 	LangString INSTALLER_CAPTION ${LANG_SWEDISH} "Installationsprogram för ${prodname} ${VERSION}"
 	LangString MULTIPRINT1 ${LANG_SWEDISH} "Nästa steg är att bygga teckensnittscachen. Under tiden kan ett svart konsolfönster visas."
 	LangString MULTIPRINT2 ${LANG_SWEDISH} "Det brukar ta en minut, men ibland tar det upp till tio minuter."
@@ -2212,7 +2212,7 @@ Version: 2023-02-223
 	LangString SHORTCUT_DEBUGGING_TERMINAL ${LANG_SWEDISH} "Felsökningsterminal för ${prodname}"
 	LangString SHORTCUT_NO_UAC ${LANG_SWEDISH} "${prodname} (utan UAC)."
 	LangString SHRED_SHELL_MENU ${LANG_SWEDISH} "Säkerhetsradera med ${prodname}"
-	LangString UNINSTALL_TEXT ${LANG_SWEDISH} "${prodname} will be uninstalled from the following folder.$\r$\nClick Uninstall to start the uninstallation.$\r$\nFiles you added to this folder, such as custom cleaners, are kept."
+	LangString UNINSTALL_TEXT ${LANG_SWEDISH} "${prodname} kommer att avinstalleras från följande mapp.$\r$\nKlicka på Avinstallera för att starta avinstallationen.$\r$\nFiler som du har lagt till i den här mappen, till exempel anpassade rensningsverktyg, behålls."
 !endif
 
 !ifdef LANG_THAI
@@ -2322,7 +2322,7 @@ Version: 2023-02-223
 	LangString SHORTCUT_DEBUGGING_TERMINAL ${LANG_TRADCHINESE} "${prodname} 除錯終端"
 	LangString SHORTCUT_NO_UAC ${LANG_TRADCHINESE} "${prodname}（無 UAC）。"
 	LangString SHRED_SHELL_MENU ${LANG_TRADCHINESE} "用 ${prodname} 粉碎"
-	LangString UNINSTALL_TEXT ${LANG_TRADCHINESE} "將從以下資料夾卸載 ${prodname}。$\r$\n點擊「卸載」啟動卸載作業。$\r$\n您先前於此資料夾新增的檔案（例如自定義清理器）將會被保留。"
+	LangString UNINSTALL_TEXT ${LANG_TRADCHINESE} "將從以下資料夾卸載 ${prodname}。$\r$\n點擊「卸載」啟動卸載作業。$\r$\n您先前於此資料夾新增的檔案，比如清理規則，將會被保留。"
 !endif
 
 !ifdef LANG_TURKISH

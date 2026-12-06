@@ -54,6 +54,7 @@ _kernel32 = ctypes.WinDLL(
     'kernel32', use_last_error=True) if IS_WINDOWS else None
 _user32 = ctypes.WinDLL('user32', use_last_error=True) if IS_WINDOWS else None
 _gdi32 = ctypes.WinDLL('gdi32', use_last_error=True) if IS_WINDOWS else None
+_ntdll = ctypes.WinDLL('ntdll') if IS_WINDOWS else None
 
 if IS_WINDOWS:
     import winreg
@@ -94,6 +95,9 @@ FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 FILE_WRITE_ATTRIBUTES = 0x100
 INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
+# Name in the pygtkwin GTK bundle
+GDK_DLL = 'gdk-3-vs17.dll'
+
 SPLASH_ICON_SIZE_PX = 256  # 256x256 pixels
 SPLASH_CLOSE_TIMEOUT_MS = 1000
 
@@ -114,6 +118,17 @@ class _POINT(ctypes.Structure):
 
 class _SIZE(ctypes.Structure):
     _fields_ = [('cx', wintypes.LONG), ('cy', wintypes.LONG)]
+
+
+class _OSVERSIONINFOW(ctypes.Structure):
+    _fields_ = [
+        ('dwOSVersionInfoSize', wintypes.DWORD),
+        ('dwMajorVersion', wintypes.DWORD),
+        ('dwMinorVersion', wintypes.DWORD),
+        ('dwBuildNumber', wintypes.DWORD),
+        ('dwPlatformId', wintypes.DWORD),
+        ('szCSDVersion', wintypes.WCHAR * 128),
+    ]
 
 
 class _BLENDFUNCTION(ctypes.Structure):
@@ -268,16 +283,44 @@ def expand_windows_system_vars(pathname, system_paths=None):
     ]
 
 
-def browse_file(_, title):
+def _get_window_handle(window):
+    """Return the HWND of a GTK window, or None"""
+    gdk_window = window.get_window() if window is not None else None
+    if gdk_window is None:
+        return None
+    try:
+        # Never loads or searches for the DLL
+        # pylint: disable-next=possibly-used-before-assignment
+        module = win32api.GetModuleHandle(GDK_DLL)
+    # pylint: disable-next=possibly-used-before-assignment
+    except pywintypes.error:
+        return None
+    try:
+        # Private handles keep these prototypes off the shared ctypes ones
+        gdk = ctypes.CDLL(GDK_DLL, handle=module)
+        get_handle = gdk.gdk_win32_window_get_handle
+        get_handle.restype = ctypes.c_void_p
+        get_handle.argtypes = (ctypes.c_void_p,)
+        python = ctypes.PyDLL('python dll', handle=sys.dllhandle)
+        get_pointer = python.PyCapsule_GetPointer
+        get_pointer.restype = ctypes.c_void_p
+        get_pointer.argtypes = (ctypes.py_object, ctypes.c_char_p)
+        pointer = get_pointer(gdk_window.__gpointer__, None)
+    except (AttributeError, ValueError):
+        logger.debug('no window handle for %r', gdk_window, exc_info=True)
+        return None
+    return get_handle(pointer) or None
+
+
+def browse_file(parent, title):
     """Ask the user to select a single file.  Return full path"""
     try:
-        ret = win32gui.GetOpenFileNameW(None,
+        ret = win32gui.GetOpenFileNameW(_get_window_handle(parent),
                                         # pylint: disable-next=possibly-used-before-assignment
                                         Flags=win32con.OFN_EXPLORER
                                         | win32con.OFN_FILEMUSTEXIST
                                         | win32con.OFN_HIDEREADONLY,
                                         Title=title)
-    # pylint: disable-next=possibly-used-before-assignment
     except pywintypes.error as e:
         if 0 == e.winerror:
             logger.debug('browse_file(): user cancelled')
@@ -287,11 +330,11 @@ def browse_file(_, title):
     return ret[0]
 
 
-def browse_files(_, title):
+def browse_files(parent, title):
     """Ask the user to select files.  Return full paths"""
     try:
         # The File parameter is a hack to increase the buffer length.
-        ret = win32gui.GetOpenFileNameW(None,
+        ret = win32gui.GetOpenFileNameW(_get_window_handle(parent),
                                         File='\x00' * 10240,
                                         Flags=win32con.OFN_ALLOWMULTISELECT
                                         | win32con.OFN_EXPLORER
@@ -312,12 +355,13 @@ def browse_files(_, title):
     return [os.path.join(dirname, fname) for fname in _split[1:]]
 
 
-def browse_folder(_, title):
+def browse_folder(parent, title):
     """Ask the user to select a folder.  Return full path."""
     # pylint: disable-next=possibly-used-before-assignment
     flags = shellcon.BIF_RETURNONLYFSDIRS | shellcon.BIF_EDITBOX
     # pylint: disable-next=possibly-used-before-assignment
-    pidl = shell.SHBrowseForFolder(None, None, title, flags)[0]
+    pidl = shell.SHBrowseForFolder(
+        _get_window_handle(parent), None, title, flags)[0]
     if pidl is None:
         # user cancelled
         return None
@@ -2195,10 +2239,21 @@ def get_recycle_bin():
 
 @functools.lru_cache(maxsize=None)
 def get_windows_version():
-    """Get the Windows major and minor version in a decimal like 10.0"""
-    v = win32api.GetVersionEx(0)
-    vstr = '%d.%d' % (v[0], v[1])
-    return Decimal(vstr)
+    """Get the Windows major and minor version in a decimal like 10.0
+
+    GetVersionEx() depends on the exe manifest and reports 6.2 without
+    one, so ask RtlGetVersion() instead.
+    """
+    rtl_get_version = _ntdll.RtlGetVersion
+    rtl_get_version.argtypes = [ctypes.POINTER(_OSVERSIONINFOW)]
+    rtl_get_version.restype = ctypes.c_long
+    info = _OSVERSIONINFOW()
+    info.dwOSVersionInfoSize = ctypes.sizeof(info)
+    status = rtl_get_version(ctypes.byref(info))
+    if status != 0:
+        raise OSError(
+            f'RtlGetVersion() failed with NTSTATUS {status & 0xFFFFFFFF:#010x}')
+    return Decimal(f'{info.dwMajorVersion}.{info.dwMinorVersion}')
 
 
 def is_junction(path):

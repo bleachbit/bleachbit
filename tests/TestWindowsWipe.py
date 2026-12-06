@@ -27,6 +27,8 @@ from bleachbit.FileUtilities import (children_in_directory,
 
 # third party
 if bleachbit.IS_WINDOWS:
+    import win32api
+    import win32con
     import win32file
     import pywintypes
     from win32com.shell import shell
@@ -55,7 +57,8 @@ if bleachbit.IS_WINDOWS:
         poll_clusters_freed,
         wipe_extent_by_defrag,
         GENERIC_READ,
-        GENERIC_WRITE
+        GENERIC_WRITE,
+        UnsupportedFileSystemError
     )
     # pylint: disable-next=ungrouped-imports
     from tests.TestWindows import WindowsLinksMixIn
@@ -66,6 +69,18 @@ else:
 @common.skipUnlessWindows
 class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
     """Test case for module WindowsWipe"""
+
+    def _volume_info(self, path):
+        """Return the file system name and flags of the volume holding path"""
+        # pylint: disable-next=possibly-used-before-assignment
+        info = win32api.GetVolumeInformation(volume_from_file(path))
+        return info[4], info[3]
+
+    def _require_ntfs(self, path):
+        """Skip unless path is on NTFS, which the cluster checks assume"""
+        file_system, _ = self._volume_info(path)
+        if file_system != 'NTFS':
+            self.skipTest(f'needs NTFS, the temp folder is on {file_system}')
 
     def test_check_os(self):
         """Unit test for check_os()"""
@@ -286,25 +301,29 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         close_file(file_handle)
 
         from bleachbit.General import run_external
-        compact_cmd = ["compact", "/c", path]
-        (rc, _, _) = run_external(compact_cmd)
-        self.assertEqual(0, rc)
+        _, flags = self._volume_info(path)
+        # pylint: disable-next=possibly-used-before-assignment
+        if flags & win32con.FILE_FILE_COMPRESSION:
+            compact_cmd = ["compact", "/c", path]
+            (rc, _, _) = run_external(compact_cmd)
+            self.assertEqual(0, rc)
 
-        file_handle = open_file(path)
-        _, is_special_after = get_file_basic_info(path, file_handle)
-        close_file(file_handle)
-        self.assertTrue(is_special_after)
+            file_handle = open_file(path)
+            _, is_special_after = get_file_basic_info(path, file_handle)
+            close_file(file_handle)
+            self.assertTrue(is_special_after)
 
-        sparse_path = os.path.join(self.tempdir, 'sparse')
-        self.write_file(sparse_path, b'test data')
-        fsutil_cmd = ["fsutil", "sparse", "setflag", sparse_path]
-        (rc, _, _) = run_external(fsutil_cmd)
-        self.assertEqual(0, rc)
+        if flags & win32con.FILE_SUPPORTS_SPARSE_FILES:
+            sparse_path = os.path.join(self.tempdir, 'sparse')
+            self.write_file(sparse_path, b'test data')
+            fsutil_cmd = ["fsutil", "sparse", "setflag", sparse_path]
+            (rc, _, _) = run_external(fsutil_cmd)
+            self.assertEqual(0, rc)
 
-        file_handle = open_file(sparse_path)
-        _, is_sparse = get_file_basic_info(sparse_path, file_handle)
-        close_file(file_handle)
-        self.assertTrue(is_sparse)
+            file_handle = open_file(sparse_path)
+            _, is_sparse = get_file_basic_info(sparse_path, file_handle)
+            close_file(file_handle)
+            self.assertTrue(is_sparse)
 
     def test_truncate_file(self):
         """Unit test for truncate_file()"""
@@ -323,8 +342,9 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
 
     def test_get_volume_information(self):
         """Unit test for get_volume_information"""
+        self._require_ntfs(self.tempdir)
         # pylint: disable-next=possibly-used-before-assignment
-        volume = volume_from_file(sys.executable)
+        volume = volume_from_file(self.tempdir)
         self.assertIsInstance(volume, str)
         self.assertTrue(volume.endswith('\\'))
         self.assertTrue(os.path.exists(volume))
@@ -337,6 +357,25 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.assertGreater(volume_info.sectors_per_cluster, 0)
         self.assertGreater(volume_info.bytes_per_sector, 0)
         self.assertGreater(volume_info.total_clusters, 0)
+
+    def test_get_volume_information_file_system(self):
+        """get_volume_information() accepts only NTFS and FAT variations"""
+        volume = volume_from_file(sys.executable)
+        real = win32api.GetVolumeInformation(volume)
+        for file_system, supported in (('NTFS', True), ('FAT32', True),
+                                       ('exFAT', True), ('ReFS', False),
+                                       ('UDF', False), ('CDFS', False)):
+            fake = real[:4] + (file_system,)
+            with self.subTest(file_system=file_system), \
+                    mock.patch('bleachbit.WindowsWipe.GetVolumeInformation',
+                               return_value=fake):
+                if supported:
+                    info = get_volume_information(volume)
+                    self.assertEqual(info.file_system, file_system)
+                else:
+                    # pylint: disable-next=possibly-used-before-assignment
+                    with self.assertRaises(UnsupportedFileSystemError):
+                        get_volume_information(volume)
 
     def test_volume_from_file(self):
         """volume_from_file() returns the drive root, also as a fallback"""
@@ -486,6 +525,7 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         # pylint: disable-next=possibly-used-before-assignment
         if not shell.IsUserAnAdmin():
             self.skipTest("Test requires administrator privileges")
+        self._require_ntfs(self.tempdir)
 
         cases = [
             {
@@ -537,6 +577,7 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         """Test file_wipe() with a locked file"""
         if not shell.IsUserAnAdmin():
             self.skipTest("Test requires administrator privileges")
+        self._require_ntfs(self.tempdir)
 
         tmp_path = os.path.join(self.tempdir, 'file_wipe_locked')
         self.write_file(tmp_path, b'This is test data that should be locked')
@@ -570,6 +611,7 @@ class WindowsWipeTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         """Test file_wipe() with swapped handles and extents"""
         if not shell.IsUserAnAdmin():
             self.skipTest("Test requires administrator privileges")
+        self._require_ntfs(self.tempdir)
 
         volume = volume_from_file(self.tempdir)
         volume_info = get_volume_information(volume)

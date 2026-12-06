@@ -6,7 +6,7 @@ on:
       - '**'
       - '!dependabot/**' # avoid duplicate runs; the pull_request event handles dependabot PRs
     tags:
-      - 'v*' # the release build in build_and_test.yaml runs on tags too
+      - 'v*' # the release build in windows_build.yaml runs on tags too
     paths-ignore: &paths-ignore
       - '.coderabbit.yaml'
       - '.gitignore'
@@ -246,6 +246,19 @@ jobs:
         shell: pwsh
         run: .\scripts\mount_test_iso.ps1
 
+      - name: Pick the test temp folder
+        id: testtemp
+        # Some runners have a ReFS work drive, and the wipe tests need NTFS
+        shell: pwsh
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          $drive = (Split-Path -Qualifier $env:RUNNER_TEMP_DIR).TrimEnd(':')
+          $file_system = (Get-Volume -DriveLetter $drive).FileSystem
+          $dir = if ($file_system -eq 'NTFS') { $env:RUNNER_TEMP_DIR } else { $env:TEMP }
+          Write-Host "${drive}: is $file_system, test files go to $dir"
+          "dir=$dir" >> $env:GITHUB_OUTPUT
+
       # Suites run as separate steps (not a matrix); ids let the coverage
       # steps below check each suite's outcome before reporting.
       - name: Run admin tests
@@ -256,9 +269,9 @@ jobs:
           PYTHONWARNINGS: error
           COVERAGE_FILE: .coverage.admin
           # Test files go on the runner's work drive instead of the system
-          # drive that holds the default %TEMP%
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
+          # drive that holds the default %TEMP%, unless it isn't NTFS
+          TEMP: ${{ steps.testtemp.outputs.dir }}
+          TMP: ${{ steps.testtemp.outputs.dir }}
         run: |
           set PATH=%MSYS_BIN%;C:\ProgramData\chocolatey\bin;C:\Windows\system32;C:\Windows;C:\Windows\system32\wbem;C:\Windows\SysWOW64\WindowsPowerShell\v1.0\;%PATH%
           make tests-pytest PYTHON="%PYTHON_EXE%" PYTEST_COVERAGE=1 PYTEST_ARGS=tests

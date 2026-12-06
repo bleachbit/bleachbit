@@ -144,11 +144,15 @@ class MakefileTestCase(common.BleachbitTestCase):
         canary_fn = os.path.join(
             extract_subdir, 'cleaners', 'windows_explorer.xml')
         self.assertExists(canary_fn)
+        # not tagged os="windows", so a grep for that missed it
+        macos_fn = os.path.join(extract_subdir, 'cleaners', 'safari.xml')
+        self.assertExists(macos_fn)
         del_win_command = [make_exe, 'delete_windows_files']
         os.chdir(extract_subdir)
         (rc, _, stderr) = run_external(del_win_command)
         self.assertEqual(rc, 0, stderr)
         self.assertNotExists(canary_fn)
+        self.assertNotExists(macos_fn)
 
         # install using make
         install_tgt_dir = os.path.join(self.tempdir, 'install')
@@ -225,6 +229,35 @@ class MakefileTestCase(common.BleachbitTestCase):
             with open(os.path.join(odd_tgt_dir, 'usr/local/bin/bleachbit'),
                       encoding='utf-8') as f:
                 self.assertEqual(f.readline(), f'#!{odd_python} -s\n')
+
+        # the launcher is staged in bindir, never in TMPDIR, and cleaned up
+        stage_tgt_dir = os.path.join(self.tempdir, 'install-stage')
+        # rel_env without the relative PATH: no make variables from outside
+        stage_env = dict(rel_env, PATH=os.environ['PATH'],
+                         TMPDIR=os.path.join(self.tempdir, 'no-such-dir'))
+        proc = subprocess.run(
+            [make_exe, 'install', 'DESTDIR=' + stage_tgt_dir],
+            env=stage_env, capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(
+            os.listdir(os.path.join(stage_tgt_dir, 'usr/local/bin')),
+            ['bleachbit'])
+
+        # a default ACL on bindir must not leave the staged file read-only
+        acl_tgt_dir = os.path.join(self.tempdir, 'install-acl')
+        acl_bin_dir = os.path.join(acl_tgt_dir, 'usr/local/bin')
+        os.makedirs(acl_bin_dir)
+        # root ignores the missing write bit, so only a user run shows it
+        # pylint: disable-next=no-member
+        acl_set = (exe_exists('setfacl') and os.geteuid() != 0 and
+                   run_external(['setfacl', '-d', '-m', 'u::r-x',
+                                 acl_bin_dir])[0] == 0)
+        if acl_set:
+            proc = subprocess.run(
+                [make_exe, 'install', 'DESTDIR=' + acl_tgt_dir],
+                env=stage_env, capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(os.listdir(acl_bin_dir), ['bleachbit'])
 
         # a symlinked launcher must be replaced, not written through
         link_tgt_dir = os.path.join(self.tempdir, 'install-link')

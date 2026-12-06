@@ -7,9 +7,9 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
-"POT-Creation-Date: 2026-10-30 14:03-0600\n"
-"PO-Revision-Date: 2026-11-06 09:51+0000\n"
-"Last-Translator: eltoro0815 <eltoro0815@users.noreply.hosted.weblate.org>\n"
+"POT-Creation-Date: 2026-11-15 11:40-0700\n"
+"PO-Revision-Date: 2026-11-15 22:50+0000\n"
+"Last-Translator: Mr-Update <mr-update@users.noreply.hosted.weblate.org>\n"
 "Language-Team: German <https://hosted.weblate.org/projects/bleachbit/main/"
 "de/>\n"
 "Language: de\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.11.2.dev0\n"
+"X-Generator: Weblate 2026.12.dev0\n"
 "X-Launchpad-Export-Date: 2021-11-19 21:00+0000\n"
 
 #. Cleaner description: the category of application.
@@ -257,6 +257,7 @@ msgstr "Die Sicherungsdateien löschen"
 msgid "Crash reports"
 msgstr "Absturzberichte"
 
+#. Description of a cleaning option that deletes files on disk.
 #. Description of a cleaning option that deletes files on disk.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/beagle.xml
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
@@ -530,19 +531,26 @@ msgstr ""
 "Den Verlauf löschen, der besuchte Seiten, Downloads und Vorschaubilder "
 "enthält"
 
+#. Name of a cleaning option for usage statistics collected by the browser.
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/transmission.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml
+msgid "Statistics"
+msgstr "Statistiken"
+
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
 msgid "Sync"
 msgstr "Synchronisation"
 
+#. Description of the Sync cleaning option. Sync means synchronization of browser data between devices. Sign out means disconnect the browser from the account used for synchronization, not sign out of websites.
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
-msgid "Delete the sync data (including web apps) and sign out of the browser"
-msgstr ""
-"Die Synchronisationsdaten einschließlich Web-Apps löschen und vom Browser "
-"abmelden"
+msgid "Delete the sync data and sign out of the browser"
+msgstr "Die Synchronisationsdaten löschen und vom Browser abmelden"
 
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
@@ -867,10 +875,6 @@ msgstr ""
 msgid "VIM swap files under user profile"
 msgstr "VIM-Auslagerungsdateien unter Benutzerprofil"
 
-#: ../cleaners/deepscan.xml
-msgid "VIM swap files across system"
-msgstr "VIM-Auslagerungsdateien im gesamten System"
-
 #: ../cleaners/zoom.xml
 msgid "Recordings"
 msgstr "Aufnahmen"
@@ -943,10 +947,6 @@ msgid "Delete the torrents (just the metadata but not the files described)"
 msgstr ""
 "Die Torrent-Dateien löschen (nur die Metadaten, aber nicht die beschriebenen "
 "Dateien)"
-
-#: ../cleaners/transmission.xml ../cleaners/vuze.xml
-msgid "Statistics"
-msgstr "Statistiken"
 
 #. TRANSLATORS: Description of the Memory dump cleaning option.
 #: ../cleaners/transmission.xml ../cleaners/vlc.xml ../bleachbit/Cleaner.py
@@ -1682,6 +1682,14 @@ msgstr "Ungültiger Reiniger: %s"
 msgid "Wildcard characters are not allowed in --except: %s"
 msgstr "Platzhalterzeichen sind in --except: %s nicht zulässig"
 
+#. TRANSLATORS: Command-line warning. %s is a cleaner ID,
+#. such as firefox. All options for this cleaner are skipped.
+#. Do not translate variables.
+#: ../bleachbit/CLI.py
+#, python-format
+msgid "Skipping cleaner %s"
+msgstr "Reiniger %s überspringen"
+
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
 #. Don't translate and add "usage:" - it gets added by Python.
@@ -1810,6 +1818,13 @@ msgstr "Keine Verzeichnisse angegeben für --wipe-empty-space"
 msgid "Wiping empty space can take a long time."
 msgstr ""
 "Das Löschen von nicht zugewiesenem Speicherplatz kann sehr lange dauern."
+
+#. TRANSLATORS: Error message on the CLI. %s is the path to wipe.
+#. TRANSLATORS: Error message in the log. %s is the path to wipe.
+#: ../bleachbit/CLI.py ../bleachbit/Wipe.py
+#, python-format
+msgid "Path to wipe must be an existing directory: %s"
+msgstr "Pfad zum Säubern muss ein existierendes Verzeichnis sein: %s"
 
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
@@ -2338,6 +2353,18 @@ msgstr "Ausgewählte anzeigen"
 msgid "Only show cookies that are currently selected"
 msgstr "Nur aktuell ausgewählte Cookies anzeigen"
 
+#. TRANSLATORS: Warning in the manage cookies dialog when the
+#. saved list is damaged or cannot be opened. Selected cookies
+#. are kept, not deleted. Changing the selection replaces the list.
+#: ../bleachbit/GuiCookie.py
+msgid ""
+"The list of cookies to keep could not be read, so cookies will not be "
+"deleted. Change the selection to save a new list."
+msgstr ""
+"Die Liste der zu beizubehaltenden Cookies konnte nicht gelesen werden, daher "
+"werden die Cookies nicht gelöscht. Ändern Sie die Auswahl, um eine neue "
+"Liste zu speichern."
+
 #. TRANSLATORS: Column header in the manage cookies dialog.
 #. 'Host' is a noun meaning the website hostname (domain name) of the cookie.
 #: ../bleachbit/GuiCookie.py
@@ -2863,11 +2890,16 @@ msgid "%(cleaner)s - %(option)s"
 msgstr "%(cleaner)s - %(option)s"
 
 #. TRANSLATORS: Error message shown in the log on the main window.
-#. %s is the file path.
+#. %(file)s is the configuration file path. %(options)s is a
+#. comma-separated list of setting names, not their invalid values.
+#. Do not translate variables.
 #: ../bleachbit/GuiWindow.py
 #, python-format
-msgid "Resetting the configuration file because it is corrupt: %s"
-msgstr "Zurücksetzen der Konfigurationsdatei, weil sie fehlerhaft ist: %s"
+msgid ""
+"Removed invalid values from the configuration file %(file)s: %(options)s"
+msgstr ""
+"Ungültige Werte wurden aus der Konfigurationsdatei %(file)s entfernt: %"
+"(options)s"
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3222,6 +3254,14 @@ msgstr ""
 "%s konnte nicht bereinigt werden, da es noch aktiv ist. Bitte das Programm "
 "beenden und den Vorgang wiederholen."
 
+#. TRANSLATORS: %s is the package manager, such as Yum or Dnf.
+#. Root privileges are system administrator permissions.
+#. Do not translate variables.
+#: ../bleachbit/Unix.py
+#, python-format
+msgid "%s cannot be cleaned without root privileges."
+msgstr "%s kann ohne Root-Rechte nicht bereinigt werden."
+
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
 msgid "New winapp2.ini was downloaded."
@@ -3320,11 +3360,6 @@ msgstr ""
 #, python-format
 msgid "Wiping path %(pathname)s with file system type %(fstype)s"
 msgstr "Pfad %(pathname)s mit Dateisystemtyp %(fstype)s wird gelöscht"
-
-#: ../bleachbit/Wipe.py
-#, python-format
-msgid "Path to wipe must be an existing directory: %s"
-msgstr "Pfad zum Säubern muss ein existierendes Verzeichnis sein: %s"
 
 #. TRANSLATORS: Warning in the log. BleachBit wipes free space by
 #. creating temporary files in the chosen folder. This folder can be
@@ -3595,6 +3630,13 @@ msgstr "_Hilfe"
 #: ../share/app-menu.ui
 msgid "_About BleachBit"
 msgstr "_Über BleachBit"
+
+#~ msgid "VIM swap files across system"
+#~ msgstr "VIM-Auslagerungsdateien im gesamten System"
+
+#, python-format
+#~ msgid "Resetting the configuration file because it is corrupt: %s"
+#~ msgstr "Zurücksetzen der Konfigurationsdatei, weil sie fehlerhaft ist: %s"
 
 #~ msgid "A history of forms entered in websites and in the Search bar"
 #~ msgstr ""

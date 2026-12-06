@@ -111,13 +111,15 @@ install:
 	# "binary"
 	test -d $(DESTDIR)$(bindir) || ($(INSTALL_DIR) $(DESTDIR)$(bindir))
 	#note: install replaces a symlinked destination, a redirection writes through it
+	# staged in bindir: another user can swap a file in a shared TMPDIR
 	@shebang="$${PYTHON_SHEBANG:-$$($(PYTHON_CMD) -c 'import sys; print(sys.executable)')}"; \
 	case "$$shebang" in \
 		'') echo "error: $(PYTHON) not found"; exit 1;; \
 		*[[:space:]]*) echo "error: a shebang cannot hold the space in $$shebang, set PYTHON_SHEBANG"; exit 1;; \
 	esac; \
-	tmp=$$(mktemp "$${TMPDIR:-/tmp}/bleachbit.XXXXXX") && \
+	tmp=$$(mktemp "$(DESTDIR)$(bindir)/.bleachbit.XXXXXX") && \
 	trap 'rm -f "$$tmp"' EXIT && \
+	chmod u+rw "$$tmp" && \
 	{ printf '#!%s -s\n' "$$shebang"; tail -n +2 bleachbit.py; } > "$$tmp" && \
 	$(INSTALL_SCRIPT) "$$tmp" $(DESTDIR)$(bindir)/bleachbit
 
@@ -243,8 +245,8 @@ lint:
 
 delete_windows_files:
 	# This is used for building .deb and .rpm packages.
-	# Remove Windows-specific cleaners.
-	grep -l "cleaner id=\"\w*\" os=\"windows\"" cleaners/*xml | xargs rm -f
+	# Remove the cleaners that have nothing to do on Linux.
+	$(PYTHON_CMD) scripts/prune_cleaners.py linux cleaners
 	# Remove Windows-specific code.
 	rm -f bleachbit/{Winapp,Windows*}.py tests/TestWindows{,Wipe}.py
 	# The windows/ directory is left in place because removing it breaks po/Makefile.

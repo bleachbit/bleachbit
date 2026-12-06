@@ -6,10 +6,11 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-30 14:03-0600\n"
-"PO-Revision-Date: 2026-10-11 11:51+0000\n"
-"Last-Translator: Jaime Muñoz Martín <jmmartin_5@outlook.com>\n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
+"POT-Creation-Date: 2026-11-15 11:40-0700\n"
+"PO-Revision-Date: 2026-12-06 14:29+0000\n"
+"Last-Translator: Jaime Muñoz Martín "
+"<kayron8@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Catalan <https://hosted.weblate.org/projects/bleachbit/main/"
 "ca/>\n"
 "Language: ca\n"
@@ -17,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.10.1.dev0\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 "X-Launchpad-Export-Date: 2022-01-23 20:20+0000\n"
 
 #. Cleaner description: the category of application.
@@ -258,6 +259,7 @@ msgid "Crash reports"
 msgstr "Informes de fallades inesperades"
 
 #. Description of a cleaning option that deletes files on disk.
+#. Description of a cleaning option that deletes files on disk.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/beagle.xml
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/waterfox.xml ../cleaners/geary.xml ../cleaners/zen.xml
@@ -455,6 +457,8 @@ msgid ""
 "This option will delete song ratings, internet radio stations, and podcast "
 "subscriptions."
 msgstr ""
+"Aquesta opció eliminarà les valoracions de les cançons, les emissores de "
+"ràdio per internet i les subscripcions a podcasts."
 
 #: ../cleaners/microsoft_office.xml ../cleaners/beagle.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/x11.xml ../cleaners/gl-117.xml
@@ -530,19 +534,26 @@ msgstr ""
 "Suprimeix l'historial, que inclou els llocs visitats, les baixades i les "
 "miniatures"
 
+#. Name of a cleaning option for usage statistics collected by the browser.
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/transmission.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml
+msgid "Statistics"
+msgstr "Estadístiques"
+
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
 msgid "Sync"
 msgstr "Sincronització"
 
+#. Description of the Sync cleaning option. Sync means synchronization of browser data between devices. Sign out means disconnect the browser from the account used for synchronization, not sign out of websites.
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
-msgid "Delete the sync data (including web apps) and sign out of the browser"
-msgstr ""
-"Suprimeix les dades de sincronització (incloses les aplicacions web) i tanca "
-"la sessió del navegador"
+msgid "Delete the sync data and sign out of the browser"
+msgstr "Suprimeix les dades de sincronització i tanca la sessió al navegador"
 
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
@@ -810,18 +821,22 @@ msgstr "Suprimeix l'historial de fitxers utilitzat per a /restore"
 #. Claude Code's automatically saved notes, reused in later sessions. Memory refers to saved information, not RAM.
 #: ../cleaners/claude.xml
 msgid "Auto memory"
-msgstr ""
+msgstr "Memòria automàtica"
 
 #: ../cleaners/claude.xml
 msgid ""
 "Delete the notes Claude Code automatically saves about you and your projects"
 msgstr ""
+"Suprimeix les notes que Claude Code desa automàticament sobre vos i els "
+"vostres projectes"
 
 #: ../cleaners/claude.xml
 msgid ""
 "Claude Code would forget the information it automatically saved about you "
 "and your projects"
 msgstr ""
+"El Claude Code oblidaria la informació que ha desat automàticament sobre vos "
+"i els vostres projectes"
 
 #: ../cleaners/claude.xml
 msgid "You would lose resume, continue, and rewind for past sessions"
@@ -856,10 +871,6 @@ msgstr ""
 #: ../cleaners/deepscan.xml
 msgid "VIM swap files under user profile"
 msgstr "Fitxers d'intercanvi del VIM al perfil de l'usuari"
-
-#: ../cleaners/deepscan.xml
-msgid "VIM swap files across system"
-msgstr "Fitxers d'intercanvi del VIM al sistema"
 
 #: ../cleaners/zoom.xml
 msgid "Recordings"
@@ -905,10 +916,8 @@ msgid "Delete the AI models"
 msgstr "Suprimeix els models d'IA"
 
 #: ../cleaners/google_chrome.xml
-#, fuzzy
-#| msgid "Update to version %s"
 msgid "Old versions"
-msgstr "Actualitza a la versió %s"
+msgstr "Versions antigues"
 
 #: ../cleaners/google_chrome.xml
 msgid "Delete program files from previous versions left behind by updates"
@@ -932,10 +941,6 @@ msgstr "Torrents"
 #: ../cleaners/transmission.xml
 msgid "Delete the torrents (just the metadata but not the files described)"
 msgstr "Suprimeix els torrents (només les metadades, no els fitxers descrits)"
-
-#: ../cleaners/transmission.xml ../cleaners/vuze.xml
-msgid "Statistics"
-msgstr "Estadístiques"
 
 #. TRANSLATORS: Description of the Memory dump cleaning option.
 #: ../cleaners/transmission.xml ../cleaners/vlc.xml ../bleachbit/Cleaner.py
@@ -1041,21 +1046,15 @@ msgstr "Visita el lloc web del ${prodname}"
 
 #. TRANSLATORS: Dialog shown when upgrading while the old version of BleachBit is still running. Instructs the user to close it and click Retry, or click Cancel to exit.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgctxt "nsis:ALREADY_INSTALLED"
-#| msgid ""
-#| "${prodname} is already installed.\n"
-#| "Click 'OK' to uninstall the old version before upgrading, or click "
-#| "'Cancel' to abort the upgrade."
 msgctxt "nsis:BLEACHBIT_RUNNING"
 msgid ""
 "${prodname} is running.\n"
 "Close it and click 'Retry' to continue, or click 'Cancel' to abort the "
 "installation."
 msgstr ""
-"El ${prodname} ja està instal·lat.\n"
-"Feu clic a «D'acord» per desinstal·lar la versió antiga abans d'actualitzar "
-"o feu clic a «Cancel·la» per cancel·lar l'actualització."
+"El ${prodname} s'està executant.\n"
+"Tanqueu-lo i feu clic a «Reintenta» per continuar, o feu clic a «Cancel·la» "
+"per interrompre la instal·lació."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:INSTALLER_CAPTION"
@@ -1366,14 +1365,6 @@ msgid "Shred with ${prodname}"
 msgstr "Destrueix amb ${prodname}"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgctxt "nsis:UNINSTALL_TEXT"
-#| msgid ""
-#| "${prodname} will be uninstalled from the following folder.\n"
-#| "Click Uninstall to start the uninstallation.\n"
-#| "WARNING: The uninstaller completely removes the installation directory, "
-#| "including any files (such as custom cleaners) that you may have added or "
-#| "changed."
 msgctxt "nsis:UNINSTALL_TEXT"
 msgid ""
 "${prodname} will be uninstalled from the following folder.\n"
@@ -1381,10 +1372,9 @@ msgid ""
 "Files you added to this folder, such as custom cleaners, are kept."
 msgstr ""
 "El ${prodname} es desinstal·larà de la carpeta següent.\n"
-"Feu clic a Desinstal·la per iniciar la desinstal·lació.\n"
-"AVÍS: El desinstal·lador elimina completament el directori d'instal·lació, "
-"inclosos els fitxers (com ara els netejadors personalitzats) que hàgiu "
-"afegit o modificat."
+"Feu clic a «Desinstal·la» per iniciar la desinstal·lació.\n"
+"Els fitxers que hàgiu afegit a aquesta carpeta, com ara eines de neteja "
+"personalitzades, es conservaran."
 
 #. TRANSLATORS: Multi-value variables are explained
 #. in the online documentation. Basically, they are like
@@ -1432,7 +1422,7 @@ msgstr "Executa l'ordre externa: %s"
 #: ../bleachbit/Action.py
 #, python-brace-format
 msgid "Terminate process: {name}"
-msgstr ""
+msgstr "Finalitza el procés: {name}"
 
 #. TRANSLATORS: This is the name of an action. 'Refresh' is a verb.
 #: ../bleachbit/Action.py
@@ -1687,6 +1677,14 @@ msgstr "no és un netejador vàlid: %s"
 msgid "Wildcard characters are not allowed in --except: %s"
 msgstr "No es permeten caràcters comodí a --excepte: %s"
 
+#. TRANSLATORS: Command-line warning. %s is a cleaner ID,
+#. such as firefox. All options for this cleaner are skipped.
+#. Do not translate variables.
+#: ../bleachbit/CLI.py
+#, python-format
+msgid "Skipping cleaner %s"
+msgstr "S'omet el netejador %s"
+
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
 #. Don't translate and add "usage:" - it gets added by Python.
@@ -1811,6 +1809,13 @@ msgstr "No s'han indicat carpetes per a --wipe-empty-space"
 msgid "Wiping empty space can take a long time."
 msgstr "Esborrar un espai buit pot trigar molt de temps."
 
+#. TRANSLATORS: Error message on the CLI. %s is the path to wipe.
+#. TRANSLATORS: Error message in the log. %s is the path to wipe.
+#: ../bleachbit/CLI.py ../bleachbit/Wipe.py
+#, python-format
+msgid "Path to wipe must be an existing directory: %s"
+msgstr "El camí per a la neteja ha de ser una carpeta existent: %s"
+
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
 msgid "No operations selected. Specify cleaner options."
@@ -1902,7 +1907,7 @@ msgstr "Aquesta opció requereix el mode expert. Activeu-lo a les Preferències.
 #: ../bleachbit/FileUtilities.py
 #, python-format
 msgid "Could not overwrite the contents of %(path)s: %(error)s"
-msgstr ""
+msgstr "No s'ha pogut sobreescriure el contingut de %(path)s: %(error)s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -1924,10 +1929,9 @@ msgstr "El dispositiu o recurs està ocupat: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
-#, fuzzy, python-format
-#| msgid "Directory is not empty: %s"
+#, python-format
 msgid "Directory was left renamed to: %s"
-msgstr "La carpeta no és buida: %s"
+msgstr "El directori ha quedat reanomenat a: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2340,6 +2344,17 @@ msgstr "Mostra la selecció"
 #: ../bleachbit/GuiCookie.py
 msgid "Only show cookies that are currently selected"
 msgstr "Mostra només les galetes que estan seleccionades actualment"
+
+#. TRANSLATORS: Warning in the manage cookies dialog when the
+#. saved list is damaged or cannot be opened. Selected cookies
+#. are kept, not deleted. Changing the selection replaces the list.
+#: ../bleachbit/GuiCookie.py
+msgid ""
+"The list of cookies to keep could not be read, so cookies will not be "
+"deleted. Change the selection to save a new list."
+msgstr ""
+"No s'ha pogut llegir la llista de galetes que s'han de conservar; per tant, "
+"no se n'esborrarà cap. Modifiqueu la selecció per desar una llista nova."
 
 #. TRANSLATORS: Column header in the manage cookies dialog.
 #. 'Host' is a noun meaning the website hostname (domain name) of the cookie.
@@ -2856,17 +2871,22 @@ msgid "%(cleaner)s - %(option)s"
 msgstr "%(cleaner)s: %(option)s"
 
 #. TRANSLATORS: Error message shown in the log on the main window.
-#. %s is the file path.
+#. %(file)s is the configuration file path. %(options)s is a
+#. comma-separated list of setting names, not their invalid values.
+#. Do not translate variables.
 #: ../bleachbit/GuiWindow.py
 #, python-format
-msgid "Resetting the configuration file because it is corrupt: %s"
-msgstr "S'està restablint el fitxer de configuració perquè està danyat: %s"
+msgid ""
+"Removed invalid values from the configuration file %(file)s: %(options)s"
+msgstr ""
+"S'han eliminat valors no vàlids del fitxer de configuració %(file)s: %"
+"(options)s"
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
 #: ../bleachbit/GuiWindow.py
 msgid "Wait for the current operation to finish."
-msgstr ""
+msgstr "Espereu que l'operació actual finalitzi."
 
 #. TRANSLATORS: Error message shown when a cleaner option
 #. cannot be used because expert mode is disabled.
@@ -2976,13 +2996,15 @@ msgid ""
 "BleachBit detected a permissions issue with its configuration folder (%s). "
 "Would you like to repair it?"
 msgstr ""
+"El BleachBit ha detectat un problema de permisos a la seva carpeta de "
+"configuració (%s). Voleu reparar-lo?"
 
 #. TRANSLATORS: Message shown in the log after repairing
 #. folder permissions. %s is the folder path.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Repaired permissions for %s."
-msgstr ""
+msgstr "S'han reparat els permisos per a %s."
 
 #. TRANSLATORS: Message shown in the log when repairing
 #. folder permissions did not fully succeed. %s is the
@@ -2990,7 +3012,7 @@ msgstr ""
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not fully repair permissions for %s."
-msgstr ""
+msgstr "No s'han pogut reparar completament els permisos per a %s."
 
 #. TRANSLATORS: Error message shown when checking for updates fails.
 #. %s is the error details.
@@ -3192,6 +3214,9 @@ msgid ""
 "improvements and bug fixes. You can check for a newer version at https://"
 "www.bleachbit.org."
 msgstr ""
+"Aquesta versió del BleachBit té més d'un any d'antiguitat. Publiquem "
+"regularment millores i correccions d'errors. Podeu comprovar si hi ha una "
+"versió més recent a https://www.bleachbit.org."
 
 #: ../bleachbit/Unix.py
 #, python-format
@@ -3207,6 +3232,14 @@ msgid ""
 msgstr ""
 "No es pot netejar el %s perquè s'està executant en aquests moments. Tanqueu-"
 "lo i torneu-ho a intentar."
+
+#. TRANSLATORS: %s is the package manager, such as Yum or Dnf.
+#. Root privileges are system administrator permissions.
+#. Do not translate variables.
+#: ../bleachbit/Unix.py
+#, python-format
+msgid "%s cannot be cleaned without root privileges."
+msgstr "No es pot netejar %s sense privilegis root."
 
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
@@ -3307,11 +3340,6 @@ msgid "Wiping path %(pathname)s with file system type %(fstype)s"
 msgstr ""
 "S'està esborrant la ruta %(pathname)s amb el tipus de sistema de fitxers "
 "%(fstype)s"
-
-#: ../bleachbit/Wipe.py
-#, python-format
-msgid "Path to wipe must be an existing directory: %s"
-msgstr "El camí per a la neteja ha de ser una carpeta existent: %s"
 
 #. TRANSLATORS: Warning in the log. BleachBit wipes free space by
 #. creating temporary files in the chosen folder. This folder can be
@@ -3576,6 +3604,13 @@ msgstr "_Ajuda"
 #: ../share/app-menu.ui
 msgid "_About BleachBit"
 msgstr "_Quant al BleachBit"
+
+#~ msgid "VIM swap files across system"
+#~ msgstr "Fitxers d'intercanvi del VIM al sistema"
+
+#, python-format
+#~ msgid "Resetting the configuration file because it is corrupt: %s"
+#~ msgstr "S'està restablint el fitxer de configuració perquè està danyat: %s"
 
 #, fuzzy
 #~| msgid "A history of forms entered in web sites and in the Search bar"
