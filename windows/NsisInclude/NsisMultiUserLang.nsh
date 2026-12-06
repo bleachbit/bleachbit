@@ -458,7 +458,7 @@ Version: 2023-02-223
 !ifdef LANG_CATALAN
 	LangString ALREADY_INSTALLED ${LANG_CATALAN} "El ${prodname} ja està instal·lat.$\r$\nFeu clic a «D'acord» per desinstal·lar la versió antiga abans d'actualitzar o feu clic a «Cancel·la» per cancel·lar l'actualització."
 	LangString BLEACHBIT_MUI_FINISHPAGE_LINK ${LANG_CATALAN} "Visita el lloc web del ${prodname}"
-	LangString BLEACHBIT_RUNNING ${LANG_CATALAN} "${prodname} is running.$\r$\nClose it and click 'Retry' to continue, or click 'Cancel' to abort the installation."
+	LangString BLEACHBIT_RUNNING ${LANG_CATALAN} "El ${prodname} s'està executant.$\r$\nTanqueu-lo i feu clic a «Reintenta» per continuar, o feu clic a «Cancel·la» per interrompre la instal·lació."
 	LangString INSTALLER_CAPTION ${LANG_CATALAN} "Instal·lació del ${prodname} ${VERSION}"
 	LangString MULTIPRINT1 ${LANG_CATALAN} "El següent pas és construir la memòria cau de fonts, durant la qual pot aparèixer una finestra de consola."
 	LangString MULTIPRINT2 ${LANG_CATALAN} "Normalment acaba en un minut, però de vegades triga fins a deu minuts."
@@ -507,7 +507,7 @@ Version: 2023-02-223
 	LangString SHORTCUT_DEBUGGING_TERMINAL ${LANG_CATALAN} "Terminal de depuració del ${prodname}"
 	LangString SHORTCUT_NO_UAC ${LANG_CATALAN} "${prodname} (Sense UAC)."
 	LangString SHRED_SHELL_MENU ${LANG_CATALAN} "Destrueix amb ${prodname}"
-	LangString UNINSTALL_TEXT ${LANG_CATALAN} "${prodname} will be uninstalled from the following folder.$\r$\nClick Uninstall to start the uninstallation.$\r$\nFiles you added to this folder, such as custom cleaners, are kept."
+	LangString UNINSTALL_TEXT ${LANG_CATALAN} "El ${prodname} es desinstal·larà de la carpeta següent.$\r$\nFeu clic a «Desinstal·la» per iniciar la desinstal·lació.$\r$\nEls fitxers que hàgiu afegit a aquesta carpeta, com ara eines de neteja personalitzades, es conservaran."
 !endif
 
 !ifdef LANG_CROATIAN
