@@ -501,17 +501,23 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                        homogeneous=False, spacing=10)
 
         notice = Gtk.Label(
-            # TRANSLATORS: Main text of the dialog shown when the settings
-            # file could not be read. The keep list is the user's list of
-            # files and folders that must not be deleted.
-            label=_("Cleaning is disabled because the settings could not be "
-                    "loaded.\n\n"
-                    "The keep list is not in effect, so cleaning with the "
-                    "default settings may delete files you chose to keep.\n\n"
-                    "Reset settings renames the current settings file and "
-                    "starts fresh with the default values. Clean for now "
-                    "cleans only this time with the default settings, and "
-                    "you will be asked again the next time BleachBit starts.\n\n"
+            # TRANSLATORS: "Keep list" is the Preferences page for files and
+            # folders to preserve. Use the translations of "_Reset settings"
+            # and "_Clean for now", but leave out their shortcut underscores.
+            label=_("BleachBit could not read the settings file, so cleaning "
+                    "is paused.\n\n"
+                    "If you added files or folders to your keep list (items "
+                    "to never delete), cleaning now may delete them. If you "
+                    "never set up a keep list, this warning does not apply "
+                    "to you.\n\n"
+                    'Click the "Reset settings" button to rename the current '
+                    "settings file and restore the defaults. This does not "
+                    "start cleaning.\n\n"
+                    'Click the "Clean for now" button to allow cleaning for '
+                    "this session without resetting your settings. Defaults "
+                    "apply to settings that could not be read. If the "
+                    "file is still unreadable after you restart BleachBit, "
+                    "this warning will appear the next time you try to clean.\n\n"
                     "If you repair the settings file yourself, restart "
                     "BleachBit to load it."))
         notice.set_line_wrap(True)
@@ -528,13 +534,14 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         dialog.add_button(GuiBasic.CANCEL_BUTTON_LABEL,
                           Gtk.ResponseType.CANCEL)
-        # TRANSLATORS: Button that discards the unreadable settings file
-        # (by renaming it) and starts fresh with default values.
-        dialog.add_button(_("_Reset settings"), self._RESPONSE_RESET_SETTINGS)
-        # TRANSLATORS: Button that cleans this one time with the default
-        # settings, without fixing the unreadable settings file. The user
-        # will be asked again the next time the application starts.
-        dialog.add_button(_("_Clean for now"), self._RESPONSE_CLEAN_FOR_NOW)
+        dialog.add_button(
+            # TRANSLATORS: Button that restores defaults and keeps the old
+            # settings file under a new name. The underscore marks a shortcut key.
+            _("_Reset settings"), self._RESPONSE_RESET_SETTINGS)
+        dialog.add_button(
+            # TRANSLATORS: Button that allows cleaning for the current session
+            # without resetting settings. The underscore marks a shortcut key.
+            _("_Clean for now"), self._RESPONSE_CLEAN_FOR_NOW)
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
 
         dialog.show_all()
@@ -547,28 +554,28 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         except OSError as e:
             logger.exception('Error resetting settings')
             self.show_infobar(
-                # TRANSLATORS: Error shown when resetting the settings
-                # failed. %s is the reason.
+                # TRANSLATORS: %s is the error that prevented the reset.
                 _("Could not reset the settings: %s") % e,
                 Gtk.MessageType.ERROR)
             return
         if options.read_error:
             self.show_infobar(
-                # TRANSLATORS: Error shown when the settings still cannot
-                # be read after a reset. %s is the reason.
-                _("The settings still could not be read: %s") % options.read_error,
+                # TRANSLATORS: %s is the error from reading the settings
+                # after attempting a reset.
+                _("Could not read the settings file after the reset: %s")
+                % options.read_error,
                 Gtk.MessageType.ERROR)
             return
         if bad_file:
             self.show_infobar(
-                # TRANSLATORS: Confirmation that the settings were reset.
-                # %s is the path of the backup of the previous settings.
+                # TRANSLATORS: %s is the new path of the previous settings file.
                 _("Settings were reset to the default values. The previous "
-                  "settings were renamed to %s.") % bad_file,
+                  "settings file was renamed to:\n%s") % bad_file,
                 Gtk.MessageType.INFO)
         else:
             self.show_infobar(
-                # TRANSLATORS: Confirmation that the settings were reset.
+                # TRANSLATORS: Reset confirmation when there was no previous
+                # settings file to rename.
                 _("Settings were reset to the default values."),
                 Gtk.MessageType.INFO)
 

@@ -341,7 +341,8 @@ class WorkerTestCase(common.BleachbitTestCase):
                 self.assertEqual(1, len(cm.records))
                 message = cm.records[0].getMessage()
                 self.assertIn(f'Skipped deleting {path}', message)
-                self.assertIn("use the target folder's path directly", message)
+                self.assertIn(
+                    "use the item's path in the target folder", message)
                 self.assertIsNone(cm.records[0].exc_info)
                 self.assertEqual(worker.total_errors, 1)
                 self.assertEqual(worker.total_deleted, 0)

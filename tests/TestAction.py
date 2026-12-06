@@ -798,11 +798,11 @@ class ActionTestCase(common.BleachbitTestCase):
                             [], list(_action_str_to_commands(action_str)))
                     self.assertEqual(len(cm.records), 1)
                     message = cm.records[0].getMessage()
-                    self.assertIn(f'linked folder while running as administrator: {link}',
+                    self.assertIn(f'folder link while running as administrator: {link}',
                                   message)
                     self.assertIn('without administrator privileges', message)
                     self.assertIn(
-                        'selecting the target folder directly', message)
+                        'select the folder the link points to', message)
                 else:
                     self.assertEqual(
                         [], list(_action_str_to_commands(action_str)))

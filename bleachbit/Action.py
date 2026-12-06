@@ -354,11 +354,13 @@ class FileActionProvider(ActionProvider):
             return root
 
         def warn_skipped_link(path):
-            # TRANSLATORS: %s is the linked folder's path.
             logger.warning(
-                _("Skipped scanning a linked folder while running as "
-                  "administrator: %s\nTry running BleachBit without "
-                  "administrator privileges or selecting the target folder directly."),
+                # TRANSLATORS: A folder link is a symbolic link or a Windows
+                # junction. %s is the path of the link, not its destination.
+                _("Skipped scanning this folder link while running as "
+                  "administrator: %s\n"
+                  "Run BleachBit without administrator privileges, or select "
+                  "the folder the link points to."),
                 FileUtilities.extended_path_undo(path))
 
         def walk(expanded, pattern, list_directories):

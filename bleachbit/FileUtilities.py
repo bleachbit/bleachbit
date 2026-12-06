@@ -1404,8 +1404,11 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None, top=None):
                 except OSError as e:
                     left = os.path.join(os.path.dirname(path.rstrip(os.sep)),
                                         os.path.basename(delpath))
-                    # TRANSLATORS: Log message where %s is the pathname.
-                    logger.info(_("Directory was left renamed to: %s"), left)
+                    logger.info(
+                        # TRANSLATORS: %s is the folder's current path, with
+                        # the temporary name assigned during shredding.
+                        _("Could not restore the folder's original name after "
+                          "deletion failed. The folder is now at: %s"), left)
                     # No winerror, or Command.Delete would mark path for reboot
                     raise OSError(e.errno, e.strerror, left, None, path) from e
         return True

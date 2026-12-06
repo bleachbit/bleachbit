@@ -241,8 +241,10 @@ class Bleachbit(Gtk.Application):
             for path in settings_dirs:
                 if _is_settings_link(path):
                     self._window.show_infobar(
-                        # TRANSLATORS: %s is the linked folder's path.
-                        _("Settings were not shredded because this folder is a link: %s\n"
+                        # TRANSLATORS: "Shred" means securely delete. %s is the
+                        # path of a symbolic link or Windows junction.
+                        _("Skipped shredding the settings because this "
+                          "path is a folder link: %s\n"
                           "Restart BleachBit without administrator privileges and try again.")
                         % path)
                     return

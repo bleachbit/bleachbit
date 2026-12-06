@@ -85,13 +85,12 @@ class Worker:
             from bleachbit.Options import options
             if options.read_error:
                 raise RuntimeError(
-                    # TRANSLATORS: Error message when the configuration file
-                    # could not be read. %(error)s is the reason, and %(file)s
-                    # is the path of the configuration file.
-                    _("The settings could not be read, so nothing is "
-                      "cleaned: %(error)s\n"
-                      "To reset the settings, rename or delete the file: "
-                      "%(file)s")
+                    # TRANSLATORS: %(error)s is the read error, and %(file)s
+                    # is the settings file path. Do not translate the
+                    # placeholder names.
+                    _("Cleaning did not start because the settings file "
+                      "could not be read: %(error)s\n"
+                      "To reset the settings, rename or delete this file: %(file)s")
                     % {'error': options.read_error,
                        'file': bleachbit.options_file})
         # A folder can have been replaced since the last run
@@ -130,11 +129,12 @@ class Worker:
         except Exception as e:
             # pylint: disable-next=possibly-used-before-assignment
             if IS_WINDOWS and isinstance(e, Windows.UnsafeDeletePathError):
-                # TRANSLATORS: %s is the path of the item not deleted.
                 logger.error(
+                    # TRANSLATORS: %s is the path of the item not deleted.
+                    # The target folder is where the link points.
                     _("Skipped deleting %s because its folder path could not "
-                      "be verified. If the path goes through a folder link, "
-                      "use the target folder's path directly."),
+                      "be verified. If the path includes a folder link, "
+                      "use the item's path in the target folder."),
                     FileUtilities.extended_path_undo(e.filename))
             elif isinstance(e, OSError) and e.errno == errno.ENOENT:
                 # ENOENT (Error NO ENTry) means file not found.
