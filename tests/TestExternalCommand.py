@@ -14,7 +14,7 @@ import os
 import sys
 import subprocess
 import time
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from unittest import mock
 
 import psutil
@@ -28,12 +28,9 @@ from bleachbit.GtkShim import is_gtk_available
 from bleachbit.Options import options
 
 HAVE_GTK = is_gtk_available()
-if HAVE_GTK:
-    from bleachbit.GuiApplication import Bleachbit
-
-
 START_TIMEOUT_SECONDS = 20
 MAX_PATH_DISPLAY = 200
+SHRED_TARGET_PREFIXES = ('shred_target_no_spaces', 'shred target with spaces')
 
 
 def is_bleachbit_running_process(process_name, cmdline):
@@ -325,7 +322,21 @@ class ExternalCommandTestCase(common.BleachbitTestCase):
         elif not expect_running and is_running:
             self.fail("BleachBit GUI process is still running")
 
-    def _context_helper(self, fn_prefix, allow_opened_window=False):
+    def _wait_for_main_window(self, process):
+        """Wait for the idle GUI launched by this test to show its main window."""
+        deadline = time.monotonic() + START_TIMEOUT_SECONDS
+        while True:
+            self.assertIsNone(process.poll(),
+                              f"GUI process {process.pid} exited during startup: {process.returncode}")
+            titles = common.get_opened_windows_titles(pid=process.pid)
+            if bleachbit.APP_NAME in titles:
+                return
+            if time.monotonic() >= deadline:
+                self.fail(f"GUI process {process.pid} did not open its main window "
+                          f"within {START_TIMEOUT_SECONDS} seconds. Visible titles: {titles!r}")
+            time.sleep(0.1)
+
+    def _context_helper(self, fn_prefix):
         """Unit test for 'Shred with BleachBit' Windows Explorer context menu command
 
         Called from
@@ -343,77 +354,79 @@ class ExternalCommandTestCase(common.BleachbitTestCase):
         # --no-delete-confirmation skips the dialog only in expert mode
         options.set('expert_mode', True)
         options.commit()
-        if not allow_opened_window:
-            self.assertRunning(False)
-        shred_command_string = self._get_shred_command_string(file_to_shred)
-        self._run_shred_command(shred_command_string,
-                                cwd=bleachbit.bleachbit_exe_path)
+        args = [sys.executable, 'bleachbit.py', '--no-delete-confirmation',
+                '--no-first-start']
+        if IS_WINDOWS:
+            # Only the dedicated elevation test should launch an elevated child.
+            args.append('--no-uac')
+        args.extend(('--context-menu', file_to_shred))
+        subprocess.run(args, cwd=bleachbit.bleachbit_exe_path,
+                       timeout=60, check=True)
         self.assertNotExists(file_to_shred)
-
-        if not allow_opened_window:
-            self.assertRunning(False)
-
-    def _get_shred_command_string(self, file_to_shred):
-        """Build the command string like the context menu command"""
-        shred_command_string = (
-            # Disable confirmation for automated tests.
-            f'{sys.executable} bleachbit.py --no-delete-confirmation --no-first-start '
-            f'--context-menu "{file_to_shred}"'  # The pathname must be last.
-        )
-        return shred_command_string
-
-    def _run_shred_command(self, shred_command_string, cwd=None):
-        """Run the shred command
-
-        In case of privilege escalation, the child process
-        will launch an elevated process, so the child will exit.
-        We must wait for the grandchild to finish.
-        """
-        # The process is managed by the try/finally below.
-        # pylint: disable-next=consider-using-with
-        process = subprocess.Popen(shred_command_string,
-                                   shell=True, cwd=cwd)
-        try:
-            returncode = wait_for_process_tree_windows(process, timeout=60)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-            self.fail("Shred command timed out")
-        finally:
-            # Ensure process is cleaned up to avoid ResourceWarning
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-        self.assertEqual(
-            returncode, 0, f"Shred command failed with return code {returncode}")
 
     def test_windows_explorer_context_menu_natural(self):
         """Test shredding a file with the context menu command in a natural way"""
         # First, test the simple case of a pathname without embedded spaces.
         # Then, test a pathname with a space.
-        self.assertRunning(False)
         if not HAVE_GTK:
             self.skipTest('GTK is not available')
-        for fn_prefix in ('shred_target_no_spaces', 'shred target with spaces'):
+        for fn_prefix in SHRED_TARGET_PREFIXES:
             self._context_helper(fn_prefix)
-        self.assertRunning(False)
 
     @common.skipUnlessWindows
     def test_windows_explorer_context_menu_privilege_escalation(self):
-        """Test shredding a file with the context menu command with privilege escalation"""
+        """Exercise the runas handoff and child process in elevated CI."""
+        from win32com.shell import shell
+
+        if not shell.IsUserAnAdmin():
+            self.skipTest('Requires an elevated test runner.')
+        self._require_context_menu_elevation()
+        with mock.patch.object(shell, 'IsUserAnAdmin', return_value=False):
+            for fn_prefix in SHRED_TARGET_PREFIXES:
+                with self.subTest(fn_prefix=fn_prefix):
+                    self._assert_elevated_child_shreds(fn_prefix)
+
+    @common.skipUnlessWindows
+    def test_windows_explorer_context_menu_uac(self):
+        """Run with pytest -s and approve two UAC prompts from a regular terminal."""
+        import win32api
+        import win32security
+
+        if os.environ.get('BLEACHBIT_TEST_UAC') != '1':
+            self.skipTest('Set BLEACHBIT_TEST_UAC=1 for the interactive test.')
+        self.assertTrue(sys.stdin.isatty(),
+                        'Run with pytest -s in a terminal so you can confirm the UAC prompts.')
+        self._require_context_menu_elevation()
+        token = win32security.OpenProcessToken(win32api.GetCurrentProcess(),
+                                               win32security.TOKEN_QUERY)
+        try:
+            elevation_type = win32security.GetTokenInformation(
+                token, win32security.TokenElevationType)
+        finally:
+            token.Close()
+        self.assertEqual(
+            elevation_type, win32security.TokenElevationTypeLimited,
+            'Start from a regular terminal on an administrator account with UAC enabled.')
+        print('Approve the Windows UAC prompt for each of the two test files.',
+              flush=True)
+        for fn_prefix in SHRED_TARGET_PREFIXES:
+            with self.subTest(fn_prefix=fn_prefix):
+                self._assert_elevated_child_shreds(fn_prefix)
+        answer = input(
+            'Did you see and approve both Windows UAC prompts? [y/N] ')
+        self.assertEqual(answer.strip().lower(), 'y',
+                         'The two UAC prompts require confirmation from the tester.')
+
+    def _require_context_menu_elevation(self):
+        """Check whether the source checkout can request elevation."""
         if bleachbit.Windows.path_on_network(bleachbit.bleachbit_exe_path):
             self.skipTest('Escalation is not attempted on network paths.')
         if not HAVE_GTK:
             self.skipTest('GTK is not available')
-        self.assertRunning(False)
-        for fn_prefix in ('shred_target_no_spaces', 'shred target with spaces'):
-            self._test_as_non_admin_with_context_menu_path(fn_prefix)
-        self.assertRunning(False)
 
     @common.skipUnlessWindows
     def test_context_menu_command_while_the_app_is_running(self):
         """Test the context menu command while the application is running"""
-        self.assertRunning(False)
         if not HAVE_GTK:
             self.skipTest('GTK is not available')
         # Start an idle process that will keep running.
@@ -421,75 +434,62 @@ class ExternalCommandTestCase(common.BleachbitTestCase):
         # The --no-load-cleaners makes it faster.
         args = [sys.executable, 'bleachbit.py',
                 '--gui', '--no-load-cleaners', '--no-check-online-updates', '--no-uac']
-        # The process is managed by the try/finally below.
-        # pylint: disable-next=consider-using-with
-        p = subprocess.Popen(args, shell=False)
-        try:
-            # Let the first process start up before launching the second process.
-            self.assertRunning(check_window_title=True)
+        with subprocess.Popen(args) as process:
             try:
-                # Run a second process that will shred a file.
-                self._context_helper('while_app_is_running',
-                                     allow_opened_window=True)
+                self._wait_for_main_window(process)
+                self._context_helper('while_app_is_running')
+                self.assertIsNone(
+                    process.poll(), "The idle GUI exited during shredding")
             finally:
-                self.assertRunning()
-        finally:
-            # Ensure the process is always killed, even if assertions fail
-            if p.poll() is None:  # Check if process is still running
-                p.kill()
-                p.wait()
-        self.assertRunning(False)
+                if process.poll() is None:
+                    process.kill()
 
-    def _test_as_non_admin_with_context_menu_path(self, fn_prefix):
-        """
-        This tests covers elevate_privileges in the case where we pretend that we are not admin.
-        """
-        self.assertTrue(IS_WINDOWS)
+    def _assert_elevated_child_shreds(self, fn_prefix):
+        """Run the context-menu CLI and check the exact child returned by runas."""
+        import pywintypes
+        import win32event
+        import win32process
+        import win32security
+        from win32com.shell import shell, shellcon
+
+        from bleachbit.CLI import process_cmd_line
+
         file_to_shred = self.mkstemp(prefix=fn_prefix)
         self.assertExists(file_to_shred)
         # --no-delete-confirmation skips the dialog only in expert mode
         options.set('expert_mode', True)
         options.commit()
+        argv = ['bleachbit.py', '--no-delete-confirmation', '--context-menu',
+                file_to_shred]
+        shell_execute = shell.ShellExecuteEx
+        child = None
 
-        original = bleachbit.Windows.shell.ShellExecuteEx
+        def capture_child(**kwargs):
+            nonlocal child
+            self.assertEqual(kwargs['lpVerb'], 'runas')
+            try:
+                result = shell_execute(fMask=shellcon.SEE_MASK_NOCLOSEPROCESS,
+                                       **kwargs)
+            except pywintypes.error as exc:
+                self.fail(f'Windows could not start the elevated child: {exc}')
+            child = result['hProcess']
+            handles.callback(child.Close)
+            return result
 
-        def shell_execute_synchronous(lpVerb='', lpFile='', lpParameters='', nShow=''):
-            """
-            We need a synchronous call the ShellExecuteEx, so we can assert after it finishes.
-            """
-            from win32com.shell import shell, shellcon
-            import win32event
-            import win32file
-            bleachbit.Windows.shell.ShellExecuteEx = original
-            rc = shell.ShellExecuteEx(lpVerb=lpVerb,
-                                      lpFile=lpFile,
-                                      lpParameters=lpParameters,
-                                      nShow=nShow,
-                                      fMask=shellcon.SEE_MASK_NOCLOSEPROCESS,
-                                      )
-            hproc = rc['hProcess']
-            win32event.WaitForSingleObject(hproc, win32event.INFINITE)
-            # Close the process handle to prevent ResourceWarning
-            win32file.CloseHandle(hproc)
-            return rc
-
-        # We redirect the ShellExecuteEx call like this because if we do it in a mock we enter recursion
-        # because we call ShellExecuteEx in shell_execute_synchronous
-        bleachbit.Windows.shell.ShellExecuteEx = shell_execute_synchronous
-        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=False):
-            # Do not actually exit the process during the test.
-            with mock.patch('bleachbit.GuiApplication.sys.exit'):
-                # Mock the command line arguments to be inherited to the child process.
-                custom_argv = [
-                    'dummy-arg',
-                    '--no-delete-confirmation',
-                    '--context-menu',
-                    file_to_shred,  # The pathname must be last
-                ]
-                with mock.patch('bleachbit.Windows.sys.argv', custom_argv):
-                    # pylint: disable-next=possibly-used-before-assignment
-                    Bleachbit(auto_exit=True, shred_paths=[
-                              file_to_shred], uac=True)
+        with ExitStack() as handles:
+            with mock.patch.object(shell, 'ShellExecuteEx', side_effect=capture_child), \
+                    mock.patch.object(sys, 'argv', argv), self.assertRaises(SystemExit) as launcher_exit:
+                process_cmd_line()
+            self.assertEqual(launcher_exit.exception.code, 0)
+            self.assertIsNotNone(child, 'The command never launched runas.')
+            token = win32security.OpenProcessToken(
+                child, win32security.TOKEN_QUERY)
+            handles.callback(token.Close)
+            self.assertTrue(win32security.GetTokenInformation(token, win32security.TokenElevation),
+                            'The child launched by runas must be elevated.')
+            self.assertEqual(win32event.WaitForSingleObject(child, 60_000),
+                             win32event.WAIT_OBJECT_0, 'The elevated child did not exit within 60 seconds.')
+            self.assertEqual(win32process.GetExitCodeProcess(child), 0)
 
         self.assertNotExists(file_to_shred)
 

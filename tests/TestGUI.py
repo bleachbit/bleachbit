@@ -77,6 +77,9 @@ class GUITestCase(common.BleachbitTestCase):
 
     @classmethod
     def tearDownClass(cls):
+        # Per-test warning filters are gone by class teardown, but draining
+        # GTK events still calls PyGObject's deprecated asyncio policy API.
+        cls._install_py314_asyncio_filters()
         options.get_tree = cls.options_get_tree
         cls._lang_env.__exit__(None, None, None)
         window = cls.get_window()
@@ -102,8 +105,8 @@ class GUITestCase(common.BleachbitTestCase):
 
     @classmethod
     def refresh_gui(cls, delay=0):
-        # GLib.MainContext avoids the PyGObject Gtk.main_iteration_do
-        # override, which triggers a DeprecationWarning on Python 3.15
+        # Iterate GLib directly; the shared test setup filters PyGObject's
+        # asyncio deprecations for this call.
         context = GLib.MainContext.default()
         while context.pending():
             context.iteration(False)

@@ -78,6 +78,7 @@ from bleachbit.General import gc_collect
 if bleachbit.IS_WINDOWS:
     import winreg
     import win32gui
+    import win32process
     # pylint: disable-next=ungrouped-imports
     from bleachbit import Windows
 
@@ -772,9 +773,9 @@ def get_winregistry_value(key, subkey):
         return None
 
 
-def get_opened_windows_titles():
+def get_opened_windows_titles(pid=None):
     """
-    Get the titles of all opened windows.
+    Get the titles of visible windows, optionally limited to a process ID.
 
     Returns:
         list: A list of window titles.
@@ -785,6 +786,11 @@ def get_opened_windows_titles():
         # pylint: disable-next=possibly-used-before-assignment
         text = win32gui.GetWindowText(hwnd)
         if win32gui.IsWindowVisible(hwnd) and text:
+            if pid is not None:
+                # pylint: disable-next=possibly-used-before-assignment
+                _, window_pid = win32process.GetWindowThreadProcessId(hwnd)
+                if window_pid != pid:
+                    return
             opened_windows_titles.append(text)
 
     win32gui.EnumWindows(enumerate_opened_windows_titles, None)
