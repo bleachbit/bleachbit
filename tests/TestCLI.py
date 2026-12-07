@@ -10,7 +10,6 @@ Test case for module CLI
 """
 
 # standard imports
-import copy
 import errno
 import io
 import locale
@@ -58,8 +57,8 @@ class CLITestCase(common.BleachbitTestCase):
         with open(os.devnull, 'w', encoding='utf-8') as stdout:
             if not redirect_stdout:
                 stdout = None
-            output = run_external(args, stdout=stdout,
-                                  env=env, timeout=RUN_EXTERNAL_TIMEOUT)
+            output = run_external(args, stdout=stdout, env=env,
+                                  clean_env=env is None, timeout=RUN_EXTERNAL_TIMEOUT)
         self.assertEqual(output[0], 0, "Return code = %d, stderr='%s'"
                          % (output[0], output[2]))
         pos = output[2].find('Traceback (most recent call last)')
@@ -245,7 +244,7 @@ class CLITestCase(common.BleachbitTestCase):
         # not assertExists because it doesn't cope with invalid encodings
         self.assertTrue(os.path.exists(filename))
 
-        env = copy.deepcopy(os.environ)
+        env = os.environ.copy()
         env['LANG'] = 'en_US'  # not UTF-8
         args = [get_executable(), '-m', 'bleachbit.CLI', '-p', 'system.tmp']
         # If Python pipes stdout to file or devnull, the test may give
@@ -269,10 +268,17 @@ class CLITestCase(common.BleachbitTestCase):
 
     def test_preview(self):
         """Unit test for --preview option"""
-        env = copy.deepcopy(os.environ)
+        env = os.environ.copy()
         # the language and encoding affect the test results
         env['LANG'] = 'en_US.UTF-8'
         env['PYTHONIOENCODING'] = 'utf-8:backslashreplace'
+        if IS_POSIX:
+            # Keep system.cache and other home-based previews bounded.
+            env['HOME'] = self.mkdtemp(prefix='preview-home-')
+            for variable in ('XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME'):
+                env.pop(variable, None)
+            cache_dir = self.mkdir(os.path.join(env['HOME'], '.cache'))
+            self.write_file(os.path.join(cache_dir, 'cached-file'))
         args_list = []
         module = 'bleachbit.CLI'
         big_args = [get_executable(), '-m', module, '--preview', ]

@@ -34,7 +34,7 @@ if HAVE_GTK:
     from bleachbit.GuiPreferences import PreferencesDialog
     from bleachbit.GuiUtil import (clear_clipboard, get_font_size_from_name,
                                    get_window_info)
-    from bleachbit.GuiTreeModels import TreeDisplayModel
+    from bleachbit.GuiTreeModels import TreeDisplayModel, TreeInfoModel
 
 bleachbit.online_update_notification_enabled = False
 
@@ -1587,14 +1587,23 @@ class GUITestCase(common.BleachbitTestCase):
 
     def test_refresh_rows_sorts_once(self):
         """refresh_rows() fills the store unsorted and leaves it sorted by id"""
-        gui = self.get_window()
-        model = gui.view.get_model()
-        gui.tree_store.refresh_rows()
+        cleaners = {}
+        for cleaner_id, label in (('Zulu', 'First'), ('alpha', 'Last')):
+            cleaner = Cleaner(cleaner_id, label)
+            cleaner.add_option('cache', 'Cache', 'Delete the cache')
+            cleaner.auto_hide_supported = False
+            cleaners[cleaner_id] = cleaner
+
+        # Other GUI tests replace the global cleaner registry, and auto-hide
+        # can leave only the system cleaner visible on a clean machine.
+        with mock.patch('bleachbit.GuiTreeModels.backends', cleaners):
+            # pylint: disable-next=possibly-used-before-assignment
+            tree = TreeInfoModel()
+            tree.refresh_rows()
+        model = tree.get_model()
         self.assertEqual((3, Gtk.SortType.ASCENDING),
                          model.get_sort_column_id())
-        ids = [row[2].lower() for row in model]
-        self.assertGreater(len(ids), 1)
-        self.assertEqual(sorted(ids), ids)
+        self.assertEqual(['alpha', 'Zulu'], [row[2] for row in model])
 
     def test_refresh_waits_for_running_worker(self):
         """A refresh asked for while a worker runs starts after it is done"""

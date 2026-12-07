@@ -33,7 +33,7 @@ CLIPBOARD_SLEEP_SECONDS = 0.05
 
 
 # setUp and tearDown use the shared clipboard even for tests with mock data.
-@pytest.mark.xdist_group('gui')
+@pytest.mark.no_xdist
 @unittest.skipUnless(HAVE_GTK, 'requires GTK+ module and a display environment')
 class GUIUtilClipboardTestCase(common.BleachbitTestCase):
     """Test case for module GUI Util"""
