@@ -8,7 +8,7 @@
 # On some systems if not explicitly given, make uses /bin/sh
 SHELL != command -v bash || echo /bin/sh
 
-.PHONY: clean install tests tests-pytest tests-nsis build tests-with-sudo lint require-lint-tools delete_windows_files pretty stamp check-revision appimage clean-appimage install-deps install-deps-dev
+.PHONY: clean install tests tests-pytest tests-nsis build tests-with-sudo lint require-lint-tools delete_non_linux_files delete_windows_files pretty stamp check-revision appimage clean-appimage install-deps install-deps-dev
 
 prefix ?= /usr/local
 bindir ?= $(prefix)/bin
@@ -243,13 +243,16 @@ lint:
 	wait; \
 	exit $$rc
 
-delete_windows_files:
+delete_non_linux_files:
 	# This is used for building .deb and .rpm packages.
 	# Remove the cleaners that have nothing to do on Linux.
 	$(PYTHON_CMD) scripts/prune_cleaners.py linux cleaners
 	# Remove Windows-specific code.
 	rm -f bleachbit/{Winapp,Windows*}.py tests/TestWindows{,Wipe}.py
 	# The windows/ directory is left in place because removing it breaks po/Makefile.
+
+# Old name, packaging scripts outside this tree may still call it
+delete_windows_files: delete_non_linux_files
 
 tests:
 	# Check translations but do not abort.

@@ -135,21 +135,21 @@ class MakefileTestCase(common.BleachbitTestCase):
             extract_subdir, 'cleaners', 'chromium.xml'))
 
         if IS_WINDOWS:
-            # The make targets `delete_windows_files` and `install` do not
+            # The make targets `delete_non_linux_files` and `install` do not
             # work under MSYS2 because bash strips backslashes from the
             # Windows make path, and Windows does not use make for installation.
             return
 
-        # delete Windows files using make
+        # delete the non-Linux files using make
         canary_fn = os.path.join(
             extract_subdir, 'cleaners', 'windows_explorer.xml')
         self.assertExists(canary_fn)
         # not tagged os="windows", so a grep for that missed it
         macos_fn = os.path.join(extract_subdir, 'cleaners', 'safari.xml')
         self.assertExists(macos_fn)
-        del_win_command = [make_exe, 'delete_windows_files']
+        prune_command = [make_exe, 'delete_non_linux_files']
         os.chdir(extract_subdir)
-        (rc, _, stderr) = run_external(del_win_command)
+        (rc, _, stderr) = run_external(prune_command)
         self.assertEqual(rc, 0, stderr)
         self.assertNotExists(canary_fn)
         self.assertNotExists(macos_fn)
