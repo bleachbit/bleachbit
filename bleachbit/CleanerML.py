@@ -25,9 +25,9 @@ from bleachbit.FileUtilities import (
     expand_glob_join, listdir, open_for_overwrite)
 from bleachbit.General import boolstr_to_bool
 from bleachbit.General import os_match as general_os_match
-from bleachbit.General import reject_xml_dtd
 from bleachbit.Language import get_text as _
 from bleachbit.PathUtils import is_world_writable, path_startswith
+from bleachbit.PruneCleaners import parse_cleaner_xml
 from bleachbit import Cleaner
 if IS_WINDOWS:
     from bleachbit.Windows import read_registry_key
@@ -126,56 +126,6 @@ def default_vars():
     return ret
 
 
-def _parse_cleaner_xml(pathname):
-    """Parse a CleanerML file and return the root element."""
-    with open(pathname, 'rb') as f:
-        data = f.read()
-    reject_xml_dtd(data, 'CleanerML')
-    return xml.etree.ElementTree.fromstring(data)
-
-
-def cleaner_applies_to(pathname, platform):
-    """Return whether the CleanerML file has any action for the platform
-
-    This only reads the os attributes, so unlike CleanerML() it does not
-    construct the actions and works for any platform on any host.
-    """
-    root = _parse_cleaner_xml(pathname)
-    cleaner = root if root.tag == 'cleaner' else root.find('.//cleaner')
-    if cleaner is None:
-        raise ValueError(f'missing <cleaner> element in {pathname}')
-    if not general_os_match(cleaner.attrib.get('os', ''), platform):
-        return False
-    # handle_localizations() adds an action on POSIX
-    if cleaner.find('localizations') is not None and \
-            general_os_match('unix', platform):
-        return True
-    for option in cleaner.findall('option'):
-        if not general_os_match(option.attrib.get('os', ''), platform):
-            continue
-        for action in option.findall('action'):
-            if general_os_match(action.attrib.get('os', ''), platform):
-                return True
-    return False
-
-
-def prune_cleaners(dirname, platform):
-    """Delete the cleaners in dirname that have no action for the platform
-
-    This is for packaging. Returns the deleted pathnames.
-    """
-    deleted = []
-    for fn in sorted(os.listdir(dirname)):
-        pathname = os.path.join(dirname, fn)
-        if not fn.lower().endswith('.xml') or not os.path.isfile(pathname):
-            continue
-        if cleaner_applies_to(pathname, platform):
-            continue
-        os.remove(pathname)
-        deleted.append(pathname)
-    return deleted
-
-
 class CleanerML:
 
     """Create a cleaner from CleanerML"""
@@ -207,7 +157,7 @@ class CleanerML:
             self.xlate_mode = True
 
         try:
-            root_element = _parse_cleaner_xml(pathname)
+            root_element = parse_cleaner_xml(pathname)
         except Exception as e:
             logger.error(
                 "Error parsing CleanerML file %s with error %s", pathname, e)
