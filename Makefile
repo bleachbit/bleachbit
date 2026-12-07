@@ -376,6 +376,8 @@ appimage: $(LINUXDEPLOY) $(LINUXDEPLOY_GTK_PLUGIN)
 	# Install application into AppDir with prefix=/usr.
 	# The AppImage runs the Python of the host, not of the build container.
 	$(MAKE) install DESTDIR="$(APPIMAGE_APPDIR)" prefix=/usr PYTHON_SHEBANG=/usr/bin/python3
+	# Drop the cleaners for other platforms from the AppDir, not from the tree
+	$(PYTHON_CMD) scripts/prune_cleaners.py linux "$(APPIMAGE_APPDIR)/usr/share/bleachbit/cleaners"
 	# Copy icon to hicolor theme so linuxdeploy can find it
 	mkdir -p "$(APPIMAGE_APPDIR)/usr/share/icons/hicolor/256x256/apps"
 	cp bleachbit.png "$(APPIMAGE_APPDIR)/usr/share/icons/hicolor/256x256/apps/bleachbit.png"
