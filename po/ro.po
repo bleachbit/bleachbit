@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-11-15 11:40-0700\n"
-"PO-Revision-Date: 2026-12-09 19:51+0000\n"
+"PO-Revision-Date: 2026-12-10 20:51+0000\n"
 "Last-Translator: Marcel Alin <marcelino_18@users.noreply.hosted.weblate.org>"
 "\n"
 "Language-Team: Romanian <https://hosted.weblate.org/projects/bleachbit/main/"
@@ -818,18 +818,22 @@ msgstr "Șterge istoricul fișierelor utilizat pentru /restaurare"
 #. Claude Code's automatically saved notes, reused in later sessions. Memory refers to saved information, not RAM.
 #: ../cleaners/claude.xml
 msgid "Auto memory"
-msgstr ""
+msgstr "Memorie automată"
 
 #: ../cleaners/claude.xml
 msgid ""
 "Delete the notes Claude Code automatically saves about you and your projects"
 msgstr ""
+"Șterge notițele pe care Claude Code le salvează automat despre tine și "
+"proiectele tale"
 
 #: ../cleaners/claude.xml
 msgid ""
 "Claude Code would forget the information it automatically saved about you "
 "and your projects"
 msgstr ""
+"Claude Code ar uita informațiile pe care le-a salvat automat despre tine și "
+"proiectele tale"
 
 #: ../cleaners/claude.xml
 msgid "You would lose resume, continue, and rewind for past sessions"
@@ -945,7 +949,7 @@ msgstr "Șterge fișierul"
 
 #: ../cleaners/tremulous.xml
 msgid "Delete the list of game servers"
-msgstr "Șterge lista de servere de jocuri"
+msgstr "Șterge lista serverelor de joc"
 
 #: ../cleaners/profanity.xml
 msgid "Downloaded files"
@@ -1042,21 +1046,15 @@ msgstr "Vizitați site-ul web al ${prodname}"
 
 #. TRANSLATORS: Dialog shown when upgrading while the old version of BleachBit is still running. Instructs the user to close it and click Retry, or click Cancel to exit.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgctxt "nsis:ALREADY_INSTALLED"
-#| msgid ""
-#| "${prodname} is already installed.\n"
-#| "Click 'OK' to uninstall the old version before upgrading, or click "
-#| "'Cancel' to abort the upgrade."
 msgctxt "nsis:BLEACHBIT_RUNNING"
 msgid ""
 "${prodname} is running.\n"
 "Close it and click 'Retry' to continue, or click 'Cancel' to abort the "
 "installation."
 msgstr ""
-"${prodname} este deja instalat.\n"
-"Faceți clic pe „OK” pentru a dezinstala versiunea veche înainte de "
-"actualizare sau faceți clic pe „Anulare” pentru a anula actualizarea."
+"${prodname} rulează.\n"
+"Închide și apasă „Reîncearcă” pentru a continua sau apasă „Anulează” pentru "
+"a anula instalarea."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:INSTALLER_CAPTION"
@@ -1195,11 +1193,9 @@ msgstr "Nu există nicio instalare pentru $(^NameDA)."
 
 #. TRANSLATORS: Title of the installation mode page in the Windows installer. User selects whether to install for all users or the current user.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgid "Choose a folder"
 msgctxt "nsis:MULTIUSER_PAGE_TITLE"
 msgid "Choose Users"
-msgstr "Alegeți un utilizator"
+msgstr "Alege Utilizatorii"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_REINSTALL_DIFF_VERSION_ALL_USERS"
@@ -1239,11 +1235,14 @@ msgid ""
 "$(^NameDA) is installed both for all users and for the current user.\n"
 "Select which installation to remove."
 msgstr ""
+"$(^NameDA) este instalat atât pentru toți utilizatorii, cât și pentru contul "
+"actual.\n"
+"Selectează instalarea pe care vrei să o elimini."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_UNINSTALL_PAGE_SUBTITLE"
 msgid "Choose for which users to remove $(^NameDA)."
-msgstr ""
+msgstr "Alege pentru care utilizatori să dezinstalezi $(^NameDA)."
 
 #. TRANSLATORS: Dialog shown when the installer detects an old version of Windows. Instructs the user to click OK to download a compatible version or Cancel to exit.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1253,19 +1252,22 @@ msgid ""
 "compatible version for your system, click OK. To exit the installer, click "
 "Cancel."
 msgstr ""
+"Această versiune de BleachBit necesită Windows 10 sau o versiune ulterioară. "
+"Pentru a descărca o versiune compatibilă cu sistemul tău, apasă OK. Pentru a "
+"ieși din programul de instalare, apasă Anulează."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_CORE_DESCRIPTION"
 msgid ""
 "These are the basic files needed for ${prodname} to function (required)."
 msgstr ""
+"Acestea sunt fișierele de bază necesare pentru ca ${prodname} să funcționeze "
+"(obligatorii)."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgid "Choose files to shred"
 msgctxt "nsis:SECTION_CORE_NAME"
 msgid "Core files (required)"
-msgstr "Alegeți fișierele de distrus"
+msgstr "Fișiere de bază (obligatorii)"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_DESKTOP_DESCRIPTION"
@@ -1274,17 +1276,17 @@ msgstr "Creează o comandă rapidă pe desktop."
 
 #. TRANSLATORS: Name of the desktop section in the Windows installer: user selects which desktop items to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgid "Desktop environment"
 msgctxt "nsis:SECTION_DESKTOP_NAME"
 msgid "Desktop"
-msgstr "Mediu de lucru"
+msgstr "Desktop"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_INTEGRATE_SHRED_DESCRIPTION"
 msgid ""
 "Add an option to delete files from the file context menu in Windows Explorer."
 msgstr ""
+"Adaugă o opțiune pentru ștergerea fișierelor în meniul contextual din "
+"Windows Explorer."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_INTEGRATE_SHRED_NAME"
@@ -1332,11 +1334,9 @@ msgstr ""
 
 #. TRANSLATORS: Name of the translations section in the Windows installer: user selects which translations to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgid "Localizations"
 msgctxt "nsis:SECTION_TRANSLATIONS_NAME"
 msgid "Translations"
-msgstr "Localizări"
+msgstr "Traduceri"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_UNINSTALL_DESCRIPTION"
@@ -1375,10 +1375,8 @@ msgstr ""
 #. can have multiple values. They're a way to make CleanerML
 #. files more concise.
 #: ../bleachbit/Action.py
-#, fuzzy
-#| msgid "Deep scan does not support multi-value variable."
 msgid "Deep scan does not support multi-value variables."
-msgstr "Scanarea în adâncime nu suportă variable cu mai multe valori."
+msgstr "Scanarea în profunzime nu acceptă variabile cu valori multiple."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1402,10 +1400,8 @@ msgstr "calea=\"%s\" nu este un șablon pentru caractere wildcard"
 #. TRANSLATORS: This is the name of a cleaning action. 'Clean' is a verb.
 #. It shows in the log of actions performed.
 #: ../bleachbit/Action.py
-#, fuzzy
-#| msgid "Cookies"
 msgid "Clean cookies"
-msgstr "Cookie-uri"
+msgstr "Curăță cookie-urile"
 
 #. TRANSLATORS: %s is the command line to be executed
 #: ../bleachbit/Action.py
@@ -1619,10 +1615,8 @@ msgstr ""
 
 #. TRANSLATORS: 'empty' means 'unallocated'
 #: ../bleachbit/Cleaner.py
-#, fuzzy
-#| msgid "Overwrite free disk space to hide deleted files"
 msgid "Wipe empty space to hide deleted files"
-msgstr "Suprascrie spațiul liber de pe disc pentru a ascunde fișierele șterse"
+msgstr "Suprascrie spațiul nealocat pentru a ascunde fișierele șterse"
 
 #. TRANSLATORS: 'Empty' means 'unallocated.'
 #. %s expands to a path such as C:\ or /tmp/
@@ -1639,20 +1633,16 @@ msgstr ""
 #. To indicate an ongoing operation, include the ellipsis as literal
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/Cleaner.py
-#, fuzzy
-#| msgid "Loading native cleaners."
 msgid "Loading native cleaners…"
-msgstr "Se încarcă utilitarele native de curățare a sistemului."
+msgstr "Se încarcă utilitarele native de curățare a sistemului…"
 
 #. TRANSLATORS: Progress message shown typically on startup.
 #. 'Importing' is a present participle.
 #. To indicate an ongoing operation, include the ellipsis as literal
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/Cleaner.py
-#, fuzzy
-#| msgid "Importing cleaners from Winapp2.ini."
 msgid "Importing cleaners from Winapp2.ini…"
-msgstr "Importă opțiunile de curățare din Winapp2.ini."
+msgstr "Se importă definițiile de curățare din Winapp2.ini…"
 
 #. TRANSLATORS: %s is the path of the drive whose empty space will be wiped.
 #: ../bleachbit/Cleaner.py
@@ -2206,10 +2196,8 @@ msgstr ""
 #. To indicate an ongoing operation, include the ellipsis as literal
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiChaff.py
-#, fuzzy
-#| msgid "Deleting files"
 msgid "Deleting files…"
-msgstr "Se șterg fișierele"
+msgstr "Se șterg fișierele…"
 
 #. TRANSLATORS: Error message shown when deleting chaff files fails.
 #. The placeholder is for the technical error details.
@@ -2307,10 +2295,8 @@ msgstr ""
 #. To indicate an ongoing operation, include the ellipsis as literal
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiChaff.py
-#, fuzzy
-#| msgid "Generating files"
 msgid "Generating files…"
-msgstr "Se generează fișiere"
+msgstr "Se generează fișierele…"
 
 #. TRANSLATORS: Instruction label in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
@@ -2330,10 +2316,8 @@ msgstr ""
 
 #. TRANSLATORS: Label for the search entry in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
-#, fuzzy
-#| msgid "Search tool"
 msgid "Search:"
-msgstr "Instrument de căutare"
+msgstr "Caută:"
 
 #. TRANSLATORS: Placeholder text in the search entry in the manage cookies dialog.
 #. 'Filter' is a verb meaning to narrow down the list by typing.
@@ -2384,10 +2368,8 @@ msgstr ""
 #. To indicate an ongoing operation, include the ellipsis as literal
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiCookie.py
-#, fuzzy
-#| msgid "Cookies"
 msgid "Loading cookies…"
-msgstr "Cookie-uri"
+msgstr "Se încarcă cookie-urile…"
 
 #: ../bleachbit/GuiPreferences.py
 msgid ""
@@ -2498,10 +2480,8 @@ msgstr "Detectează automat limba sistemului"
 
 #. TRANSLATORS: Label for the language selection dropdown.
 #: ../bleachbit/GuiPreferences.py
-#, fuzzy
-#| msgid "Languages"
 msgid "Language:"
-msgstr "Limbi"
+msgstr "Limbă:"
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2870,16 +2850,9 @@ msgstr ""
 #. TRANSLATORS: %(cleaner) may be Firefox, System, etc.
 #. %(option) may be cache, logs, cookies, etc.
 #: ../bleachbit/GuiTreeModels.py
-#, fuzzy, python-format
-#| msgid ""
-#| "Warning regarding %(cleaner)s - %(option)s:\n"
-#| "\n"
-#| "%(warning)s"
+#, python-format
 msgid "%(cleaner)s - %(option)s"
-msgstr ""
-"Avertisment cu privire la %(cleaner)s - %(option)s:\n"
-"\n"
-"%(warning)s"
+msgstr "%(cleaner)s - %(option)s"
 
 #. TRANSLATORS: Error message shown in the log on the main window.
 #. %(file)s is the configuration file path. %(options)s is a
@@ -2936,10 +2909,8 @@ msgstr "Curățare"
 #. manager.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiWindow.py
-#, fuzzy
-#| msgid "Cookies"
 msgid "Manage cookies to keep…"
-msgstr "Cookie-uri"
+msgstr "Gestionează cookie-urile de păstrat…"
 
 #. TRANSLATORS: Context menu item in the tree view that opens the preferences dialog.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
@@ -3089,10 +3060,9 @@ msgstr ""
 #. path (e.g., /dev/sda5); %(uuid)s is a UUID string
 #. (e.g., ee0e85f6-6e5c-42b9-902f-776531938bbf). Do not translate variables.
 #: ../bleachbit/Memory.py
-#, fuzzy, python-format
-#| msgid "Found UUID for swap file {device} is {uuid}."
+#, python-format
 msgid "Found UUID for swap device %(device)s is %(uuid)s."
-msgstr "S-a găsit următorul dispozitiv pentru swap {device} și {uuid}."
+msgstr "UUID-ul găsit pentru dispozitivul de swap %(device)s este %(uuid)s."
 
 #. TRANSLATORS: The variable is a quantity like 5kB
 #: ../bleachbit/Memory.py
@@ -3367,16 +3337,13 @@ msgstr "Eroare #%d la golirea zonei tampon."
 #. elapsed seconds; %(rate_mbs).2f = decimal megabytes per second (e.g., 3.14).
 #. Do not translate variables.
 #: ../bleachbit/Wipe.py
-#, fuzzy, python-format
-#| msgid ""
-#| "Wrote {files:,} files and {bytes:,} bytes in {seconds:,} seconds at "
-#| "{rate:.2f} MB/s"
+#, python-format
 msgid ""
 "Wrote %(file_count)d files and %(total_bytes)d bytes in %(elapsed_sec)d "
 "seconds at %(rate_mbs).2f MB/s"
 msgstr ""
-"S-au scris {files:,} fișiere și {bytes:,} octeți în {seconds:,} secunde la "
-"{rate:.2f} MB/s"
+"Au fost scrise %(file_count)d fișiere și %(total_bytes)d octeți în %"
+"(elapsed_sec)d secunde, la o viteză de %(rate_mbs).2f MB/s"
 
 #. TRANSLATORS: Debug message showing disk space available to regular (non-root) users.
 #. %(bytes)d is an integer count of bytes free; %(inodes)d is an integer count of inodes free.
@@ -3413,7 +3380,7 @@ msgstr "S-a rezolvat eroarea necunoscută #0 când se cerceta fișierul."
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Exception while running operation '%(operation)s': '%(msg)s'"
-msgstr "A apărut o excepție în timp executam operația %(operation)s: %(msg)s"
+msgstr "Excepție în timpul executării operației '%(operation)s': '%(msg)s'"
 
 #: ../bleachbit/Worker.py
 #, fuzzy, python-format
@@ -3538,7 +3505,7 @@ msgstr "Erori: %d"
 #. or all the system executables.
 #: ../bleachbit/Worker.py
 msgid "Please wait.  Running deep scan."
-msgstr "Vă rugăm să așteptați.  Se efectuează o scanare profundă."
+msgstr "Te rog să aștepți.  Se efectuează o scanare în profunzime."
 
 #. TRANSLATORS: %s is replaced with Firefox, System, etc.
 #: ../bleachbit/Worker.py
