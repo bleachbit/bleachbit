@@ -6,10 +6,11 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-11-15 11:40-0700\n"
-"PO-Revision-Date: 2026-10-18 00:14+0000\n"
-"Last-Translator: nighter_watch <nighter@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-09 19:51+0000\n"
+"Last-Translator: Marcel Alin <marcelino_18@users.noreply.hosted.weblate.org>"
+"\n"
 "Language-Team: Romanian <https://hosted.weblate.org/projects/bleachbit/main/"
 "ro/>\n"
 "Language: ro\n"
@@ -18,7 +19,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=n==1 ? 0 : (n==0 || (n%100 > 0 && n%100 < "
 "20)) ? 1 : 2;\n"
-"X-Generator: Weblate 2026.11.dev0\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 "X-Launchpad-Export-Date: 2022-02-05 16:44+0000\n"
 
 #. Cleaner description: the category of application.
@@ -58,8 +59,8 @@ msgid ""
 "Delete cookies, which store login information, website preferences, and "
 "tracking identifiers"
 msgstr ""
-"Ștergeți cookie-urile care stochează informații de autentificare, "
-"preferințele site-ului web și identificatorii de urmărire"
+"Șterge cookie-urile care stochează informații de conectare, preferințe "
+"pentru site-uri web și identificatori de urmărire"
 
 #. Name of a cleaning option for usage history.
 #: ../cleaners/realplayer.xml ../cleaners/zsh.xml ../cleaners/bash.xml
@@ -85,7 +86,7 @@ msgstr "Istoric"
 #: ../cleaners/internet_explorer.xml ../cleaners/winrar.xml
 #: ../cleaners/amule.xml
 msgid "Delete the usage history"
-msgstr "Șterge istoricul utilizării"
+msgstr "Șterge istoricul de utilizare"
 
 #. TRANSLATORS: Name of a cleaning option for Windows log files.
 #: ../cleaners/realplayer.xml ../cleaners/miro.xml ../cleaners/audacious.xml
@@ -166,7 +167,7 @@ msgstr "Cache"
 #: ../cleaners/internet_explorer.xml ../cleaners/gftp.xml ../cleaners/kde.xml
 #: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Delete the cache"
-msgstr "Șterge memoria cache"
+msgstr "Șterge cache-ul"
 
 #. Name of a cleaning option: the list of most recently used items, often the last opened files.
 #: ../cleaners/paint.xml ../cleaners/openoffice.xml
@@ -190,32 +191,32 @@ msgstr "Șterge lista celor mai recente utilizări"
 #: ../cleaners/dnf.xml ../cleaners/yum.xml ../cleaners/pacman.xml
 #: ../cleaners/apt.xml ../cleaners/snap.xml
 msgid "Package manager"
-msgstr "Administrator pachete"
+msgstr "Manager de pachete"
 
 #: ../cleaners/dnf.xml
 msgid "Remove packages that were formerly dependencies"
-msgstr "Eliminare pachete care au fost dependențe"
+msgstr "Elimină pachetele care au fost anterior dependențe"
 
 #: ../cleaners/dnf.xml
 msgid ""
 "Carefully review the list of packages that will be removed by running \"dnf "
 "list autoremove\"."
 msgstr ""
-"Examinați cu atenție lista pachetelor care vor fi eliminate rulând \"dnf "
-"list autoremove\"."
+"Revizuiește cu atenție lista pachetelor care vor fi eliminate la rularea "
+"\"dnf list autoremove\"."
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/slack.xml ../cleaners/hexchat.xml
 #: ../cleaners/zoom.xml ../cleaners/skype.xml ../cleaners/profanity.xml
 #: ../cleaners/discord.xml
 msgid "Chat client"
-msgstr "Client chat"
+msgstr "Client de chat"
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/hexchat.xml ../cleaners/skype.xml
 #: ../cleaners/seamonkey.xml
 msgid "Chat logs"
-msgstr "Jurnale de discuții"
+msgstr "Jurnale de chat"
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/hexchat.xml ../cleaners/skype.xml
@@ -233,7 +234,7 @@ msgstr "Șterge jurnalele de chat"
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Web browser"
-msgstr "Navigator web"
+msgstr "Browser web"
 
 #: ../cleaners/librewolf.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
 #: ../cleaners/windows_defender.xml ../cleaners/palemoon.xml
@@ -256,7 +257,7 @@ msgstr "Șterge copiile de siguranță"
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "Crash reports"
-msgstr "Rapoarte ale defectelor"
+msgstr "Rapoarte de blocare"
 
 #. Description of a cleaning option that deletes files on disk.
 #. Description of a cleaning option that deletes files on disk.
@@ -279,13 +280,13 @@ msgstr "Șterge fișierele"
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Form history"
-msgstr "Istoricul formularelor completate"
+msgstr "Istoricul formularelor"
 
 #: ../cleaners/librewolf.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
 #: ../cleaners/palemoon.xml ../cleaners/firefox.xml
 #: ../cleaners/internet_explorer.xml
 msgid "Saved form entries and search bar history"
-msgstr "Intrările salvate din formulare și istoricul barei de căutare"
+msgstr "Date salvate în formulare și istoricul barei de căutare"
 
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
 #: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
@@ -317,7 +318,7 @@ msgstr ""
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "This option will delete your saved passwords."
-msgstr "Această opțiune va șterge parolele salvate."
+msgstr "Această opțiune va șterge parolele tale salvate."
 
 #. Label for cleaning option that deletes saved session data.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/vivaldi.xml
@@ -346,7 +347,7 @@ msgstr "Filele și ferestrele deschise anterior"
 #: ../cleaners/teamviewer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Site data"
-msgstr "Datele site-ului"
+msgstr "Datele site-urilor"
 
 #. Description for cleaning option. LocalStorage and IndexedDB are proper nouns: do not translate.
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
@@ -356,9 +357,7 @@ msgstr "Datele site-ului"
 #: ../cleaners/teamviewer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Delete LocalStorage, IndexedDB, and other data stored by websites"
-msgstr ""
-"Ștergeți datele din LocalStorage, IndexedDB și alte date stocate de site-"
-"urile web"
+msgstr "Șterge LocalStorage, IndexedDB și alte date stocate de site-uri web"
 
 #: ../cleaners/librewolf.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/chromium.xml
@@ -366,7 +365,7 @@ msgstr ""
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Site preferences"
-msgstr "Preferințele site-urilor web"
+msgstr "Preferințe pentru site-uri"
 
 #: ../cleaners/librewolf.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/chromium.xml
@@ -401,7 +400,7 @@ msgstr "Lista paginilor web vizitate"
 #: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml ../cleaners/discord.xml
 #: ../bleachbit/Action.py
 msgid "Vacuum"
-msgstr "Defragmentare"
+msgstr "Defragmentează"
 
 #: ../cleaners/librewolf.xml ../cleaners/yum.xml ../cleaners/vivaldi.xml
 #: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/safari_windows.xml
@@ -414,7 +413,7 @@ msgid ""
 "Clean database fragmentation to reduce space and improve speed without "
 "removing any data"
 msgstr ""
-"Curățați fragmentarea bazei de date pentru a reduce spațiul și a îmbunătăți "
+"Curăță fragmentarea bazei de date pentru a reduce spațiul și a îmbunătăți "
 "viteza fără a elimina date"
 
 #: ../cleaners/zsh.xml ../cleaners/bash.xml ../cleaners/fish.xml
@@ -437,11 +436,11 @@ msgstr "Suita office"
 #: ../cleaners/adobe_reader.xml ../cleaners/gedit.xml ../cleaners/kde.xml
 #: ../bleachbit/Cleaner.py
 msgid "Delete the list of recently used documents"
-msgstr "Șterge lista cu ultimele documente utilizate"
+msgstr "Șterge lista documentelor utilizate recent"
 
 #: ../cleaners/rhythmbox.xml
 msgid "Database"
-msgstr "Bază de date"
+msgstr "Baza de date"
 
 #: ../cleaners/rhythmbox.xml
 msgid ""
@@ -457,6 +456,8 @@ msgid ""
 "This option will delete song ratings, internet radio stations, and podcast "
 "subscriptions."
 msgstr ""
+"Această opțiune va șterge evaluările pieselor, posturile de radio pe "
+"internet și abonamentele la podcasturi."
 
 #: ../cleaners/microsoft_office.xml ../cleaners/beagle.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/x11.xml ../cleaners/gl-117.xml
@@ -499,11 +500,11 @@ msgstr "Index"
 
 #: ../cleaners/elinks.xml
 msgid "Delete the cookies, visited URLs, and search history"
-msgstr "Șterge cookie-urile, adresele URL vizitate și istoricul căutărilor"
+msgstr "Șterge cookie-urile, URL-urile vizitate și istoricul căutărilor"
 
 #: ../cleaners/wordpad.xml
 msgid "Word processor"
-msgstr "Procesor text"
+msgstr "Procesor de text"
 
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/safari_windows.xml ../cleaners/epiphany.xml
@@ -513,14 +514,13 @@ msgstr "Procesor text"
 #: ../cleaners/opera.xml
 msgid "Delete the web cache, which reduces time to display revisited pages"
 msgstr ""
-"Șterge memoria cache web, ceea ce reduce timpul de afișare a paginilor "
-"revizitate"
+"Șterge cache-ul web, care reduce timpul de afișare a paginilor revizitate"
 
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/chromium.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "A history of forms entered in websites"
-msgstr "Istoricul formularelor completate pe site-uri web"
+msgstr "Un istoric al formularelor completate pe site-uri web"
 
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/chromium.xml ../cleaners/slack.xml ../cleaners/brave.xml
@@ -550,13 +550,8 @@ msgstr "Sincronizare"
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
-#, fuzzy
-#| msgid ""
-#| "Delete the sync data (including web apps) and sign out of the browser"
 msgid "Delete the sync data and sign out of the browser"
-msgstr ""
-"Ștergeți datele de sincronizare (inclusiv aplicațiile web) și deconectați-vă "
-"din browser"
+msgstr "Șterge datele de sincronizare și deconectează-te din browser"
 
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
@@ -590,11 +585,11 @@ msgstr "Jurnale de sistem"
 
 #: ../cleaners/journald.xml
 msgid "Clean old system journals"
-msgstr "Curățați jurnalele vechi de sistem"
+msgstr "Curăță jurnalele de sistem vechi"
 
 #: ../cleaners/emesene.xml
 msgid "Delete the avatars and emoticons cache"
-msgstr "Șterge cache-ul avatarelor și emoticoanelor"
+msgstr "Șterge cache-ul avatarurilor și emoticoanelor"
 
 #: ../cleaners/filezilla.xml ../cleaners/smartftp.xml
 #: ../cleaners/transmission.xml ../cleaners/gftp.xml ../cleaners/amule.xml
@@ -611,12 +606,12 @@ msgid ""
 "A database of URLs including bookmarks, favicons, and a history of visited "
 "websites"
 msgstr ""
-"O bază de date cu adrese URL, care include marcaje, faviconuri și istoricul "
+"O bază de date cu URL-uri, inclusiv marcaje, faviconuri și un istoric al "
 "site-urilor web vizitate"
 
 #: ../cleaners/epiphany.xml
 msgid "This option deletes all bookmarks."
-msgstr "Această opțiune șterge toate semnele de carte."
+msgstr "Această opțiune șterge toate marcajele."
 
 #: ../cleaners/gpodder.xml ../cleaners/exaile.xml
 msgid "Downloaded podcasts"
@@ -628,7 +623,7 @@ msgstr "Șterge podcasturile descărcate"
 
 #: ../cleaners/geary.xml ../cleaners/thunderbird.xml ../cleaners/evolution.xml
 msgid "Email client"
-msgstr "Client de email"
+msgstr "Client de e-mail"
 
 #: ../cleaners/geary.xml
 msgid "Attachments"
@@ -644,7 +639,7 @@ msgstr "Această opțiune este lentă."
 
 #: ../cleaners/wine.xml
 msgid "Compatibility layer for Windows software"
-msgstr "Strat de compatibilitate pentru software Windows"
+msgstr "Strat de compatibilitate pentru software-ul Windows"
 
 #: ../cleaners/thumbnails.xml ../cleaners/windows_explorer.xml
 msgid "Thumbnails"
@@ -656,7 +651,7 @@ msgstr "Pictograme pentru fișierele din sistem"
 
 #: ../cleaners/gnome.xml ../cleaners/kde.xml
 msgid "Desktop environment"
-msgstr "Mediu de lucru"
+msgstr "Mediu desktop"
 
 #. In GNOME 'Run' is the dialog shown when typing ALT+F2'
 #. In Windows 'Run' is the dialog in the Start menu
@@ -684,7 +679,7 @@ msgstr "Șterge sesiunea curentă"
 
 #: ../cleaners/windows_explorer.xml ../cleaners/nautilus.xml ../cleaners/mc.xml
 msgid "File manager"
-msgstr "Administrator fișiere"
+msgstr "Manager de fișiere"
 
 #. TRANSLATORS: Name of a cleaning option for the history of recently used files.
 #: ../cleaners/windows_explorer.xml ../cleaners/gwenview.xml
@@ -701,11 +696,11 @@ msgstr ""
 
 #: ../cleaners/windows_explorer.xml
 msgid "Shellbags"
-msgstr "Metadate"
+msgstr "Shellbags"
 
 #: ../cleaners/windows_explorer.xml
 msgid "Delete the usage date, window position, and other data for folders"
-msgstr "Șterge data utilizării, poziția ferestrei și alte date pentru dosare"
+msgstr "Șterge data utilizării, poziția ferestrei și alte date pentru foldere"
 
 #: ../cleaners/windows_explorer.xml
 msgid "This will reset the position of desktop icons."
@@ -732,7 +727,7 @@ msgstr ""
 
 #: ../cleaners/thunderbird.xml
 msgid "Session restore"
-msgstr "Restaurare sesiune"
+msgstr "Restaurarea sesiunii"
 
 #: ../cleaners/thunderbird.xml
 msgid "Restores the previous session when the browser next starts"
@@ -1137,35 +1132,36 @@ msgstr "Pentru mine"
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ELEVATION_ERROR"
 msgid "Unable to elevate, error {ERROR}."
-msgstr "Incapabil de a continua, eroare"
+msgstr "Nu s-au putut obține privilegii ridicate, eroare {ERROR}."
 
 #. TRANSLATORS: Error message shown in a dialog box when Windows does not support elevation.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ELEVATION_NOT_SUPPORTED"
 msgid "The operating system doesn't support elevation."
-msgstr "Sistemul de operare nu acceptă elevarea"
+msgstr "Sistemul de operare nu acceptă ridicarea privilegiilor."
 
 #. TRANSLATORS: Radio button option for the method of installation. {VERSION} and {FOLDER} are placeholders replaced by the installer with the installed version and folder path.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_INSTALLED_ALL_USERS"
 msgid "Version {VERSION} is installed for all users in \"{FOLDER}\"."
 msgstr ""
-"Versiunea {VERSION} este instalat pentru toți utilizatorii din \"{FOLDER}\""
+"Versiunea {VERSION} este instalată pentru toți utilizatorii în \"{FOLDER}\"."
 
 #. TRANSLATORS: Radio button option for the method of installation. {VERSION} and {FOLDER} are placeholders replaced by the installer with the installed version and folder path.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_INSTALLED_CURRENT_USER"
 msgid "Version {VERSION} is installed for the current user in \"{FOLDER}\"."
 msgstr ""
-"Versiunea {VERSION} este instalat pentru toti utilizatorii din \"{FOLDER}\""
+"Versiunea {VERSION} este instalată pentru utilizatorul curent în \"{FOLDER}"
+"\"."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_INSTALL_HEADER"
 msgid ""
 "Select whether to install $(^NameDA) for all users or for the current user."
 msgstr ""
-"Selectati daca doriti sa instalati $(^NameDA) pentru toti utilizatorii sau "
-"pentru utilizatorul actual"
+"Alege dacă instalezi $(^NameDA) pentru toți utilizatorii sau doar pentru "
+"utilizatorul actual."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_INSTALL_PAGE_SUBTITLE"
@@ -1272,11 +1268,9 @@ msgid "Core files (required)"
 msgstr "Alegeți fișierele de distrus"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgid "Widgets for the desktop"
 msgctxt "nsis:SECTION_DESKTOP_DESCRIPTION"
 msgid "Create a shortcut on the desktop."
-msgstr "Widgeturi pentru desktop"
+msgstr "Creează o comandă rapidă pe desktop."
 
 #. TRANSLATORS: Name of the desktop section in the Windows installer: user selects which desktop items to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -3463,10 +3457,8 @@ msgstr "Eroare: {operation_option}: {command}"
 
 #. TRANSLATORS: 'empty' means 'unallocated'
 #: ../bleachbit/Worker.py
-#, fuzzy
-#| msgid "Please wait.  Wiping free disk space."
 msgid "Please wait. Wiping empty space."
-msgstr "Vă rugăm să așteptați.  Se șterge spațiul liber de pe disc."
+msgstr "Te rog să aștepți. Se șterge spațiul nealocat."
 
 #. TRANSLATORS: Instruction shown while wiping a drive's empty space.
 #: ../bleachbit/Worker.py
