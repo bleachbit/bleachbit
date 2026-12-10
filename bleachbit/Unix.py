@@ -548,8 +548,14 @@ def is_broken_xdg_desktop(pathname):
     """Returns whether the given XDG .desktop file is critically broken.
     Reference: https://specifications.freedesktop.org/desktop-entry/latest/"""
     config = configparser.RawConfigParser()
+    # read() would hide whether the file failed to open or to read, so open
+    # it here, with the same locale encoding read() uses.
+    opened = False
     try:
-        config.read(pathname)
+        # pylint: disable-next=unspecified-encoding
+        with open(pathname, encoding=None) as fp:
+            opened = True
+            config.read_file(fp, source=pathname)
     except UnicodeDecodeError:
         logger.info(
             "is_broken_xdg_menu: cannot decode file: '%s'", pathname)
@@ -558,6 +564,16 @@ def is_broken_xdg_desktop(pathname):
         logger.info(
             "is_broken_xdg_menu: %s: '%s'", e, pathname)
         return True
+    except OSError:
+        if not opened:
+            # For example, a dangling symlink or a directory
+            logger.info(
+                "is_broken_xdg_menu: cannot read file: '%s'", pathname)
+            return True
+        # An I/O error stopped reading part way, so the entry may be
+        # incomplete, and before Python 3.11 its values are still lists.
+        # Do not report a file broken because reading failed.
+        return False
     if not config.has_section('Desktop Entry'):
         logger.info(
             "is_broken_xdg_menu: missing required section 'Desktop Entry': '%s'", pathname)
