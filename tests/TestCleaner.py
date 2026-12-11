@@ -954,16 +954,14 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                 with mock.patch('os.geteuid', return_value=0):
                     root_cmds = list(
                         backends['system'].get_commands('custom'))
+                self.assertEqual([cmd.path for cmd in root_cmds], [link])
             else:
                 cmds = list(backends['system'].get_commands('custom'))
+                # The folder itself is judged from its parent, not the drive
+                self.assertEqual(cmds[-1].top, self.tempdir)
         finally:
             options.set_custom_paths(original_custom_paths)
         self.assertEqual([cmd.path for cmd in cmds], [link])
-        if IS_POSIX:
-            self.assertEqual([cmd.path for cmd in root_cmds], [link])
-        else:
-            # The folder itself is judged from its parent, not the drive
-            self.assertEqual(cmds[-1].top, self.tempdir)
         self.assertExists(inside)
 
     @common.skipUnlessWindows
