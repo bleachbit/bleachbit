@@ -892,12 +892,49 @@ class GUITestCase(common.BleachbitTestCase):
         from bleachbit.GuiApplication import Bleachbit
         with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
                         return_value=True), \
-                mock.patch.dict(os.environ, {}, clear=False):
+                mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                           return_value=None):
             os.environ.pop('DBUS_SESSION_BUS_ADDRESS', None)
             app = Bleachbit(uac=False)
             self.assertTrue(app.get_flags() & Gio.ApplicationFlags.NON_UNIQUE)
             self.assertEqual(os.environ.get('DBUS_SESSION_BUS_ADDRESS'),
                              'disabled:')
+
+    @common.skipUnlessWindows
+    def test_main_window_marked(self):
+        """Later launches can hand over to the main window"""
+        from bleachbit import Windows
+        hwnd = Windows._get_window_handle(self.get_window())
+        self.assertTrue(hwnd)
+        self.assertTrue(Windows._window_prop_api().GetPropW(
+            hwnd, Windows.INSTANCE_PROP))
+
+    @common.skipUnlessWindows
+    def test_elevated_instance_activates_running_one(self):
+        """A second elevated instance focuses the first one and exits"""
+        from bleachbit.GuiApplication import Bleachbit
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                        return_value=True), \
+                mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                           return_value=1234) as find, \
+                mock.patch('bleachbit.Windows.activate_window') as activate:
+            os.environ.pop('PYTEST_XDIST_WORKER', None)
+            with self.assertRaises(SystemExit) as cm:
+                Bleachbit(uac=False)
+            self.assertEqual(cm.exception.code, 0)
+            activate.assert_called_once_with(1234)
+
+            find.reset_mock()
+            Bleachbit(uac=False, shred_paths=['x'])
+            Bleachbit(uac=False, auto_exit=True)
+            find.assert_not_called()
+
+            find.return_value = None
+            activate.reset_mock()
+            Bleachbit(uac=False)
+            activate.assert_not_called()
 
     def test_shred_paths_cancel_cleans_temporary_backend(self):
         """Test that shred_paths with cancel cleans up the temporary backend"""

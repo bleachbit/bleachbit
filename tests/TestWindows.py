@@ -1792,6 +1792,118 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                     mock.patch('bleachbit.Windows.shell.ShellExecuteEx', side_effect=error):
                 self.assertFalse(elevate_privileges(True), winerror)
 
+    def test_find_elevated_instance_window(self):
+        """Only a visible, marked GDK window of an elevated instance counts"""
+        own_pid = os.getpid()
+        gdk = Windows.GDK_TOPLEVEL_CLASS
+        windows = {
+            1: ('Other', True, True, 200),
+            2: (gdk, False, True, 200),
+            3: (gdk, True, False, 200),
+            4: (gdk, True, True, own_pid),
+            5: (gdk, True, True, 100),
+            6: (gdk, True, True, 100),
+            7: None,
+            8: (gdk, True, True, 200),
+        }
+
+        def get_class_name(hwnd):
+            if windows[hwnd] is None:
+                raise pywintypes.error(1400, 'GetClassName', 'closed')
+            return windows[hwnd][0]
+
+        def get_prop(hwnd, name):
+            return 1 if name == Windows.INSTANCE_PROP and windows[hwnd][2] \
+                else None
+
+        def enum_windows(callback, extra):
+            for hwnd in windows:
+                callback(hwnd, extra)
+
+        with mock.patch('bleachbit.Windows.win32gui.EnumWindows', enum_windows), \
+                mock.patch('bleachbit.Windows.win32gui.GetClassName', get_class_name), \
+                mock.patch('bleachbit.Windows.win32gui.IsWindowVisible',
+                           lambda hwnd: windows[hwnd][1]), \
+                mock.patch.object(Windows._user32, 'GetPropW', get_prop), \
+                mock.patch('bleachbit.Windows.win32process.GetWindowThreadProcessId',
+                           lambda hwnd: (0, windows[hwnd][3])), \
+                mock.patch('bleachbit.Windows._is_elevated_instance',
+                           side_effect=lambda pid, image, sid: pid == 200) as check:
+            self.assertEqual(Windows.find_elevated_instance_window(), 8)
+            self.assertEqual([c.args[0] for c in check.call_args_list],
+                             [100, 200])
+            windows.pop(8)
+            self.assertIsNone(Windows.find_elevated_instance_window())
+        error = pywintypes.error(5, 'OpenProcessToken', 'Access is denied.')
+        with mock.patch('bleachbit.Windows._current_user_sid',
+                        side_effect=error):
+            self.assertIsNone(Windows.find_elevated_instance_window())
+
+    def test_mark_instance_window(self):
+        """The mark goes on the window and comes off when it unrealizes"""
+        window = mock.Mock()
+        with mock.patch('bleachbit.Windows._get_window_handle',
+                        return_value=1234), \
+                mock.patch.object(Windows._user32, 'SetPropW',
+                                  return_value=1) as set_prop, \
+                mock.patch.object(Windows._user32, 'RemovePropW') as remove_prop:
+            Windows.mark_instance_window(window)
+            set_prop.assert_called_once_with(1234, Windows.INSTANCE_PROP, 1)
+            signal, handler = window.connect.call_args.args
+            self.assertEqual(signal, 'unrealize')
+            remove_prop.assert_not_called()
+            handler(window)
+            remove_prop.assert_called_once_with(1234, Windows.INSTANCE_PROP)
+        window.reset_mock()
+        with mock.patch('bleachbit.Windows._get_window_handle',
+                        return_value=None), \
+                mock.patch.object(Windows._user32, 'SetPropW') as set_prop:
+            Windows.mark_instance_window(window)
+        set_prop.assert_not_called()
+        window.connect.assert_not_called()
+
+    def test_is_elevated_instance(self):
+        """The current process counts only with its own image and user"""
+        import win32security  # pylint: disable=import-outside-toplevel
+        image = Windows._process_image_path(win32api.GetCurrentProcess())
+        self.assertTrue(os.path.isabs(image))
+        sid = Windows._current_user_sid()
+        token = win32security.OpenProcessToken(
+            win32api.GetCurrentProcess(), win32security.TOKEN_QUERY)
+        try:
+            label = win32security.GetTokenInformation(
+                token, win32security.TokenIntegrityLevel)[0]
+            elevated = label.GetSubAuthority(
+                label.GetSubAuthorityCount() - 1) >= 0x3000
+        finally:
+            win32api.CloseHandle(token)
+        pid = os.getpid()
+        self.assertEqual(Windows._is_elevated_instance(pid, image, sid),
+                         elevated)
+        self.assertFalse(Windows._is_elevated_instance(
+            pid, image + 'x', sid))
+        system = win32security.CreateWellKnownSid(
+            win32security.WinLocalSystemSid)
+        self.assertFalse(Windows._is_elevated_instance(pid, image, system))
+        # PID 0 is the idle process
+        self.assertFalse(Windows._is_elevated_instance(0, image, sid))
+
+    def test_activate_window(self):
+        """Only a minimized window is restored before it is focused"""
+        for iconic in (True, False):
+            with mock.patch('bleachbit.Windows.win32gui.IsIconic',
+                            return_value=iconic), \
+                    mock.patch.object(Windows._user32, 'ShowWindowAsync') as show, \
+                    mock.patch.object(Windows._user32, 'SetForegroundWindow',
+                                      return_value=0) as focus:
+                Windows.activate_window(1234)
+            if iconic:
+                show.assert_called_once_with(
+                    1234, Windows.win32con.SW_RESTORE)
+            else:
+                show.assert_not_called()
+            focus.assert_called_once_with(1234)
+
     def test_splash_thread_reuses_cached_class_atom(self):
         """_register_window_class skips RegisterClass when cached."""
         splash = SplashThread()
