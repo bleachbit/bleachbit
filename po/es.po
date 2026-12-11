@@ -6,10 +6,11 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-11-28 11:53+0000\n"
-"Last-Translator: fserrador <fserrador@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-12 06:51+0000\n"
+"Last-Translator: \"Fco. Javier F. Serrador\" "
+"<fserrador@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Spanish <https://hosted.weblate.org/projects/bleachbit/main/"
 "es/>\n"
 "Language: es\n"
@@ -17,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2021-12-14 04:36+0000\n"
 
 #. Cleaner description: the category of application.
@@ -1399,6 +1400,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"Se omitió el análisis de este enlace a carpeta al ejecutar el programa como "
+"administrador: %s\n"
+"Ejecute BleachBit sin privilegios de administrador o seleccione la carpeta a "
+"la que apunta el enlace."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1952,6 +1957,8 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"No se pudo restaurar el nombre original de la carpeta tras fallar la "
+"eliminación. La carpeta se encuentra ahora en: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2027,6 +2034,9 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"Se omitió eliminación segura de los ajustes porque esta ruta es un enlace a "
+"una carpeta: %s\n"
+"Reinicia BleachBit sin privilegios de administrador e inténtalo de nuevo."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2943,7 +2953,7 @@ msgstr ""
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "No se pudieron leer los ajustes"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2966,31 +2976,51 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"BleachBit no ha podido leer el archivo de configuración, por lo que la "
+"limpieza se ha detenido.\n"
+"\n"
+"Si has añadido archivos o carpetas a tu lista de elementos a conservar "
+"(elementos que nunca deben eliminarse), es posible que, al realizar la "
+"limpieza ahora, estos se borren. Si nunca has configurado una lista de este "
+"tipo, esta advertencia no te afecta.\n"
+"\n"
+"Haz clic en el botón «Restablecer configuración» para renombrar el archivo "
+"de configuración actual y restaurar los valores predeterminados. Esta acción "
+"no inicia la limpieza.\n"
+"\n"
+"Haz clic en el botón «Limpiar por ahora» para permitir la limpieza durante "
+"esta sesión sin restablecer tu configuración. En el caso de los ajustes que "
+"no se han podido leer, se aplicarán los valores predeterminados. Si el "
+"archivo sigue siendo ilegible tras reiniciar BleachBit, esta advertencia "
+"volverá a aparecer la próxima vez que intentes realizar una limpieza.\n"
+"\n"
+"Si reparas el archivo de configuración por tu cuenta, reinicia BleachBit "
+"para que los cambios surtan efecto."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_Restablecer ajustes"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "Va_ciar por ahora"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "No se pudo restablecer los ajustes: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr ""
+msgstr "No se pudieron leer el archivo de ajustes tras la restauración: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -3000,12 +3030,15 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"Los ajustes fueron restablecidos a los valores por defecto. Los anteriores "
+"ajustes del archivo fueron renombrados a:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "Los ajustes fueron restablecidos a los valores predeterminados."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3539,6 +3572,10 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"La purga no pudo iniciarse porque no fue posible leer el archivo de ajustes: "
+"%(error)s\n"
+"Para restablecer ajustes, cambie el nombre de este archivo o elimínelo: %"
+"(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3557,6 +3594,9 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"Se omitió la eliminación de %s porque no fue posible verificar la ruta de su "
+"carpeta. Si la ruta incluye un vínculo a una carpeta, utilice la ruta del "
+"elemento en la carpeta de destino."
 
 #: ../bleachbit/Worker.py
 #, python-format
