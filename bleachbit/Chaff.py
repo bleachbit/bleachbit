@@ -254,7 +254,7 @@ def _open_output(prefix, suffix, output_dir, dir_fd=None, encoding=None):
             fd = os.open(name, flags, 0o600, dir_fd=dir_fd)
         except FileExistsError:
             continue
-        return (open(fd, 'w+', encoding=encoding),
+        return (os.fdopen(fd, 'w+', encoding=encoding),
                 os.path.join(output_dir, name))
 
 
