@@ -95,14 +95,11 @@ class Bleachbit(Gtk.Application):
                 # elevated instance off the bus altogether
                 flags |= Gio.ApplicationFlags.NON_UNIQUE
                 os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
-                if not (shred_paths or auto_exit or application_id_suffix):
+                # A fontconfig restart claims too: it waits for its parent
+                if not (shred_paths or auto_exit or xdist_worker):
                     # Single instance without the bus
-                    hwnd = Windows.find_elevated_instance_window()
-                    while hwnd:
-                        if Windows.activate_window(hwnd):
-                            sys.exit(0)
-                        # It closed after it was found
-                        hwnd = Windows.find_elevated_instance_window()
+                    if Windows.hand_over_to_elevated_instance():
+                        sys.exit(0)
         Gtk.Application.__init__(
             self, application_id=application_id, flags=flags)
         GLib.set_prgname('org.bleachbit.BleachBit')
@@ -537,9 +534,13 @@ class Bleachbit(Gtk.Application):
         env['BLEACHBIT_APP_INSTANCE_SUFFIX'] = f'Restart{os.getpid()}'
         options.set('font_check_completed', True)
         options.set('use_fontconfig_backend', True)
+        # The replacement waits for this one to exit, not hands over to it
+        marked = IS_WINDOWS and Windows.unmark_instance_window(self._window)
         if General.run_external_nowait(cmd, env=env):
             self.quit()
         else:
+            if marked:
+                Windows.mark_instance_window(self._window)
             # This logs to the main application window
             logger.error('Failed to restart BleachBit with fontconfig backend')
             options.set('font_check_completed', False)

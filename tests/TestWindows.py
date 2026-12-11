@@ -24,6 +24,7 @@ import stat
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 from decimal import Decimal
 from pathlib import Path
@@ -1905,6 +1906,163 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             else:
                 show.assert_not_called()
             focus.assert_called_once_with(1234)
+
+    def _close_claim(self, claim):
+        namespace, mutex = claim[0]
+        win32api.CloseHandle(mutex)
+        Windows._instance_api().ClosePrivateNamespace(namespace, 0)
+
+    def test_claim_instance(self):
+        """The first claim owns the mutex, the next one gets it when abandoned"""
+        self.skipUnlessAdmin()
+        image = f'claim-test-{os.getpid()}.exe'
+        claimed = threading.Event()
+        release = threading.Event()
+        first = []
+
+        def hold():
+            first.append(Windows._claim_instance(image))
+            claimed.set()
+            release.wait(10)
+
+        thread = threading.Thread(target=hold)
+        thread.start()
+        try:
+            self.assertTrue(claimed.wait(10))
+            self.assertIsNotNone(first[0])
+            self.assertTrue(first[0][1])
+            second = Windows._claim_instance(image)
+            self.assertIsNotNone(second)
+            try:
+                self.assertFalse(second[1])
+                mutex = second[0][1]
+                wait = Windows._instance_api().WaitForSingleObject
+                self.assertEqual(wait(mutex, 0), Windows._WAIT_TIMEOUT)
+                release.set()
+                thread.join(10)
+                # WAIT_ABANDONED
+                self.assertEqual(wait(mutex, 10000), 0x80)
+            finally:
+                self._close_claim(second)
+        finally:
+            release.set()
+            thread.join(10)
+            if first and first[0]:
+                self._close_claim(first[0])
+
+    def test_claim_instance_refused_unelevated(self):
+        """An unelevated process cannot create the claim's namespace"""
+        if shell.IsUserAnAdmin():
+            self.skipTest('requires an unelevated token')
+        # Default security, so only the boundary can refuse
+        attributes = Windows._SecurityAttributes(
+            ctypes.sizeof(Windows._SecurityAttributes), None, False)
+        self.assertIsNone(Windows._open_instance_namespace(
+            Windows._instance_api(), attributes, Windows._current_user_sid(),
+            f'claim-test-{os.getpid()}'))
+        self.assertIsNone(
+            Windows._claim_instance(f'claim-test-{os.getpid()}.exe'))
+
+    def test_claim_elevated_instance(self):
+        """Only a claim held elsewhere waits, every other case looks once"""
+        error = pywintypes.error(5, 'CreateMutexW', 'Access is denied.')
+        for result, waits in ((None, False), (error, False),
+                              (((1, 2), True), False),
+                              (((1, 2), False), True)):
+            with mock.patch.object(Windows, '_instance_claim', None), \
+                    mock.patch.object(Windows, '_instance_owned', False), \
+                    mock.patch('bleachbit.Windows._claim_instance',
+                               side_effect=[result]) as claim, \
+                    mock.patch('bleachbit.Windows._wait_for_instance_window',
+                               return_value=7) as wait, \
+                    mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                               return_value=8) as find:
+                self.assertEqual(Windows.claim_elevated_instance(),
+                                 7 if waits else 8, result)
+                if waits:
+                    wait.assert_called_once_with(2)
+                    find.assert_not_called()
+                else:
+                    wait.assert_not_called()
+                    find.assert_called_once_with()
+                if isinstance(result, tuple):
+                    self.assertEqual(Windows._instance_owned, result[1])
+                    # The claim stays, a second app only looks
+                    self.assertEqual(Windows.claim_elevated_instance(), 8)
+                    claim.assert_called_once()
+
+    def test_wait_for_instance_window(self):
+        """The wait ends at a window, the claim or the deadline, after a last look"""
+        kernel32 = Windows._instance_api()
+        with mock.patch.object(Windows, '_instance_owned', False), \
+                mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                           side_effect=[None, None, 9]), \
+                mock.patch.object(kernel32, 'WaitForSingleObject',
+                                  return_value=Windows._WAIT_TIMEOUT) as wait:
+            self.assertEqual(Windows._wait_for_instance_window(5), 9)
+            self.assertFalse(Windows._instance_owned)
+        self.assertEqual(wait.call_count, 2)
+        # WAIT_ABANDONED, WAIT_FAILED
+        for result, owned in ((0x80, True), (0xFFFFFFFF, False)):
+            for last in (None, 9):
+                with mock.patch.object(Windows, '_instance_owned', False), \
+                        mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                                   side_effect=[None, last]), \
+                        mock.patch.object(kernel32, 'WaitForSingleObject',
+                                          return_value=result):
+                    self.assertEqual(Windows._wait_for_instance_window(5),
+                                     last)
+                    self.assertEqual(Windows._instance_owned, owned)
+        with mock.patch.object(Windows, 'INSTANCE_WAIT_SECONDS', 0), \
+                mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                           return_value=9) as find:
+            self.assertEqual(Windows._wait_for_instance_window(5), 9)
+        find.assert_called_once_with()
+
+    def test_hand_over_to_elevated_instance(self):
+        """A closed target sends a waiter back to waiting, an owner looks once"""
+        for first, activations, owned, again, expected in (
+                (None, [], False, None, False),
+                (1, [True], False, None, True),
+                (1, [False, True], False, 3, True),
+                (1, [False], False, None, False),
+                (1, [False], True, None, False),
+                (1, [False, True], True, 3, True)):
+            with mock.patch.object(Windows, '_instance_claim', (1, 2)), \
+                    mock.patch.object(Windows, '_instance_owned', owned), \
+                    mock.patch('bleachbit.Windows.claim_elevated_instance',
+                               return_value=first), \
+                    mock.patch('bleachbit.Windows.activate_window',
+                               side_effect=activations) as activate, \
+                    mock.patch('bleachbit.Windows._wait_for_instance_window',
+                               return_value=again) as wait, \
+                    mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                               return_value=again) as find:
+                self.assertEqual(Windows.hand_over_to_elevated_instance(),
+                                 expected)
+            self.assertEqual(activate.call_count, len(activations))
+            retried = len(activations) > 1 or activations == [False]
+            self.assertEqual(wait.called, retried and not owned)
+            self.assertEqual(find.called, retried and owned)
+            if wait.called:
+                wait.assert_called_once_with(2)
+
+    def test_unmark_instance_window(self):
+        """Unmarking reports whether the window was marked"""
+        window = mock.Mock()
+        for removed in (1, None):
+            with mock.patch('bleachbit.Windows._get_window_handle',
+                            return_value=1234), \
+                    mock.patch.object(Windows._user32, 'RemovePropW',
+                                      return_value=removed) as remove_prop:
+                self.assertEqual(Windows.unmark_instance_window(window),
+                                 bool(removed))
+            remove_prop.assert_called_once_with(1234, Windows.INSTANCE_PROP)
+        with mock.patch('bleachbit.Windows._get_window_handle',
+                        return_value=None), \
+                mock.patch.object(Windows._user32, 'RemovePropW') as remove_prop:
+            self.assertFalse(Windows.unmark_instance_window(window))
+        remove_prop.assert_not_called()
 
     def test_splash_thread_reuses_cached_class_atom(self):
         """_register_window_class skips RegisterClass when cached."""
