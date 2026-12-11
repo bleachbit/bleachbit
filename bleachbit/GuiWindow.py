@@ -628,6 +628,8 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         Args:
             page_name: The name of the page to open, or None for the default page.
         """
+        if self.refuse_if_busy():
+            return
         pref = self.get_preferences_dialog()
         pref.run(page_name)
         self.update_log_level()

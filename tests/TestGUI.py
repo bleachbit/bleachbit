@@ -282,6 +282,28 @@ class GUITestCase(common.BleachbitTestCase):
         self.assertEqual(mock_get.call_count, 1)
         pref.dialog.destroy()
 
+    def test_preferences_refused_while_worker_runs(self):
+        """The Preferences action is blocked during previews and cleans"""
+        gui = self.get_window()
+        self._setup_new_cleaner(gui)
+        operations = {self._NEW_CLEANER_ID: [self._NEW_OPTION_ID]}
+        for really_delete in (False, True):
+            with self.subTest(really_delete=really_delete), \
+                    mock.patch.object(gui, 'get_preferences_dialog') as get_dialog, \
+                    mock.patch.object(gui, 'show_infobar') as show_infobar:
+                self.assertTrue(gui.preview_or_run_operations(
+                    really_delete, operations))
+                self.app.activate_action('preferences', None)
+                self.refresh_gui()
+
+                get_dialog.assert_not_called()
+                show_infobar.assert_called_once_with(
+                    _("Wait for the current operation to finish."))
+
+                self.app.activate_action('preferences', None)
+                get_dialog.assert_called_once_with()
+                get_dialog.return_value.run.assert_called_once_with(None)
+
     @common.skipIfWindows
     def test_preferences_keep_language_list(self):
         """Every locale the localizations cleaner purges can be kept"""
