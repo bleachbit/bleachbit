@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import email.generator
 from email.mime.text import MIMEText
 import hashlib
+import io
 import json
 import logging
 import os
@@ -247,6 +248,10 @@ def _open_output(prefix, suffix, output_dir, dir_fd=None, encoding=None):
             mode='w+', encoding=encoding, prefix=prefix, suffix=suffix,
             dir=output_dir, delete=False)
         return output_file, output_file.name
+    if hasattr(io, 'text_encoding'):
+        # An EncodingWarning turned into an error is raised here, before
+        # the file exists, not in fdopen() with the descriptor open
+        encoding = io.text_encoding(encoding)
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
     while True:
         name = prefix + secrets.token_hex(4) + suffix
@@ -254,7 +259,7 @@ def _open_output(prefix, suffix, output_dir, dir_fd=None, encoding=None):
             fd = os.open(name, flags, 0o600, dir_fd=dir_fd)
         except FileExistsError:
             continue
-        return (open(fd, 'w+', encoding=encoding),
+        return (os.fdopen(fd, 'w+', encoding=encoding),
                 os.path.join(output_dir, name))
 
 

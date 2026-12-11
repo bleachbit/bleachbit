@@ -25,7 +25,9 @@ Test case for module Chaff
 from unittest import mock
 import errno
 import hashlib
+import io
 import os
+import unittest
 from tempfile import mkdtemp
 from shutil import rmtree
 from urllib.parse import urlparse
@@ -155,6 +157,21 @@ class ChaffTestCase(common.BleachbitTestCase):
         self.assertGreater(len(times), 1)
         for date in dates:
             self.assertRegex(date, r' [A-Z][a-z]+ [1-9]\d?, \d{4} [1-9]\d?:')
+
+    @common.skipIfWindows
+    @unittest.skipUnless(hasattr(io, 'text_encoding'), 'requires Python 3.10')
+    def test_open_output_dir_fd_encoding_warning(self):
+        """A warning about the encoding is raised before the file exists"""
+        output_dir = self.mkdtemp()
+        dir_fd = os.open(output_dir, os.O_RDONLY)
+        try:
+            with mock.patch('bleachbit.Chaff.io.text_encoding',
+                            side_effect=Warning('no encoding')), \
+                    self.assertRaises(Warning):
+                _open_output('outlook-', '.eml', output_dir, dir_fd)
+        finally:
+            os.close(dir_fd)
+        self.assertEqual([], os.listdir(output_dir))
 
     @common.skipIfWindows
     @mock.patch('bleachbit.Chaff._load_model')
