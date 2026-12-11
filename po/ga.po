@@ -6,20 +6,20 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-11-19 19:30+0000\n"
+"PO-Revision-Date: 2026-12-12 06:51+0000\n"
 "Last-Translator: Aindriú Mac Giolla Eoin "
 "<aindriu80@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Irish <https://hosted.weblate.org/projects/bleachbit/main/ga/"
-">\n"
+"Language-Team: Irish <https://hosted.weblate.org/projects/bleachbit/main/ga/>"
+"\n"
 "Language: ga\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=5; plural=n==1 ? 0 : n==2 ? 1 : (n>2 && n<7) ? 2 :"
-"(n>6 && n<11) ? 3 : 4;\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+"Plural-Forms: nplurals=5; plural=n==1 ? 0 : n==2 ? 1 : (n>2 && n<7) ? 2 :(n>"
+"6 && n<11) ? 3 : 4;\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 #. Cleaner description: the category of application.
 #: ../cleaners/realplayer.xml ../cleaners/windows_media_player.xml
@@ -1401,6 +1401,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"Rinneadh neamhaird de scanadh an naisc fillteáin seo agus é á rith le "
+"pribhléidí riarthóra: %s\n"
+"Rith BleachBit gan pribhléidí riarthóra, nó roghnaigh an fillteán a díríonn "
+"an nasc air."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1961,6 +1965,8 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"Níorbh fhéidir ainm bunaidh an fhillteáin a chur ar ais tar éis don "
+"scriosadh teip. Tá an fillteán anois ag: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2036,6 +2042,9 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"Rinneadh neamhaird de scriosadh na socruithe toisc gur nasc chuig fillteán é "
+"an cosán seo: %s\n"
+"Atosaigh BleachBit gan phribhléidí riarthóra agus bain triail as arís."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2915,7 +2924,7 @@ msgstr ""
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "Níorbh fhéidir na socruithe a léamh"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2938,31 +2947,51 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"Níorbh fhéidir le BleachBit an comhad socruithe a léamh, mar sin tá an "
+"próiseas glantacháin curtha ar sos.\n"
+"\n"
+"Má chuir tú comhaid nó fillteáin le do liosta míreanna le coinneáil "
+"(míreanna nár cheart a scriosadh go deo), d’fhéadfaí iad a scriosadh má "
+"dhéanann tú glantachán anois. Mura ndearna tú liosta míreanna le coinneáil a "
+"chumrú riamh, ní bhaineann an rabhadh seo leat.\n"
+"\n"
+"Cliceáil an cnaipe \"Athshocraigh socruithe\" chun an comhad socruithe "
+"reatha a athainmniú agus na socruithe réamhshocraithe a chur ar ais. Ní "
+"chuireann sé seo tús leis an nglantachán.\n"
+"\n"
+"Cliceáil an cnaipe \"Glan anois\" chun ligean don ghlantachán dul ar aghaidh "
+"sa seisiún seo, gan do shocruithe a athshocrú. Cuirfear na socruithe "
+"réamhshocraithe i bhfeidhm ar na socruithe nach raibh inléite. Má bhíonn an "
+"comhad fós doléite tar éis duit BleachBit a atosú, feicfear an rabhadh seo "
+"arís an chéad uair eile a dhéanfaidh tú iarracht glantachán a dhéanamh.\n"
+"\n"
+"Má dheisíonn tú an comhad socruithe tú féin, atosaigh BleachBit chun é a "
+"luchtú."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_Athshocraigh socruithe"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "_Glan faoi láthair"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "Níorbh fhéidir na socruithe a athshocrú: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr ""
+msgstr "Níorbh fhéidir an comhad socruithe a léamh tar éis an athshocraithe: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -2972,12 +3001,15 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"Athshocraíodh na socruithe chuig na luachanna réamhshocraithe. Athainmníodh "
+"an comhad socruithe roimhe seo go:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "Athshocraíodh na socruithe go dtí na luachanna réamhshocraithe."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3506,6 +3538,9 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"Níor cuireadh tús leis an nglanadh toisc nach raibh sé indéanta an comhad "
+"socruithe a léamh: %(error)s\n"
+"Chun na socruithe a athshocrú, athainmnigh nó scrios an comhad seo: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3524,6 +3559,9 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"Níor scriosadh %s toisc nach raibh sé indéanta cosán an fhillteáin a fhíorú. "
+"Má tá nasc fillteáin sa chosán, bain úsáid as cosán an mhíre san fhillteán "
+"sprice."
 
 #: ../bleachbit/Worker.py
 #, python-format
