@@ -1251,7 +1251,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         link = os.path.join(self.tempdir, 'overwrite-link')
         self._create_win_file_symlink(path, link)
         with self.assertRaises(OSError):
-            FileUtilities.open_for_overwrite(link)
+            FileUtilities.open_for_overwrite(link).close()
         with open(path, 'rb') as f:
             self.assertEqual(f.read(), b'keep')
         with FileUtilities.open_for_overwrite(path) as f:
