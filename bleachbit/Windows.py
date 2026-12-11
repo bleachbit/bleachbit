@@ -537,7 +537,10 @@ def _mandatory_label_rid(path):
             return advapi32.GetSidSubAuthority(sid, count - 1).contents.value
         return _SECURITY_MANDATORY_MEDIUM_RID
     finally:
-        ctypes.windll.kernel32.LocalFree(descriptor)
+        local_free = _kernel32.LocalFree
+        local_free.argtypes = [wintypes.HLOCAL]
+        local_free.restype = wintypes.HLOCAL
+        local_free(descriptor)
 
 
 def _low_label_below_profile(directory):
