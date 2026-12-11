@@ -12,6 +12,7 @@ Test cases for module CleanerML
 import json
 import os
 import shutil
+import stat
 import sys
 from unittest import mock
 
@@ -1284,3 +1285,99 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         """The Opera developer snap, whose data Opera cleans, is detected"""
         self.assertTrue(self._bundled_cleaner_detects(
             'opera', 'linux', 'opera-developer'))
+
+    def test_var_mozilla_profiles(self):
+        """mozilla.profiles adds only new, valid profiles from profiles.ini"""
+        basedir = self.mkdtemp(prefix='bleachbit-cleanerml-mozilla')
+        base = os.path.join(basedir, 'base')
+        rel_profile = os.path.join(base, 'abc.default')
+        abs_profile = os.path.join(basedir, 'custom')
+        no_prefs = os.path.join(basedir, 'noprefs')
+        sticky = os.path.join(basedir, 'sticky')
+        world = os.path.join(basedir, 'world')
+        for path in (rel_profile, abs_profile, sticky, world):
+            common.touch_file(os.path.join(path, 'prefs.js'))
+        os.mkdir(no_prefs)
+        if os.name == 'posix':
+            os.chmod(sticky, 0o1700)
+            os.chmod(world, stat.S_IRWXU | stat.S_IWOTH)
+        ini = ('[Profile0]\nIsRelative=1\nPath=abc.default\n'
+               f'[Profile1]\nIsRelative=0\nPath={abs_profile}\n'
+               f'[Profile2]\nIsRelative=0\nPath={no_prefs}\n'
+               f'[Profile3]\nIsRelative=0\nPath={basedir}\n'
+               f'[Profile4]\nPath={abs_profile}\n'
+               f'[Install0]\nDefault={no_prefs}\n')
+        if os.name == 'posix':
+            ini += (f'[Profile5]\nIsRelative=0\nPath={sticky}\n'
+                    f'[Profile6]\nIsRelative=0\nPath={world}\n')
+        self.write_file(os.path.join(base, 'profiles.ini'), ini.encode())
+        xml_str = f"""
+<cleaner id="testvarmozilla">
+    <label>cleaner label</label>
+    <var name="profile">
+        <value search="glob">{base}/*</value>
+        <value search="mozilla.profiles">{base}</value>
+    </var>
+    <option id="option1">
+        <label>option1 label</label>
+        <description>option1 description</description>
+        <action search="file" command="delete" path="$$profile$$/test.log" />
+    </option>
+</cleaner>
+"""
+        cml_path = os.path.join(self.mkdtemp(), 'test_var_mozilla.xml')
+        self.write_file(cml_path, xml_str.encode())
+        xmlc = CleanerML(cml_path)
+        self.assertEqual([abs_profile, rel_profile], xmlc.vars['profile'])
+
+        # Without profiles.ini the variable is the glob alone
+        os.remove(os.path.join(base, 'profiles.ini'))
+        self.assertEqual([rel_profile], CleanerML(cml_path).vars['profile'])
+
+    def test_mozilla_profiles_sandbox(self):
+        """A sandboxed app's profiles.ini stays inside the app's directory"""
+        from bleachbit.CleanerML import mozilla_profile_dirs
+        home = self.mkdtemp(prefix='bleachbit-cleanerml-sandbox')
+        app = os.path.join(home, '.var', 'app', 'org.mozilla.firefox')
+        base = os.path.join(app, '.mozilla', 'firefox')
+        inside = os.path.join(app, 'data', 'prof')
+        outside = os.path.join(home, '.mozilla', 'firefox', 'x.default')
+        # The app sees its persisted ~/.mozilla at the home path
+        persisted = os.path.join(base, 'custom')
+        for path in (inside, outside, persisted):
+            common.touch_file(os.path.join(path, 'prefs.js'))
+        ini_path = os.path.join(base, 'profiles.ini')
+        self.write_file(ini_path, (
+            f'[Profile0]\nIsRelative=0\nPath={outside}\n'
+            '[Profile1]\nIsRelative=1\nPath=../../data/prof\n'
+            '[Profile2]\nIsRelative=1\nPath=../../../../.mozilla/firefox/x.default\n'
+            f'[Profile3]\nIsRelative=0\nPath={home}/.mozilla/firefox/custom\n'
+        ).encode())
+        with common.set_temporary_env('HOME', home), \
+                common.set_temporary_env('USERPROFILE', home):
+            self.assertEqual(
+                [inside, persisted], mozilla_profile_dirs(ini_path))
+
+    @common.skipIfWindows
+    def test_mozilla_profiles_ini_untrusted(self):
+        """A FIFO or another user's file is not read as profiles.ini"""
+        from bleachbit.CleanerML import mozilla_profile_dirs
+        base = self.mkdtemp(prefix='bleachbit-cleanerml-ini')
+        profile = os.path.join(base, 'abc.default')
+        common.touch_file(os.path.join(profile, 'prefs.js'))
+        ini_path = os.path.join(base, 'profiles.ini')
+        os.mkfifo(ini_path)
+        with self.assertLogs('bleachbit.CleanerML', 'DEBUG') as cm:
+            self.assertEqual([], mozilla_profile_dirs(ini_path))
+        self.assertIn('not a regular file', cm.output[0])
+        os.remove(ini_path)
+        self.write_file(
+            ini_path, b'[Profile0]\nIsRelative=1\nPath=abc.default\n')
+        self.assertEqual([profile], mozilla_profile_dirs(ini_path))
+        real_fstat = os.fstat
+
+        def other_owner(fd):
+            st = real_fstat(fd)
+            return os.stat_result(st[:4] + (os.geteuid() + 1,) + st[5:10])
+        with mock.patch('os.fstat', side_effect=other_owner):
+            self.assertEqual([], mozilla_profile_dirs(ini_path))
