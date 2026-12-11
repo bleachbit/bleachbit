@@ -6,11 +6,11 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-12-10 20:51+0000\n"
-"Last-Translator: Marcel Alin "
-"<marcelino_18@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-12 06:51+0000\n"
+"Last-Translator: Marcel Alin <marcelino_18@users.noreply.hosted.weblate.org>"
+"\n"
 "Language-Team: Romanian <https://hosted.weblate.org/projects/bleachbit/main/"
 "ro/>\n"
 "Language: ro\n"
@@ -19,7 +19,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=n==1 ? 0 : (n==0 || (n%100 > 0 && n%100 < "
 "20)) ? 1 : 2;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2022-02-05 16:44+0000\n"
 
 #. Cleaner description: the category of application.
@@ -697,7 +697,7 @@ msgstr ""
 
 #: ../cleaners/windows_explorer.xml
 msgid "Shellbags"
-msgstr "Shellbags"
+msgstr "Preferințe de afișare a folderelor"
 
 #: ../cleaners/windows_explorer.xml
 msgid "Delete the usage date, window position, and other data for folders"
@@ -1292,46 +1292,48 @@ msgstr ""
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_INTEGRATE_SHRED_NAME"
 msgid "Integrate Shred"
-msgstr ""
+msgstr "Integrează „Distruge”"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_QUICK_LAUNCH_DESCRIPTION"
 msgid "Create a shortcut on the Quick Launch bar."
-msgstr ""
+msgstr "Creează o comandă rapidă în bara de Lansare rapidă."
 
 #. TRANSLATORS: Name of the quick launch section in the Windows installer: quick launch is a toolbar in the Windows taskbar that allows users to quickly access frequently used programs.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_QUICK_LAUNCH_NAME"
 msgid "Quick Launch"
-msgstr ""
+msgstr "Lansare rapidă"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_SHORTCUTS_DESCRIPTION"
 msgid "Create shortcuts to ${prodname}"
-msgstr ""
+msgstr "Creează comenzi rapide pentru ${prodname}"
 
 #. TRANSLATORS: Name of the shortcuts section in the Windows installer: user selects which shortcuts to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_SHORTCUTS_NAME"
 msgid "Shortcuts"
-msgstr ""
+msgstr "Comenzi rapide"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_START_MENU_DESCRIPTION"
 msgid "Create a shortcut in the Start menu."
-msgstr ""
+msgstr "Creează o comandă rapidă în meniul Start."
 
 #. TRANSLATORS: Name of the start menu section in the Windows installer: user selects which start menu items to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_START_MENU_NAME"
 msgid "Start menu"
-msgstr ""
+msgstr "Meniu Start"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_TRANSLATIONS_DESCRIPTION"
 msgid ""
 "Install language files to use ${prodname} in your preferred local language."
 msgstr ""
+"Instalează fișierele pentru limbă pentru a folosi ${prodname} în limba "
+"locală preferată."
 
 #. TRANSLATORS: Name of the translations section in the Windows installer: user selects which translations to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1342,25 +1344,25 @@ msgstr "Traduceri"
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_UNINSTALL_DESCRIPTION"
 msgid "Add an uninstall program."
-msgstr ""
+msgstr "Adaugă un program de dezinstalare."
 
 #. TRANSLATORS: Shortcut name for a desktop shortcut that opens a debugging terminal.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SHORTCUT_DEBUGGING_TERMINAL"
 msgid "${prodname} Debugging Terminal"
-msgstr ""
+msgstr "${prodname} Terminal de depanare"
 
 #. TRANSLATORS: Shortcut name for a desktop shortcut that runs without UAC elevation (admin privileges).
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SHORTCUT_NO_UAC"
 msgid "${prodname} (No UAC)."
-msgstr ""
+msgstr "${prodname} (fără UAC)."
 
 #. TRANSLATORS: Context menu item in Windows Explorer for securely shredding files.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SHRED_SHELL_MENU"
 msgid "Shred with ${prodname}"
-msgstr ""
+msgstr "Distruge cu ${prodname}"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:UNINSTALL_TEXT"
@@ -1369,6 +1371,10 @@ msgid ""
 "Click Uninstall to start the uninstallation.\n"
 "Files you added to this folder, such as custom cleaners, are kept."
 msgstr ""
+"Se va dezinstala ${prodname} din folderul următor.\n"
+"Apasă pe Dezinstalează pentru a începe dezinstalarea.\n"
+"Fișierele pe care le-ai adăugat în acest folder, cum ar fi instrumentele de "
+"curățare personalizate, vor fi păstrate."
 
 #. TRANSLATORS: Multi-value variables are explained
 #. in the online documentation. Basically, they are like
@@ -1388,6 +1394,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"Scanarea acestui link către folder a fost omisă deoarece BleachBit rulează "
+"cu privilegii de administrator: %s\n"
+"Rulează BleachBit fără privilegii de administrator sau selectează folderul "
+"către care duce linkul."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1426,12 +1436,12 @@ msgstr "Execută comanda externă: %s"
 #: ../bleachbit/Action.py
 #, python-brace-format
 msgid "Terminate process: {name}"
-msgstr ""
+msgstr "Încheie procesul: {name}"
 
 #. TRANSLATORS: This is the name of an action. 'Refresh' is a verb.
 #: ../bleachbit/Action.py
 msgid "Refresh Windows shell"
-msgstr ""
+msgstr "Reîmprospătează shell-ul Windows"
 
 #: ../bleachbit/Bootstrap.py
 msgid ""
@@ -1441,6 +1451,11 @@ msgid ""
 "See more about xhost at https://docs.bleachbit.org/doc/frequently-asked-"
 "questions.html"
 msgstr ""
+"Pentru a rula o aplicație cu interfață grafică pe Wayland cu root, permite "
+"accesul cu această comandă:\n"
+"xhost si:localuser:root\n"
+"Află mai multe despre xhost pe https://docs.bleachbit.org/doc/frequently-"
+"asked-questions.html"
 
 #: ../bleachbit/CleanerML.py
 #, python-brace-format
@@ -1462,10 +1477,11 @@ msgstr "Se ignoră utilitarul pentru că nu este sigur: %s"
 #. path of the XML cleaner file whose directory is world
 #. writable.
 #: ../bleachbit/CleanerML.py
-#, fuzzy, python-format
-#| msgid "Ignoring cleaner because it is world writable: %s"
+#, python-format
 msgid "Ignoring cleaner because its directory is world writable: %s"
-msgstr "Se ignoră utilitarul pentru că nu este sigur: %s"
+msgstr ""
+"Se ignoră modulul de curățare deoarece toți utilizatorii au permisiuni de "
+"scriere în directorul acestuia: %s"
 
 #. TRANSLATORS: Error message printed to the log.
 #. %s expands to the path of the XML cleaner file
@@ -1559,7 +1575,7 @@ msgstr "Această opțiune este experimentală și poate cauza probleme sistemulu
 #. TRANSLATORS: This is a label for the option to clear the system DNS cache.
 #: ../bleachbit/Cleaner.py
 msgid "DNS cache"
-msgstr ""
+msgstr "Memoria cache DNS"
 
 #. TRANSLATORS: Name of cleaning option. 'Prefetch' is Microsoft Windows jargon.
 #: ../bleachbit/Cleaner.py
@@ -1594,7 +1610,7 @@ msgstr ""
 #. TRANSLATORS: Warning shown when selecting an option.
 #: ../bleachbit/Cleaner.py
 msgid "This option may prevent uninstalling some updates."
-msgstr ""
+msgstr "Această opțiune poate împiedica dezinstalarea unor actualizări."
 
 #. TRANSLATORS: Name of a cleaning option. Clipboard is a noun.
 #: ../bleachbit/Cleaner.py
@@ -1622,7 +1638,7 @@ msgstr "Șterge fișierele și dosarele specificate de utilizator"
 #. TRANSLATORS: 'empty' means 'unallocated'
 #: ../bleachbit/Cleaner.py
 msgid "Empty space"
-msgstr ""
+msgstr "Spațiu nealocat"
 
 #. TRANSLATORS: 'empty' means 'unallocated'
 #: ../bleachbit/Cleaner.py
@@ -1635,7 +1651,7 @@ msgstr "Suprascrie spațiul nealocat pentru a ascunde fișierele șterse"
 #: ../bleachbit/Cleaner.py ../bleachbit/CLI.py
 #, python-format
 msgid "Wipe empty space in %s"
-msgstr ""
+msgstr "Șterge spațiul nealocat din %s"
 
 #. TRANSLATORS: Progress message shown typically on startup.
 #. 'Native' refers to the .xml cleaners designed for this application,
@@ -1671,16 +1687,15 @@ msgstr "nu este un program de curățare valid: %s"
 #: ../bleachbit/CLI.py
 #, python-format
 msgid "Wildcard characters are not allowed in --except: %s"
-msgstr ""
+msgstr "Caracterele wildcard nu sunt permise în --except: %s"
 
 #. TRANSLATORS: Command-line warning. %s is a cleaner ID,
 #. such as firefox. All options for this cleaner are skipped.
 #. Do not translate variables.
 #: ../bleachbit/CLI.py
-#, fuzzy, python-format
-#| msgid "Error reading cleaner: %s"
+#, python-format
 msgid "Skipping cleaner %s"
-msgstr "Eroare la citirea utilitarului: %s"
+msgstr "Se omite modulul de curățare %s"
 
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
@@ -1688,10 +1703,9 @@ msgstr "Eroare la citirea utilitarului: %s"
 #. More information about the command line is here
 #. https://www.bleachbit.org/documentation/command-line
 #: ../bleachbit/CLI.py
-#, fuzzy
-#| msgid "usage: %prog [options] cleaner.option1 cleaner.option2"
 msgid "usage: %prog [options] cleaner.option1 [cleaner.option2 ...]"
-msgstr "%prog [opțiuni] opțiune.curățător1 opțiune.curățător2"
+msgstr ""
+"%prog [opțiuni] modul_de_curățare.opțiunea1 [modul_de_curățare.opțiunea2 ...]"
 
 #. TRANSLATORS: Help for the --list-cleaners command on the CLI,
 #. and 'list' is a verb
@@ -1721,10 +1735,8 @@ msgstr "distrugeți fișiere sau dosare specifice"
 #. TRANSLATORS: Help for the --wipe-empty-space
 #. command on the CLI, and 'wipe' is a verb
 #: ../bleachbit/CLI.py
-#, fuzzy
-#| msgid "wipe free space in the given paths"
 msgid "wipe empty space in the given paths"
-msgstr "șterge spațiul liber în căile date"
+msgstr "suprascrie spațiul liber din căile specificate"
 
 #. TRANSLATORS: Help for the --overwrite option on the CLI,
 #. and 'overwrite' is a verb
@@ -1755,6 +1767,8 @@ msgstr "activați toate opțiunile care nu au un avertisment"
 #: ../bleachbit/CLI.py
 msgid "exclude cleaner options (can be repeated, comma-separated)"
 msgstr ""
+"exclude opțiunile de curățare (se poate repeta; valorile se separă prin "
+"virgule)"
 
 #. TRANSLATORS: Help for the --debug option on the CLI,
 #. and 'set' is a verb.
@@ -1789,16 +1803,12 @@ msgstr "actualizează winapp2.ini, dacă este disponibilă o nouă versiune"
 
 #. TRANSLATORS: Error message shown on CLI.
 #: ../bleachbit/CLI.py
-#, fuzzy
-#| msgid ""
-#| "Specify only one of these commands: --list-cleaners, --wipe-free-space, --"
-#| "preview, --clean"
 msgid ""
 "Specify only one of these commands: --list-cleaners, --wipe-empty-space, --"
 "preview, --clean, --shred"
 msgstr ""
-"Specificați una din comenzile: --list-cleaners, --wipe-free-space, --"
-"preview, --clean"
+"Specifică doar una dintre aceste comenzi: --list-cleaners, --wipe-empty-"
+"space, --preview, --clean, --shred"
 
 #. TRANSLATORS: Log message on the CLI.
 #: ../bleachbit/CLI.py
@@ -1807,17 +1817,13 @@ msgstr "Se caută actualizări pentru winapp2.ini"
 
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
-#, fuzzy
-#| msgid "No directories given for --wipe-free-space"
 msgid "No directories given for --wipe-empty-space"
-msgstr "Nu s-au ales dosare pentru --wipe-free-space"
+msgstr "Nu au fost specificate directoare pentru --wipe-empty-space"
 
 #. TRANSLATORS: Log message on the CLI.
 #: ../bleachbit/CLI.py
-#, fuzzy
-#| msgid "Wiping free space can take a long time."
 msgid "Wiping empty space can take a long time."
-msgstr "Ștergerea spațiului liber poate dura mult timp."
+msgstr "Suprascrierea spațiului liber poate dura mult timp."
 
 #. TRANSLATORS: Error message on the CLI. %s is the path to wipe.
 #. TRANSLATORS: Error message in the log. %s is the path to wipe.
@@ -1828,10 +1834,10 @@ msgstr "Selecția de șters trebuie să fie un dosar existent: %s"
 
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
-#, fuzzy
-#| msgid "No work to do. Specify options."
 msgid "No operations selected. Specify cleaner options."
-msgstr "Nimic de făcut. Specificați opțiunea."
+msgstr ""
+"Nu a fost selectată nicio operație. Specifică opțiunile modulului de "
+"curățare."
 
 #. TRANSLATORS: '--overwrite' and '--clean' are command line options
 #: ../bleachbit/CLI.py
@@ -1900,12 +1906,18 @@ msgid ""
 "on traditional hard drives. On solid-state drives, it is less reliable, and "
 "frequent use contributes to wear."
 msgstr ""
+"Suprascrierea spațiului liber elimină urmele fișierelor șterse fără să fi "
+"fost distruse, dar nu va elibera spațiu suplimentar pe disc. Procesul poate "
+"dura foarte mult și poate încetini temporar computerul. Nu este necesar dacă "
+"unitatea este protejată prin criptare completă a discului. Metoda "
+"funcționează cel mai bine pe hard diskurile tradiționale. Pe unitățile SSD, "
+"este mai puțin fiabilă, iar utilizarea frecventă contribuie la uzură."
 
 #. TRANSLATORS: Error message shown in the infobar or notice shown in a tooltip.
 #. Expert mode is an option in the preferences to relax guardrails.
 #: ../bleachbit/Constant.py
 msgid "This option requires expert mode. Enable it in Preferences."
-msgstr ""
+msgstr "Această opțiune necesită modul expert. Activează-l din Preferințe."
 
 #. TRANSLATORS: Warning in the log when shredding a file could not
 #. overwrite its contents. %(path)s is the file path; %(error)s is
@@ -1913,7 +1925,7 @@ msgstr ""
 #: ../bleachbit/FileUtilities.py
 #, python-format
 msgid "Could not overwrite the contents of %(path)s: %(error)s"
-msgstr ""
+msgstr "Nu s-a putut suprascrie conținutul fișierului %(path)s: %(error)s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -1941,6 +1953,8 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"Nu s-a putut restabili numele original al folderului după ce ștergerea a "
+"eșuat. Folderul se află acum la: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -1958,33 +1972,33 @@ msgstr "Variabila de mediu TMP se referă la un director care nu există: %s"
 #. TRANSLATORS: Title of the font check dialog
 #: ../bleachbit/FontCheckDialog.py
 msgid "Font check"
-msgstr ""
+msgstr "Verificarea fontului"
 
 #. TRANSLATORS: Button label in the font check dialog
 #: ../bleachbit/FontCheckDialog.py
 msgid "Text is okay"
-msgstr ""
+msgstr "Textul este în regulă"
 
 #. TRANSLATORS: Button label in the font check dialog. This is one of
 #. three buttons the user can click to report how the text appears.
 #. The user clicks this if the text is readable but appears fuzzy.
 #: ../bleachbit/FontCheckDialog.py
 msgid "Text is blurry"
-msgstr ""
+msgstr "Textul este neclar"
 
 #. TRANSLATORS: Button label in the font check dialog in case the font
 #. looks like an alien language. This is one of three buttons the user
 #. can click to report how the text appears.
 #: ../bleachbit/FontCheckDialog.py
 msgid "Text is unrecognizable"
-msgstr ""
+msgstr "Textul este de nerecunoscut"
 
 #. TRANSLATORS: Question shown in the font check dialog displayed
 #. on startup on Windows. There are bugs that for some users the
 #. font is blurry or resembles an alien language.
 #: ../bleachbit/FontCheckDialog.py
 msgid "Does all the text in this window look okay?"
-msgstr ""
+msgstr "Tot textul din această fereastră se vede bine?"
 
 #. TRANSLATORS: Title of a file chooser dialog.
 #: ../bleachbit/GuiApplication.py
@@ -2016,6 +2030,9 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"S-a omis distrugerea setărilor deoarece această cale este o legătură către "
+"un folder: %s\n"
+"Repornește BleachBit fără privilegii de administrator și încearcă din nou."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2068,7 +2085,7 @@ msgstr "Informații despre sistem"
 #. replace the username with a placeholder.
 #: ../bleachbit/GuiApplication.py
 msgid "Anonymize"
-msgstr ""
+msgstr "Anonimizează"
 
 #. TRANSLATORS: Label for the Cancel button in several dialog windows:
 #. file chooser, folder choose, delete confirmation, and warning dialogs.
@@ -2131,20 +2148,20 @@ msgstr "Confirmare înainte de ștergere"
 #: ../bleachbit/GuiBasic.py
 #, python-format
 msgid "Enable %(option)s"
-msgstr ""
+msgstr "Activează %(option)s"
 
 #. TRANSLATORS: Check button label. %(option)s is the name of
 #. the option being enabled (e.g. "shred files").
 #: ../bleachbit/GuiBasic.py
 #, python-format
 msgid "Remember my choice for %(option)s"
-msgstr ""
+msgstr "Ține minte alegerea mea pentru %(option)s"
 
 #. TRANSLATORS: Button label in a warning dialog to confirm enabling an option.
 #. The underscore is the accelerator key.
 #: ../bleachbit/GuiBasic.py
 msgid "_Enable anyway"
-msgstr ""
+msgstr "_Activează oricum"
 
 #. TRANSLATORS: This is an error message shown to root users.
 #. %s expands to a web URL.
@@ -2186,10 +2203,8 @@ msgstr "Număr de fișiere"
 #. has an official abbreviation (e.g., "Mo" in French); otherwise keep
 #. "MB".
 #: ../bleachbit/GuiChaff.py
-#, fuzzy
-#| msgid "Size"
 msgid "Size (MB)"
-msgstr "Spațiu eliberat"
+msgstr "Dimensiune (MB)"
 
 #. TRANSLATORS: Option in combo box to choose to stop when free space
 #. reaches a certain percentage.
@@ -2219,14 +2234,14 @@ msgstr "Se șterg fișierele…"
 #: ../bleachbit/GuiChaff.py
 #, python-brace-format
 msgid "Error deleting chaff files: {error}"
-msgstr ""
+msgstr "Eroare la ștergerea fișierelor fictive: {error}"
 
 #. TRANSLATORS: Error message shown when chaff file generation fails.
 #. The placeholder is for the technical error details.
 #: ../bleachbit/GuiChaff.py
 #, python-brace-format
 msgid "Error generating chaff: {error}"
-msgstr ""
+msgstr "Eroare la generarea fișierelor fictive: {error}"
 
 #. TRANSLATORS: Title for dialog window.
 #. Digital chaff is like physical chaff that airplanes use to protect themselves
@@ -2258,7 +2273,7 @@ msgstr "E-mailurile lui Hillary Clinton"
 #. generating chaff files.
 #: ../bleachbit/GuiChaff.py
 msgid "Stop after"
-msgstr ""
+msgstr "Oprește după"
 
 #. TRANSLATORS: Label for the combo box that selects what to do
 #. when chaff generation is finished.
@@ -2286,7 +2301,7 @@ msgstr "Nu șterge"
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiChaff.py
 msgid "Downloading inspiration content…"
-msgstr ""
+msgstr "Se descarcă materialul de inspirație…"
 
 #. TRANSLATORS: Button label in a dialog window to start making
 #. chaff files.
@@ -2304,13 +2319,13 @@ msgstr "Descărcarea a eșuat"
 #. chaff file generation is aborted by the user.
 #: ../bleachbit/GuiChaff.py
 msgid "Chaff generation aborted"
-msgstr ""
+msgstr "Generarea fișierelor fictive a fost anulată"
 
 #. TRANSLATORS: Notification shown in an infobar when chaff file generation
 #. is complete.
 #: ../bleachbit/GuiChaff.py
 msgid "Chaff generation complete"
-msgstr ""
+msgstr "Generarea fișierelor fictive s-a încheiat"
 
 #. TRANSLATORS: Progress message shown while generating chaff files.
 #. 'Generating' is a present participle.
@@ -2324,6 +2339,8 @@ msgstr "Se generează fișierele…"
 #: ../bleachbit/GuiCookie.py
 msgid "Select the cookies to keep when cleaning cookies across browsers."
 msgstr ""
+"Selectează cookie-urile pe care vrei să le păstrezi la curățarea cookie-"
+"urilor din toate browserele."
 
 #. TRANSLATORS: This is a notice in the cookie manager about supported
 #. cookie types. The hyperlink points to the documentation website.
@@ -2335,6 +2352,8 @@ msgid ""
 "Only cookies are preserved. Site data is always deleted. <a "
 "href='{url}'>Learn more</a>"
 msgstr ""
+"Se păstrează doar cookie-urile. Datele site-urilor sunt șterse întotdeauna. "
+"<a href='{url}'>Află mai multe</a>"
 
 #. TRANSLATORS: Label for the search entry in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
@@ -2345,19 +2364,19 @@ msgstr "Caută:"
 #. 'Filter' is a verb meaning to narrow down the list by typing.
 #: ../bleachbit/GuiCookie.py
 msgid "Filter cookies..."
-msgstr ""
+msgstr "Filtrează cookie-urile..."
 
 #. TRANSLATORS: Toggle button label in the manage cookies dialog.
 #. "Show" is a command (imperative).
 #. 'Selected' refers to selected cookies (the noun "cookies" is implied).
 #: ../bleachbit/GuiCookie.py
 msgid "Show Selected"
-msgstr ""
+msgstr "Afișează cookie-urile selectate"
 
 #. TRANSLATORS: Tooltip for the "Show Selected" toggle button.
 #: ../bleachbit/GuiCookie.py
 msgid "Only show cookies that are currently selected"
-msgstr ""
+msgstr "Afișează doar cookie-urile selectate în acest moment"
 
 #. TRANSLATORS: Warning in the manage cookies dialog when the
 #. saved list is damaged or cannot be opened. Selected cookies
@@ -2367,22 +2386,24 @@ msgid ""
 "The list of cookies to keep could not be read, so cookies will not be "
 "deleted. Change the selection to save a new list."
 msgstr ""
+"Lista cookie-urilor de păstrat nu a putut fi citită, așa că cookie-urile nu "
+"vor fi șterse. Modifică selecția pentru a salva o listă nouă."
 
 #. TRANSLATORS: Column header in the manage cookies dialog.
 #. 'Host' is a noun meaning the website hostname (domain name) of the cookie.
 #: ../bleachbit/GuiCookie.py
 msgid "Host"
-msgstr ""
+msgstr "Gazdă"
 
 #. TRANSLATORS: Button label in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
 msgid "Select All"
-msgstr ""
+msgstr "Selectează tot"
 
 #. TRANSLATORS: Button label in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
 msgid "Deselect All"
-msgstr ""
+msgstr "Deselectează tot"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
@@ -2398,21 +2419,21 @@ msgid ""
 "Expert mode enables advanced features and relaxes guardrails. Use extra "
 "caution in expert mode."
 msgstr ""
+"Modul expert activează funcții avansate și relaxează măsurile de protecție. "
+"Folosește modul expert cu precauție sporită."
 
 #. TRANSLATORS: Used both as (1) a checkbox label in the preferences dialog
 #. to bypass some safety guardails for advanced users and (2) the title of
 #. dialog asking to confirm this choice.
 #: ../bleachbit/GuiPreferences.py
-#, fuzzy
-#| msgid "Dark mode"
 msgid "Expert mode"
-msgstr "Mod întunecat"
+msgstr "Mod expert"
 
 #. TRANSLATORS: Notice shown in an infobar after changing a preference
 #. that requires starting the application to be effective.
 #: ../bleachbit/GuiPreferences.py
 msgid "Restart BleachBit for full effect."
-msgstr ""
+msgstr "Repornește BleachBit pentru a avea efect deplin."
 
 #. TRANSLATORS: Title for the preferences dialog
 #. TRANSLATORS: This menu item opens a dialog where the user can
@@ -2429,7 +2450,7 @@ msgstr "General"
 #. TRANSLATORS: Sidebar label for the software updates page of the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Updates"
-msgstr ""
+msgstr "Actualizări"
 
 #. TRANSLATORS: Sidebar label for the "Languages" page in the Preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2441,7 +2462,7 @@ msgstr "Limbi"
 #. (not deleted) during cleaning.
 #: ../bleachbit/GuiPreferences.py
 msgid "Keep list"
-msgstr ""
+msgstr "Lista de păstrare"
 
 #. TRANSLATORS: Sidebar label for the drives page of the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2452,12 +2473,12 @@ msgstr "Unități"
 #. dark mode on Linux.
 #: ../bleachbit/GuiPreferences.py
 msgid "Some GTK themes do not support both light and dark modes."
-msgstr ""
+msgstr "Unele teme GTK nu acceptă atât modul luminos, cât și modul întunecat."
 
 #. TRANSLATORS: Success message shown in the infobar.
 #: ../bleachbit/GuiPreferences.py
 msgid "Warning confirmations reset."
-msgstr ""
+msgstr "Confirmările avertismentelor au fost resetate."
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2493,7 +2514,7 @@ msgstr ""
 #. TRANSLATORS: Checkbutton label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Auto-detect language"
-msgstr ""
+msgstr "Detectează automat limba"
 
 #. TRANSLATORS: Tooltip explaining the auto-detect language option.
 #: ../bleachbit/GuiPreferences.py
@@ -2526,10 +2547,8 @@ msgstr "Ieșire după curățare"
 
 #. TRANSLATORS: Button label in the preferences. 'Reset' is a verb.
 #: ../bleachbit/GuiPreferences.py
-#, fuzzy
-#| msgid "Delete confirmation"
 msgid "Reset warning confirmations"
-msgstr "Confirmare de ștergere"
+msgstr "Resetează confirmările avertismentelor"
 
 #. TRANSLATORS: This means to hide cleaners which would do
 #. nothing. For example, if Firefox were never used on
@@ -2553,18 +2572,14 @@ msgstr "Notificări privind actualizările"
 #. TRANSLATORS: Section title (noun) on the Preferences - General page
 #. for options related to cleaning stored data.
 #: ../bleachbit/GuiPreferences.py
-#, fuzzy
-#| msgid "Clean"
 msgid "Cleaning"
 msgstr "Curățare"
 
 #. TRANSLATORS: Section title in Preferences for user interface options
 #. such as dark mode and window behavior.
 #: ../bleachbit/GuiPreferences.py
-#, fuzzy
-#| msgid "Internet"
 msgid "Interface"
-msgstr "Internet"
+msgstr "Interfață"
 
 #. TRANSLATORS: Checkbox label to remember the window size and position
 #. between application launches.
@@ -2588,18 +2603,20 @@ msgstr "Temă Windows 10"
 #. Fontconfig, which is software, is a proper noun.
 #: ../bleachbit/GuiPreferences.py
 msgid "Use Fontconfig text rendering backend"
-msgstr ""
+msgstr "Folosește backendul Fontconfig pentru randarea textului"
 
 #. TRANSLATORS: Tooltip for the fontconfig text rendering checkbox in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "May fix blurry or unreadable text. Requires restart."
 msgstr ""
+"Poate remedia afișarea neclară sau ilizibilă a textului. Este necesară "
+"repornirea."
 
 #. TRANSLATORS: Section title on the preferences general page,
 #. labelling options for OS integration and advanced/developer features.
 #: ../bleachbit/GuiPreferences.py
 msgid "Integration and advanced"
-msgstr ""
+msgstr "Integrare și funcții avansate"
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #. 'Shred' means securely delete a file to prevent data recovery.
@@ -2621,13 +2638,10 @@ msgstr "Afișează mesajele de depanare"
 #. For example, to wipe C:\, the user may choose %TEMP% which
 #. is a folder anywhere on C:.
 #: ../bleachbit/GuiPreferences.py
-#, fuzzy
-#| msgid ""
-#| "Choose a writable folder for each drive for which to overwrite free space."
 msgid "Choose a writable folder for each drive for which to wipe empty space."
 msgstr ""
-"Alegeți un dosar în care să aveți drepturi de scriere în care să fie "
-"suprascris spațiul liber."
+"Alege un folder cu permisiuni de scriere pentru fiecare unitate al cărei "
+"spațiu liber vrei să-l suprascrii."
 
 #. TRANSLATORS: In the preferences dialog, this button adds a path to
 #. the list of paths
@@ -2646,18 +2660,18 @@ msgstr "Elimină"
 #. TRANSLATORS: Section title on the preferences languages page.
 #: ../bleachbit/GuiPreferences.py
 msgid "BleachBit interface language"
-msgstr ""
+msgstr "Limba interfeței BleachBit"
 
 #. TRANSLATORS: Section title on the preferences languages page.
 #: ../bleachbit/GuiPreferences.py
 msgid "Language files to keep when cleaning applications"
-msgstr ""
+msgstr "Fișierele de limbă de păstrat la curățarea aplicațiilor"
 
 #. TRANSLATORS: Column header in the languages treeview.
 #. This column controls whether to keep the language.
 #: ../bleachbit/GuiPreferences.py
 msgid "Keep"
-msgstr ""
+msgstr "Păstrează"
 
 #. TRANSLATORS: Column header in the languages treeview showing the
 #. language code (e.g., 'en_US').
@@ -2677,22 +2691,24 @@ msgstr "Nume"
 #. TRANSLATORS: Error message shown in the infobar.
 #: ../bleachbit/GuiPreferences.py
 msgid "This path already exists in the keep list."
-msgstr ""
+msgstr "Această cale există deja în lista de păstrare."
 
 #. TRANSLATORS: Error message shown in the infobar.
 #: ../bleachbit/GuiPreferences.py
 msgid "This path already exists in the custom list."
-msgstr ""
+msgstr "Această cale există deja în lista personalizată."
 
 #. TRANSLATORS: Error message shown in the infobar.
 #: ../bleachbit/GuiPreferences.py
 msgid "This path is protected. To bypass protection, enable expert mode."
 msgstr ""
+"Această cale este protejată. Pentru a ocoli protecția, activează modul "
+"expert."
 
 #. TRANSLATORS: Title of warning dialog shown when adding a protected path.
 #: ../bleachbit/GuiPreferences.py
 msgid "Protected Path"
-msgstr ""
+msgstr "Cale protejată"
 
 #. TRANSLATORS: Noun used as a column header in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2708,7 +2724,7 @@ msgstr "Dosar"
 #: ../bleachbit/GuiPreferences.py
 #, python-format
 msgid "Added: %s"
-msgstr ""
+msgstr "Adăugat: %s"
 
 #. TRANSLATORS: %s is a file or folder path that was just removed
 #: ../bleachbit/GuiPreferences.py
@@ -2767,6 +2783,8 @@ msgid ""
 "One or more selected cleaning options have warnings and require Expert Mode "
 "to clean. Enable it in preferences."
 msgstr ""
+"Una sau mai multe opțiuni de curățare selectate au avertismente și necesită "
+"modul expert pentru a putea fi curățate. Activează-l din Preferințe."
 
 #. TRANSLATORS: "Expert Mode" is the name of a feature/setting found in
 #. Preferences. Keep it consistent with the translation of "Expert Mode"
@@ -2777,6 +2795,9 @@ msgid ""
 "Delete confirmation is disabled but expert mode is not enabled. Enable "
 "Expert Mode in preferences to skip delete confirmations."
 msgstr ""
+"Confirmarea ștergerii este dezactivată, dar modul expert nu este activat. "
+"Activează Modul expert din Preferințe pentru a omite confirmările de "
+"ștergere."
 
 #. TRANSLATORS: First-start hint for Linux users shown in
 #. the log on the main screen.
@@ -2823,6 +2844,10 @@ msgid ""
 "the system. User-specific paths will refer to the administrator account, so "
 "to clean your profile, run BleachBit again as a standard user."
 msgstr ""
+"Ai obținut privilegii ridicate folosind un alt cont pentru a curăța "
+"componente partajate ale sistemului. Căile specifice utilizatorului vor face "
+"referire la contul de administrator, așa că, pentru a-ți curăța profilul, "
+"pornește din nou BleachBit folosind un cont standard."
 
 #. TRANSLATORS: Warning shown on startup on Windows when running
 #. unofficial Microsoft Store version. Advises user to get genuine
@@ -2849,6 +2874,13 @@ msgid ""
 "To fix this, open System Settings > Privacy & Security > Full Disk Access, "
 "turn on BleachBit, and then restart BleachBit."
 msgstr ""
+"Este posibil ca BleachBit să nu aibă Acces complet la disc. Fără acest "
+"acces, macOS blochează accesul la unele fișiere, iar unele module de "
+"curățare nu vor funcționa.\n"
+"\n"
+"Pentru a remedia problema, deschide Configurări sistem > Confidențialitate "
+"și securitate > Acces complet la disc, activează BleachBit, apoi repornește "
+"BleachBit."
 
 #. TRANSLATORS: Column header indicating whether the cleaner is active/enabled.
 #. Used in the tree view on the main screen.
@@ -2868,6 +2900,8 @@ msgstr "Spațiu eliberat"
 #: ../bleachbit/GuiTreeModels.py
 msgid "This option is protected. To bypass protection, enable expert mode."
 msgstr ""
+"Această opțiune este protejată. Pentru a ocoli protecția, activează modul "
+"expert."
 
 #. TRANSLATORS: %(cleaner) may be Firefox, System, etc.
 #. %(option) may be cache, logs, cookies, etc.
@@ -2885,12 +2919,14 @@ msgstr "%(cleaner)s - %(option)s"
 msgid ""
 "Removed invalid values from the configuration file %(file)s: %(options)s"
 msgstr ""
+"Au fost eliminate valorile nevalide din fișierul de configurare %(file)s: %"
+"(options)s"
 
 #. TRANSLATORS: Title of the dialog shown when the settings
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "Setările nu au putut fi citite"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2913,31 +2949,50 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"BleachBit nu a putut citi fișierul de setări, așa că procesul de curățare "
+"este suspendat.\n"
+"\n"
+"Dacă ai adăugat fișiere sau foldere în lista de păstrare (elemente care nu "
+"trebuie șterse niciodată), curățarea le-ar putea șterge acum. Dacă nu ai "
+"configurat niciodată o listă de păstrare, acest avertisment nu ți se "
+"aplică.\n"
+"\n"
+"Apasă butonul „Resetează setările” pentru a redenumi fișierul actual de "
+"setări și a restabili setările implicite. Acest lucru nu pornește "
+"curățarea.\n"
+"\n"
+"Apasă butonul „Curăță deocamdată” pentru a permite curățarea în această "
+"sesiune fără să resetezi setările. Pentru setările care nu au putut fi "
+"citite se folosesc valorile implicite. Dacă fișierul este în continuare "
+"imposibil de citit după ce repornești BleachBit, acest avertisment va apărea "
+"data viitoare când încerci să cureți.\n"
+"\n"
+"Dacă repari tu fișierul de setări, repornește BleachBit pentru a-l încărca."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_Resetează setările"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "_Curăță deocamdată"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "Setările nu au putut fi resetate: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr ""
+msgstr "Fișierul de setări nu a putut fi citit după resetare: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -2947,18 +3002,21 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"Setările au fost resetate la valorile implicite. Fișierul anterior de setări "
+"a fost redenumit în:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "Setările au fost resetate la valorile implicite."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
 #: ../bleachbit/GuiWindow.py
 msgid "Wait for the current operation to finish."
-msgstr ""
+msgstr "Așteaptă până se încheie operațiunea curentă."
 
 #. TRANSLATORS: Error message shown when a cleaner option
 #. cannot be used because expert mode is disabled.
@@ -2968,6 +3026,8 @@ msgstr ""
 msgid ""
 "%(cleaner)s - %(option)s cannot be cleaned because expert mode is disabled."
 msgstr ""
+"%(cleaner)s - %(option)s nu se poate curăța deoarece modul expert este "
+"dezactivat."
 
 #. TRANSLATORS: Error message shown in the infobar when the user clicks
 #. the preview or clean button without selecting any cleaner options.
@@ -2993,7 +3053,7 @@ msgstr "Previzualizare"
 #. 'Clean' is a verb.
 #: ../bleachbit/GuiWindow.py
 msgid "Clean"
-msgstr "Curățare"
+msgstr "Curăță"
 
 #. TRANSLATORS: Button in tree view's context menu to open the cookie
 #. manager.
@@ -3006,7 +3066,7 @@ msgstr "Gestionează cookie-urile de păstrat…"
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiWindow.py
 msgid "Manage custom paths…"
-msgstr ""
+msgstr "Gestionează căile personalizate…"
 
 #. TRANSLATORS: Tooltip for the preview button on the headerbar.
 #. 'Preview' is a verb, and 'selected operations' refers to
@@ -3034,18 +3094,18 @@ msgstr "Anulează procesul de previzualizare sau de curățare"
 #. 'Update' is a verb.
 #: ../bleachbit/GuiWindow.py
 msgid "Update"
-msgstr ""
+msgstr "Actualizează"
 
 #. TRANSLATORS: Tooltip for the update button in the headerbar.
 #. 'Update' is a verb.
 #: ../bleachbit/GuiWindow.py
 msgid "Update BleachBit to the latest version"
-msgstr ""
+msgstr "Actualizează BleachBit la cea mai recentă versiune"
 
 #. TRANSLATORS: Hint shown when starting in fullscreen mode.
 #: ../bleachbit/GuiWindow.py
 msgid "Press F11 to exit fullscreen mode."
-msgstr ""
+msgstr "Apasă F11 pentru a ieși din modul ecran complet."
 
 #. TRANSLATORS: This message is shown when orphaned temporary files
 #. from an interrupted disk wipe operation are detected.
@@ -3054,6 +3114,9 @@ msgid ""
 "BleachBit detected leftover files from an interrupted disk wipe operation. "
 "Would you like to preview them with an option to delete them?"
 msgstr ""
+"BleachBit a detectat fișiere temporare rămase în urma unei operațiuni "
+"întrerupte de suprascriere a spațiului liber de pe disc. Vrei să le "
+"previzualizezi și să ai opțiunea de a le șterge?"
 
 #. TRANSLATORS: This message is shown on Windows when the configuration
 #. folder (%APPDATA%\BleachBit) has broken file permissions that prevent
@@ -3064,13 +3127,15 @@ msgid ""
 "BleachBit detected a permissions issue with its configuration folder (%s). "
 "Would you like to repair it?"
 msgstr ""
+"BleachBit a detectat o problemă de permisiuni în folderul său de configurare "
+"(%s). Vrei să o remediezi?"
 
 #. TRANSLATORS: Message shown in the log after repairing
 #. folder permissions. %s is the folder path.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Repaired permissions for %s."
-msgstr ""
+msgstr "Au fost reparate permisiunile pentru %s."
 
 #. TRANSLATORS: Message shown in the log when repairing
 #. folder permissions did not fully succeed. %s is the
@@ -3078,7 +3143,7 @@ msgstr ""
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not fully repair permissions for %s."
-msgstr ""
+msgstr "Permisiunile pentru %s nu au putut fi reparate complet."
 
 #. TRANSLATORS: Error message shown when checking for updates fails.
 #. %s is the error details.
@@ -3088,16 +3153,12 @@ msgid "Error when checking for updates: %s"
 msgstr "Eroare la verificarea actualizărilor: %s"
 
 #: ../bleachbit/Memory.py
-#, fuzzy
-#| msgid ""
-#| "The command 'swapoff -s' failed, so falling back to /proc/swaps for swap "
-#| "information."
 msgid ""
 "The command 'swapon -s' failed, so falling back to /proc/swaps for swap "
 "information."
 msgstr ""
-"Comanda 'swapoff -s' a eșuat, se revine la /proc/swaps pentru informații "
-"despre swap."
+"Comanda 'swapon -s' a eșuat, așa că se revine la /proc/swaps pentru "
+"informații despre swap."
 
 #: ../bleachbit/Memory.py
 msgid "Disabling swap."
@@ -3189,16 +3250,14 @@ msgid "Downloading URL failed: %s"
 msgstr "Descărcarea URL-ului a eșuat:%s"
 
 #: ../bleachbit/Options.py
-#, fuzzy, python-format
-#| msgid "Disk was full when writing configuration to file %s"
+#, python-format
 msgid "Disk was full when writing configuration to file: %s"
-msgstr "Discul era plin când se salva configurația în fișierul %s"
+msgstr "Discul era plin când se salva configurația în fișierul: %s"
 
 #: ../bleachbit/Options.py
-#, fuzzy, python-format
-#| msgid "Disk was full when writing configuration to file %s"
+#, python-format
 msgid "Permission denied when writing configuration to file: %s"
-msgstr "Discul era plin când se salva configurația în fișierul %s"
+msgstr "Permisiune respinsă la scrierea configurației în fișierul: %s"
 
 #: ../bleachbit/Options.py
 #, python-format
@@ -3231,6 +3290,11 @@ msgid ""
 "\n"
 "Are you sure you want to add this path?"
 msgstr ""
+"Avertisment: „%(path)s” poate conține fișiere importante.\n"
+"\n"
+"Impact: %(files)d fișier(e), %(size)s\n"
+"\n"
+"Sigur vrei să adaugi această cale?"
 
 #. TRANSLATORS: Warning shown when user tries to add a protected path (no files found).
 #. Do not translate the placeholder %(path)s.
@@ -3243,6 +3307,9 @@ msgid ""
 "\n"
 "Are you sure you want to add this path?"
 msgstr ""
+"Avertisment: „%(path)s” poate conține fișiere importante.\n"
+"\n"
+"Sigur vrei să adaugi această cale?"
 
 #: ../bleachbit/RecognizeCleanerML.py
 msgid "Security warning"
@@ -3278,6 +3345,9 @@ msgid ""
 "improvements and bug fixes. You can check for a newer version at https://"
 "www.bleachbit.org."
 msgstr ""
+"Această versiune de BleachBit are o vechime de peste un an. Lansăm periodic "
+"îmbunătățiri și remedieri de erori. Poți verifica dacă există o versiune mai "
+"nouă pe https://www.bleachbit.org."
 
 #: ../bleachbit/Unix.py
 #, python-format
@@ -3300,7 +3370,7 @@ msgstr ""
 #: ../bleachbit/Unix.py
 #, python-format
 msgid "%s cannot be cleaned without root privileges."
-msgstr ""
+msgstr "%s nu se poate curăța fără privilegii de administrator."
 
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
@@ -3345,7 +3415,7 @@ msgstr "Internet"
 #. TRANSLATORS: This is cleaner name for cleaners imported from winapp2.ini
 #: ../bleachbit/Winapp.py
 msgid "Multimedia"
-msgstr "Multimedia"
+msgstr "Conținut multimedia"
 
 #. TRANSLATORS: This is cleaner name for cleaners imported from winapp2.ini
 #: ../bleachbit/Winapp.py
@@ -3367,20 +3437,22 @@ msgstr "Importat din winapp2.ini"
 #: ../bleachbit/Windows.py
 msgid "Administrator privileges are required to clean Windows Updates"
 msgstr ""
+"Sunt necesare privilegii de administrator pentru a curăța actualizările "
+"Windows"
 
 #. TRANSLATORS: Message in log file when stopping a Windows service.
 #. The placeholder is the code name of the service.
 #: ../bleachbit/Windows.py
 #, python-format
 msgid "stop Windows service %(service)s"
-msgstr ""
+msgstr "oprește serviciul Windows %(service)s"
 
 #. TRANSLATORS: Message in log file when starting a Windows service.
 #. The placeholder is the code name of the service.
 #: ../bleachbit/Windows.py
 #, python-format
 msgid "start Windows service %(service)s"
-msgstr ""
+msgstr "pornește serviciul Windows %(service)s"
 
 #: ../bleachbit/Wipe.py
 msgid ""
@@ -3398,6 +3470,7 @@ msgstr ""
 #, python-format
 msgid "Wiping path %(pathname)s with file system type %(fstype)s"
 msgstr ""
+"Se suprascrie calea %(pathname)s pe sistemul de fișiere de tip %(fstype)s"
 
 #. TRANSLATORS: Warning in the log. BleachBit wipes free space by
 #. creating temporary files in the chosen folder. This folder can be
@@ -3408,13 +3481,13 @@ msgstr ""
 msgid ""
 "Wiping free space here is unsafe because any user can change this folder: %s"
 msgstr ""
+"Ștergerea spațiului liber aici nu este sigură, deoarece orice utilizator "
+"poate modifica acest folder: %s"
 
 #. TRANSLATORS: Status message while wiping a drive's empty space.
 #: ../bleachbit/Wipe.py
-#, fuzzy
-#| msgid "Creating new, temporary file for wiping free space."
 msgid "Creating new, temporary file for wiping empty space."
-msgstr "Se creează un nou fișier temporar pentru ștergerea spațiului liber."
+msgstr "Se creează un fișier temporar nou pentru suprascrierea spațiului liber."
 
 #: ../bleachbit/Wipe.py
 #, python-format
@@ -3439,29 +3512,24 @@ msgstr ""
 #. %(bytes)d is an integer count of bytes free; %(inodes)d is an integer count of inodes free.
 #. Do not translate variables.
 #: ../bleachbit/Wipe.py
-#, fuzzy, python-format
-#| msgid "{bytes:,} bytes and {inodes:,} inodes available to non-super-user"
+#, python-format
 msgid "%(bytes)d bytes and %(inodes)d inodes available to non-super-user"
 msgstr ""
-"{bytes:,} octeți și {inodes:,} noduri disponibile pentru utilizatorii "
-"obișnuiți (ne-administrator)"
+"%(bytes)d octeți și %(inodes)d inode-uri disponibili pentru utilizatorii "
+"obișnuiți"
 
 #. TRANSLATORS: Debug message showing disk space available to the root (admin) user.
 #. %(bytes)d is an integer count of bytes free; %(inodes)d is an integer count of inodes free.
 #. Do not translate variables.
 #: ../bleachbit/Wipe.py
-#, fuzzy, python-format
-#| msgid "{bytes:,} bytes and {inodes:,} inodes available to super-user"
+#, python-format
 msgid "%(bytes)d bytes and %(inodes)d inodes available to super-user"
 msgstr ""
-"{bytes:,} octeți și {inodes:,} noduri disponibile pentru administratori de "
-"sistem"
+"%(bytes)d octeți și %(inodes)d inoduri disponibili pentru superutilizator"
 
 #: ../bleachbit/Wipe.py
-#, fuzzy
-#| msgid "Handled unknown error #0 while truncating file."
 msgid "Encountered unknown error #0 while truncating file."
-msgstr "S-a rezolvat eroarea necunoscută #0 când se cerceta fișierul."
+msgstr "A apărut o eroare necunoscută #0 la trunchierea fișierului."
 
 #. TRANSLATORS: %(error)s is the read error, and %(file)s
 #. is the settings file path. Do not translate the
@@ -3473,6 +3541,9 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"Curățarea nu a început deoarece fișierul de setări nu a putut fi citit: %"
+"(error)s\n"
+"Pentru a reseta setările, redenumește sau șterge acest fișier: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3491,12 +3562,14 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"Nu s-a șters %s deoarece calea folderului nu a putut fi verificată. Dacă "
+"această cale include un link către un folder, folosește calea elementului "
+"din folderul țintă."
 
 #: ../bleachbit/Worker.py
-#, fuzzy, python-format
-#| msgid "Executable not found: %s"
+#, python-format
 msgid "File not found: %s"
-msgstr "Fișier executabil negăsit: %s"
+msgstr "Fișierul nu a fost găsit: %s"
 
 #: ../bleachbit/Worker.py
 #, python-format
@@ -3506,22 +3579,22 @@ msgstr "Acces refuzat la marcarea fișierului pentru ștergere ulterioară: %s"
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Access denied when deleting registry value: %s"
-msgstr ""
+msgstr "Acces respins când se șterge valoarea de registru: %s"
 
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Access denied when deleting registry key: %s"
-msgstr ""
+msgstr "Acces respins când se șterge cheia de registru: %s"
 
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Access denied: %s"
-msgstr ""
+msgstr "Acces respins: %s"
 
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Database is locked: %s"
-msgstr ""
+msgstr "Baza de date este blocată: %s"
 
 #. TRANSLATORS: The special keyword {operation_option} will be
 #. replaced by a cleaner and option such as 'firefox.cache'.
@@ -3541,6 +3614,8 @@ msgstr "Te rog să aștepți. Se șterge spațiul nealocat."
 #: ../bleachbit/Worker.py
 msgid "To stop this process, press the abort button on the toolbar and wait."
 msgstr ""
+"Pentru a opri acest proces, apasă butonul de întrerupere din bara de "
+"instrumente și așteaptă."
 
 #. TRANSLATORS: Warning shown while wiping a drive's
 #. empty space.
@@ -3550,6 +3625,9 @@ msgid ""
 "files may remain on the disk, and they may use all available space. To "
 "remove them, start BleachBit again."
 msgstr ""
+"Dacă aplicația este închisă forțat înainte ca procesul să se încheie, este "
+"posibil să rămână fișiere mari pe disc, care pot ocupa tot spațiul "
+"disponibil. Pentru a le elimina, pornește din nou BleachBit."
 
 #. TRANSLATORS: %s is replaced with Firefox, System, etc.
 #: ../bleachbit/Worker.py
@@ -3652,10 +3730,8 @@ msgstr "Distrugeți căile din clipboard"
 #. recoverable traces of previously deleted files. "Empty space" refers
 #. to unallocated disk space where deleted file data may still exist.
 #: ../share/app-menu.ui
-#, fuzzy
-#| msgid "_Wipe Free Space"
 msgid "_Wipe Empty Space"
-msgstr "_Șterge spațiul liber"
+msgstr "_Suprascrie spațiul liber"
 
 #. TRANSLATORS: This menu item creates decoy files filled with random
 #. data to mislead anyone searching for sensitive information. "Chaff" refers
@@ -3670,7 +3746,7 @@ msgstr "_Creează pleavă digitală"
 #. deletion to prevent recovery.
 #: ../share/app-menu.ui
 msgid "S_hred Settings and Quit"
-msgstr "_Distrugeți configurările și ieșiți"
+msgstr "D_istrugeți configurările și ieșiți"
 
 #. TRANSLATORS: This menu item displays technical details about
 #. the system, sometimes useful for troubleshooting issues.
