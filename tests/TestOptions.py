@@ -120,9 +120,9 @@ check_online_updates=True
                 mock.patch('bleachbit.Options.root_owned_anchor',
                            return_value=base):
             with self.assertRaises(OSError):
-                bleachbit.Options._open_config_write(linked)
+                bleachbit.Options._open_config_write(linked).close()
             with self.assertRaises(OSError):
-                bleachbit.Options._open_config_read(linked)
+                bleachbit.Options._open_config_read(linked).close()
             with bleachbit.Options._open_config_write(
                     os.path.join(target, 'bleachbit.ini')) as f:
                 f.write('[bleachbit]\n')
@@ -156,9 +156,9 @@ check_online_updates=True
                 mock.patch('bleachbit.Options.root_owned_anchor',
                            return_value=None):
             with self.assertRaises(OSError):
-                bleachbit.Options._open_config_read(fifo)
+                bleachbit.Options._open_config_read(fifo).close()
             with self.assertRaises(OSError):
-                bleachbit.Options._open_config_write(fifo)
+                bleachbit.Options._open_config_write(fifo).close()
 
     @common.skipIfWindows
     def test_config_hard_link_as_root(self):
@@ -170,9 +170,9 @@ check_online_updates=True
                 mock.patch('bleachbit.Options.root_owned_anchor',
                            return_value=None):
             with self.assertRaises(OSError):
-                bleachbit.Options._open_config_write(linked)
+                bleachbit.Options._open_config_write(linked).close()
             with self.assertRaises(OSError):
-                bleachbit.Options._open_config_read(linked)
+                bleachbit.Options._open_config_read(linked).close()
             with open(target, encoding='utf-8') as f:
                 self.assertEqual(f.read(), 'secret\n')
             os.unlink(linked)
@@ -186,7 +186,7 @@ check_online_updates=True
         """Non-root readers also require a regular file."""
         with mock.patch('os.geteuid', return_value=1000):
             with self.assertRaises(PermissionError):
-                bleachbit.Options._open_config_read(os.devnull)
+                bleachbit.Options._open_config_read(os.devnull).close()
 
     def test_set_rejects_invalid_key(self):
         """A key that would read back as another line or option is refused"""
