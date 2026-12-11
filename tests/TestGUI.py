@@ -893,7 +893,7 @@ class GUITestCase(common.BleachbitTestCase):
         with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
                         return_value=True), \
                 mock.patch.dict(os.environ, {}, clear=False), \
-                mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                mock.patch('bleachbit.Windows.claim_elevated_instance',
                            return_value=None):
             os.environ.pop('DBUS_SESSION_BUS_ADDRESS', None)
             app = Bleachbit(uac=False)
@@ -917,8 +917,8 @@ class GUITestCase(common.BleachbitTestCase):
         with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
                         return_value=True), \
                 mock.patch.dict(os.environ, {}, clear=False), \
-                mock.patch('bleachbit.Windows.find_elevated_instance_window',
-                           return_value=1234) as find, \
+                mock.patch('bleachbit.Windows.claim_elevated_instance',
+                           return_value=1234) as claim, \
                 mock.patch('bleachbit.Windows.activate_window') as activate:
             os.environ.pop('PYTEST_XDIST_WORKER', None)
             with self.assertRaises(SystemExit) as cm:
@@ -926,12 +926,12 @@ class GUITestCase(common.BleachbitTestCase):
             self.assertEqual(cm.exception.code, 0)
             activate.assert_called_once_with(1234)
 
-            find.reset_mock()
+            claim.reset_mock()
             Bleachbit(uac=False, shred_paths=['x'])
             Bleachbit(uac=False, auto_exit=True)
-            find.assert_not_called()
+            claim.assert_not_called()
 
-            find.return_value = None
+            claim.return_value = None
             activate.reset_mock()
             Bleachbit(uac=False)
             activate.assert_not_called()

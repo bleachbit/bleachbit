@@ -24,6 +24,7 @@ import stat
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 from decimal import Decimal
 from pathlib import Path
@@ -1903,6 +1904,108 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             else:
                 show.assert_not_called()
             focus.assert_called_once_with(1234)
+
+    def _close_claim(self, claim):
+        namespace, mutex = claim[0]
+        win32api.CloseHandle(mutex)
+        Windows._instance_api().ClosePrivateNamespace(namespace, 0)
+
+    def test_claim_instance(self):
+        """The first claim owns the mutex, the next one gets it when abandoned"""
+        self.skipUnlessAdmin()
+        image = f'claim-test-{os.getpid()}.exe'
+        claimed = threading.Event()
+        release = threading.Event()
+        first = []
+
+        def hold():
+            first.append(Windows._claim_instance(image))
+            claimed.set()
+            release.wait(10)
+
+        thread = threading.Thread(target=hold)
+        thread.start()
+        try:
+            self.assertTrue(claimed.wait(10))
+            self.assertIsNotNone(first[0])
+            self.assertTrue(first[0][1])
+            second = Windows._claim_instance(image)
+            self.assertIsNotNone(second)
+            try:
+                self.assertFalse(second[1])
+                mutex = second[0][1]
+                wait = Windows._instance_api().WaitForSingleObject
+                self.assertEqual(wait(mutex, 0), Windows._WAIT_TIMEOUT)
+                release.set()
+                thread.join(10)
+                # WAIT_ABANDONED
+                self.assertEqual(wait(mutex, 10000), 0x80)
+            finally:
+                self._close_claim(second)
+        finally:
+            release.set()
+            thread.join(10)
+            if first and first[0]:
+                self._close_claim(first[0])
+
+    def test_claim_instance_refused_unelevated(self):
+        """An unelevated process cannot create the claim's namespace"""
+        if shell.IsUserAnAdmin():
+            self.skipTest('requires an unelevated token')
+        # Default security, so only the boundary can refuse
+        attributes = Windows._SecurityAttributes(
+            ctypes.sizeof(Windows._SecurityAttributes), None, False)
+        self.assertIsNone(Windows._open_instance_namespace(
+            Windows._instance_api(), attributes, Windows._current_user_sid(),
+            f'claim-test-{os.getpid()}'))
+        self.assertIsNone(
+            Windows._claim_instance(f'claim-test-{os.getpid()}.exe'))
+
+    def test_claim_elevated_instance(self):
+        """Only a claim held elsewhere waits, every other case looks once"""
+        error = pywintypes.error(5, 'CreateMutexW', 'Access is denied.')
+        for result, waits in ((None, False), (error, False),
+                              (((1, 2), True), False),
+                              (((1, 2), False), True)):
+            with mock.patch.object(Windows, '_instance_claim', None), \
+                    mock.patch('bleachbit.Windows._claim_instance',
+                               side_effect=[result]) as claim, \
+                    mock.patch('bleachbit.Windows._wait_for_instance_window',
+                               return_value=7) as wait, \
+                    mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                               return_value=8) as find:
+                self.assertEqual(Windows.claim_elevated_instance(),
+                                 7 if waits else 8, result)
+                if waits:
+                    wait.assert_called_once_with(2)
+                    find.assert_not_called()
+                else:
+                    wait.assert_not_called()
+                    find.assert_called_once_with()
+                if isinstance(result, tuple):
+                    # The claim stays, a second app only looks
+                    self.assertEqual(Windows.claim_elevated_instance(), 8)
+                    claim.assert_called_once()
+
+    def test_wait_for_instance_window(self):
+        """The wait ends at a window, at the claim or at the deadline"""
+        kernel32 = Windows._instance_api()
+        with mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                        side_effect=[None, None, 9]), \
+                mock.patch.object(kernel32, 'WaitForSingleObject',
+                                  return_value=Windows._WAIT_TIMEOUT) as wait:
+            self.assertEqual(Windows._wait_for_instance_window(5), 9)
+        self.assertEqual(wait.call_count, 2)
+        # WAIT_ABANDONED
+        with mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                        return_value=None), \
+                mock.patch.object(kernel32, 'WaitForSingleObject',
+                                  return_value=0x80):
+            self.assertIsNone(Windows._wait_for_instance_window(5))
+        with mock.patch.object(Windows, 'INSTANCE_WAIT_SECONDS', 0), \
+                mock.patch('bleachbit.Windows.find_elevated_instance_window') as find:
+            self.assertIsNone(Windows._wait_for_instance_window(5))
+        find.assert_not_called()
 
     def test_splash_thread_reuses_cached_class_atom(self):
         """_register_window_class skips RegisterClass when cached."""

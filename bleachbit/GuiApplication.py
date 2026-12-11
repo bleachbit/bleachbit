@@ -97,7 +97,7 @@ class Bleachbit(Gtk.Application):
                 os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
                 if not (shred_paths or auto_exit or application_id_suffix):
                     # Single instance without the bus
-                    hwnd = Windows.find_elevated_instance_window()
+                    hwnd = Windows.claim_elevated_instance()
                     if hwnd:
                         Windows.activate_window(hwnd)
                         sys.exit(0)
