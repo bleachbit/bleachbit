@@ -242,16 +242,24 @@ class CommandTestCase(common.BleachbitTestCase):
         with mock.patch('bleachbit.FileUtilities.delete', side_effect=locked), \
                 mock.patch.object(bleachbit.Command, 'bleachbit', mock.Mock(),
                                   create=True) as fake_bleachbit, \
-                self.assertLogs('bleachbit.Command', level='WARNING') as cm:
+                self.assertLogs('bleachbit.Command', level='DEBUG') as cm:
             fake_bleachbit.Windows.reboot_delete_allowed.return_value = False
+            fake_bleachbit.Windows.untrusted_chain.return_value = False
             ret = next(Delete(path).execute(really_delete=True))
-        fake_bleachbit.Windows.reboot_delete_allowed.assert_called_once_with(
-            path)
+            fake_bleachbit.Windows.untrusted_chain.return_value = True
+            ret_low = next(Delete(path).execute(really_delete=True))
+        fake_bleachbit.Windows.reboot_delete_allowed.assert_called_with(path)
         fake_bleachbit.Windows.delete_locked_file.assert_not_called()
         self.assertEqual(ret['label'], _('Skip'))
         self.assertEqual(ret['n_deleted'], 0)
         self.assertEqual(ret['size'], 0)
-        self.assertIn('not marked for deletion at reboot', cm.output[0])
+        # Worker shows the reason under the row, one per kind of folder
+        self.assertTrue(ret['message'])
+        self.assertTrue(ret_low['message'])
+        self.assertNotEqual(ret['message'], ret_low['message'])
+        # The debug log gets the path and the reason, not as a warning
+        self.assertEqual(cm.records[0].levelname, 'DEBUG')
+        self.assertIn(path, cm.output[0])
         self.assertExists(path)
 
     def test_Delete_locked_extended_path(self):
