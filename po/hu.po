@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-11-16 08:45+0000\n"
+"PO-Revision-Date: 2026-12-12 06:51+0000\n"
 "Last-Translator: Ghost of Sparta <makesocialfoss32@keemail.me>\n"
 "Language-Team: Hungarian <https://hosted.weblate.org/projects/bleachbit/main/"
 "hu/>\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2019-12-26 01:52+0000\n"
 
 #. Cleaner description: the category of application.
@@ -1399,6 +1399,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"A rendszergazdai jogosultságokkal történő futtatás miatt a program kihagyta "
+"ennek a mappahivatkozásnak a vizsgálatát: %s\n"
+"Indítsa el a BleachBit alkalmazást rendszergazdai jogosultságok nélkül, vagy "
+"válassza ki azt a mappát, amelyre a hivatkozás mutat."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1953,6 +1957,8 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"A törlés sikertelensége után nem sikerült visszaállítani a mappa eredeti "
+"nevét. A mappa jelenlegi elérési útja: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2029,6 +2035,10 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"A beállítások megsemmisítése kimaradt, mert ez az elérési út egy "
+"mappahivatkozásra mutat: %s\n"
+"Indítsa újra a BleachBit alkalmazást rendszergazdai jogosultságok nélkül, "
+"majd próbálja újra."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2918,7 +2928,7 @@ msgstr ""
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "A beállítások beolvasása nem sikerült"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2941,24 +2951,44 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"A BleachBit nem tudta beolvasni a beállításfájlt, ezért a tisztítás "
+"szünetel.\n"
+"\n"
+"Ha felvett fájlokat vagy mappákat a megtartandók listára (azokra az "
+"elemekre, amelyeket soha nem szabad törölni), a tisztítás most ezeket is "
+"törölheti. Ha még nem állított be megtartandó listát, ez a figyelmeztetés "
+"nem vonatkozik Önre.\n"
+"\n"
+"A „Beállítások visszaállítása” gombra kattintva átnevezheti a jelenlegi "
+"beállításfájlt, és visszaállíthatja az alapértelmezett beállításokat. Ez nem "
+"indítja el a tisztítást.\n"
+"\n"
+"A „Tisztítás most” gombra kattintva a beállítások visszaállítása nélkül "
+"engedélyezheti a tisztítást az aktuális munkamenetben. A be nem olvasható "
+"beállítások helyett az alapértelmezett értékek lépnek érvénybe. Ha a fájl a "
+"BleachBit újraindítása után sem olvasható be, a figyelmeztetés a következő "
+"tisztítási kísérletkor ismét megjelenik.\n"
+"\n"
+"Ha saját kezűleg kijavítja a beállításfájlt, indítsa újra a BleachBit "
+"alkalmazást a módosítások betöltéséhez."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_ Beállítások visszaállítása"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "_Tisztítás most"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "Nem sikerült visszaállítani a beállításokat: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
@@ -2966,6 +2996,7 @@ msgstr ""
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
 msgstr ""
+"A beállítások visszaállítása után sem sikerült beolvasni a beállításfájlt: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -2975,12 +3006,15 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"A beállítások visszaálltak az alapértelmezett értékekre. A korábbi "
+"beállításfájl új neve:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "A beállítások visszaálltak az alapértelmezett értékekre."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3508,6 +3542,9 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"A tisztítás nem indult el, mert a beállításfájl beolvasása nem sikerült: %"
+"(error)s\n"
+"A beállítások visszaállításához nevezze át vagy törölje ezt a fájlt: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3526,6 +3563,9 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"A %s törlése kimaradt, mert a mappa elérési útjának ellenőrzése nem "
+"sikerült. Ha az elérési út mappahivatkozást tartalmaz, használja az elem "
+"célmappában található elérési útját."
 
 #: ../bleachbit/Worker.py
 #, python-format
