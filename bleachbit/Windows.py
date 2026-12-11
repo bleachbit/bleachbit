@@ -1899,6 +1899,176 @@ def activate_window(hwnd):
     return bool(win32gui.IsWindow(hwnd))
 
 
+# An unelevated token holds Administrators as deny-only, so it cannot open
+# this mutex, nor create one that they own
+_INSTANCE_OWNER_SID = 'S-1-5-32-544'
+# Explicit owner: by policy it can be the user, who is enabled unelevated
+_INSTANCE_SDDL = 'O:BAD:P(A;;GA;;;BA)'
+INSTANCE_WAIT_SECONDS = 30
+_ERROR_ALREADY_EXISTS = 183
+_WAIT_TIMEOUT = 0x102
+# Mutex handle, open for the life of the process
+_instance_claim = None
+_instance_owned = False
+
+
+class _SecurityAttributes(ctypes.Structure):
+    _fields_ = [('nLength', wintypes.DWORD),
+                ('lpSecurityDescriptor', ctypes.c_void_p),
+                ('bInheritHandle', wintypes.BOOL)]
+
+
+def _instance_api():
+    """Return the kernel32 handle with the prototypes of the instance claim"""
+    kernel32 = _kernel32
+    kernel32.CreateMutexW.argtypes = [
+        ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    return kernel32
+
+
+def _instance_mutex_name(image):
+    """Return the name of the mutex for image and this user
+
+    Local names are per session.
+    """
+    user_sid = win32security.ConvertSidToStringSid(_current_user_sid())
+    digest = hashlib.sha256(f'{user_sid}|{os.path.normcase(image)}'.encode(
+        'utf-16-le', 'surrogatepass')).hexdigest()
+    return f'Local\\BleachBit-{digest}'
+
+
+def _object_name(handle):
+    """Return the full name of a handle's kernel object, or an empty string"""
+    buf = ctypes.create_string_buffer(2048)
+    query = _ntdll.NtQueryObject
+    query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                      wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    query.restype = wintypes.LONG
+    # 1 is ObjectNameInformation
+    if query(handle, 1, buf, len(buf), None):
+        return ''
+    return _UNICODE_STRING.from_buffer(buf).Buffer or ''
+
+
+def _local_object_name(leaf):
+    """Return the full name of leaf in the Local namespace, or None"""
+    # Nobody can link a random name elsewhere in advance
+    probe = _instance_api().CreateMutexW(
+        None, False, f'Local\\BleachBit-{os.urandom(16).hex()}')
+    if not probe:
+        return None
+    try:
+        directory = ntpath.dirname(_object_name(probe))
+    finally:
+        win32api.CloseHandle(probe)
+    return ntpath.join(directory, leaf) if directory else None
+
+
+def _claim_instance(image):
+    """Create or open the claim on image for this user and session
+
+    Return (mutex, owned), or None without a claim. The creator owns it.
+    Unelevated code can take the name first, but not as Administrators. It
+    can also link the name to a mutex of another elevated program, so check
+    which object was opened.
+    """
+    kernel32 = _instance_api()
+    descriptor = ctypes.create_string_buffer(bytes(
+        win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+            _INSTANCE_SDDL, win32security.SDDL_REVISION_1)))
+    attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes),
+                                     ctypes.addressof(descriptor), False)
+    name = _instance_mutex_name(image)
+    ctypes.set_last_error(0)
+    mutex = kernel32.CreateMutexW(ctypes.byref(attributes), True, name)
+    owned = ctypes.get_last_error() != _ERROR_ALREADY_EXISTS
+    if not mutex:
+        return None
+    trusted = False
+    try:
+        owner = win32security.GetKernelObjectSecurity(
+            mutex, win32security.OWNER_SECURITY_INFORMATION
+        ).GetSecurityDescriptorOwner()
+        trusted = owner == win32security.ConvertStringSidToSid(
+            _INSTANCE_OWNER_SID) and \
+            _object_name(mutex) == _local_object_name(ntpath.basename(name))
+    finally:
+        if not trusted:
+            win32api.CloseHandle(mutex)
+    return (mutex, owned) if trusted else None
+
+
+def _wait_for_instance_window(mutex):
+    """Wait for the window of the instance holding the claim
+
+    Return None if there is none once the claim is ours or the wait times
+    out.
+    """
+    global _instance_owned  # pylint: disable=global-statement
+    kernel32 = _instance_api()
+    deadline = time.monotonic() + INSTANCE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        hwnd = find_elevated_instance_window()
+        if hwnd:
+            return hwnd
+        # Ours after the holder exits, even abandoned
+        result = kernel32.WaitForSingleObject(mutex, 100)
+        if result != _WAIT_TIMEOUT:
+            _instance_owned = result in (0, 0x80)
+            break
+    # It can show up during the last wait, or right before its holder exits
+    return find_elevated_instance_window()
+
+
+def claim_elevated_instance():
+    """Return the window of the running elevated instance, or None to start
+
+    The first instance to claim this exe for this user starts, the others
+    wait for its window. Without a claim only a window found now counts.
+    """
+    global _instance_claim, _instance_owned  # pylint: disable=global-statement
+    if _instance_claim is None:
+        image = _process_image_path(win32api.GetCurrentProcess())
+        try:
+            claim = _claim_instance(image) if image else None
+        except pywintypes.error:
+            claim = None
+            logger.debug('Cannot claim the instance', exc_info=True)
+        if claim:
+            _instance_claim, _instance_owned = claim
+            if not _instance_owned:
+                return _wait_for_instance_window(_instance_claim)
+    # Also after a new claim: an instance can run without one
+    return find_elevated_instance_window()
+
+
+def hand_over_to_elevated_instance():
+    """Return True after focusing the running elevated instance"""
+    hwnd = claim_elevated_instance()
+    while hwnd:
+        if activate_window(hwnd):
+            return True
+        # It closed after it was found. Starting without the claim would
+        # let a later launch take it over too, so a waiter waits on.
+        if _instance_claim and not _instance_owned:
+            hwnd = _wait_for_instance_window(_instance_claim)
+        else:
+            hwnd = find_elevated_instance_window()
+    return False
+
+
+def unmark_instance_window(window):
+    """Stop later launches from handing over to this GTK window
+
+    Return whether it was marked.
+    """
+    hwnd = _get_window_handle(window)
+    return bool(hwnd and _window_prop_api().RemovePropW(hwnd, INSTANCE_PROP))
+
+
 def _is_path_acl_broken(path, user_sid):
     """Return True if an OWNER RIGHTS ACE on path locks out user_sid, or
     its ACL cannot be read."""

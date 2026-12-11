@@ -177,8 +177,8 @@ def no_instance_handover():
     """Keep a test's GUI app from handing over to a running BleachBit"""
     if os.name != 'nt':
         return contextlib.nullcontext()
-    return mock.patch('bleachbit.Windows.find_elevated_instance_window',
-                      return_value=None)
+    return mock.patch('bleachbit.Windows.hand_over_to_elevated_instance',
+                      return_value=False)
 
 
 @contextlib.contextmanager
