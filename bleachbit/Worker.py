@@ -19,7 +19,7 @@ import time
 import warnings
 
 # first party imports
-from bleachbit import DeepScan, FileUtilities, IS_WINDOWS
+from bleachbit import Command, DeepScan, FileUtilities, IS_WINDOWS
 from bleachbit.Action import FileActionProvider
 from bleachbit.Cleaner import backends
 from bleachbit.Constant import EMPTY_SPACE_WARNING
@@ -35,6 +35,14 @@ logger = logging.getLogger(__name__)
 
 # Delayed ops run last, sorted ascending: memory, then empty space
 _DELAY_PRIORITY = {'empty_space': 100, 'memory': 99}
+
+
+def _path_key(cmd):
+    """Return one key for the ways actions can spell a command's path"""
+    path = getattr(cmd, 'path', None)
+    if not path or not isinstance(path, str):
+        return None
+    return os.path.normcase(os.path.normpath(path))
 
 
 def format_minutes_remaining(msg2, eta_mins):
@@ -222,42 +230,123 @@ class Worker:
             return
         self.yield_time = time.time()
 
-        total_size = 0
-        for option_id in operation_options:
-            if self.is_aborted:
-                break
-            self.size = 0
-            assert isinstance(option_id, str)
-            # normal scan
-            for cmd in self.backends[operation].get_commands(option_id):
-                for ret in self.execute(cmd, '%s.%s' % (operation, option_id)):
-                    if ret is True:
-                        # Return control to PyGTK idle loop to keep
-                        # it responding allow the user to abort
-                        self.yield_time = time.time()
-                        yield True
-                if time.time() - self.yield_time > 0.25:
-                    if self.really_delete:
-                        self.ui.update_total_size(self.total_bytes)
-                    yield True
-                    self.yield_time = time.time()
+        option_sizes = {}
+        # Several actions often edit the same JSON or INI file, so merge
+        # those commands and run them after the options: one rewrite, one
+        # log line
+        pending_edits = {}
+        try:
+            for option_id in operation_options:
                 if self.is_aborted:
                     break
+                yield from self._clean_option(operation, option_id,
+                                              pending_edits, option_sizes)
+        except BrokenPipeError:
+            raise
+        except Exception:
+            # Without the batching these edits would already have run
+            yield from self._run_pending_edits(operation, pending_edits,
+                                               option_sizes)
+            raise
+        yield from self._run_pending_edits(operation, pending_edits,
+                                           option_sizes)
+        self.ui.update_item_size(operation, -1, sum(option_sizes.values()))
 
-            self.ui.update_item_size(operation, option_id, self.size)
-            total_size += self.size
+    def _clean_option(self, operation, option_id, pending_edits, option_sizes):
+        """Run the commands of one option and queue its file edits"""
+        self.size = 0
+        assert isinstance(option_id, str)
+        # normal scan
+        for cmd in self.backends[operation].get_commands(option_id):
+            is_edit = isinstance(cmd, (Command.Ini, Command.Json))
+            key = _path_key(cmd) if pending_edits or is_edit else None
+            if pending_edits and key is None and \
+                    isinstance(cmd, Command.Function):
+                # it names no path, so it may read or move a queued file
+                yield from self._run_pending_edits(
+                    operation, pending_edits, option_sizes, option_id)
+                pending_edits.clear()
+                if self.is_aborted:
+                    break
+            queued = pending_edits.get(key)
+            if queued and not (type(queued[1]) is type(cmd)
+                               and queued[1].same_file(cmd)):
+                # keep the order of different commands on one file, and
+                # of edits pinned to different tops
+                del pending_edits[key]
+                yield from self._run_queued(
+                    operation, queued, option_sizes, option_id)
+                if self.is_aborted:
+                    break
+                queued = None
+                if hasattr(cmd.path, 'scan_size'):
+                    # the edit changed the size the directory scan read
+                    cmd.path = str(cmd.path)
+            if not (is_edit and key):
+                yield from self._run_command(cmd, operation, option_id)
+            else:
+                if queued:
+                    queued[1].merge(cmd)
+                else:
+                    pending_edits[key] = (option_id, cmd)
+                # nothing ran, but an action can list many files
+                yield from self._yield_if_due()
+            if self.is_aborted:
+                break
 
-            # deep scan
-            for (path, search) in self.backends[operation].get_deep_scan(option_id):
-                if '' == path:
-                    path = os.path.expanduser('~')
-                if search.command not in ('delete', 'shred'):
-                    raise NotImplementedError(
-                        'Deep scan only supports deleting or shredding now')
-                if path not in self.deepscans:
-                    self.deepscans[path] = []
-                self.deepscans[path].append(search)
-        self.ui.update_item_size(operation, -1, total_size)
+        option_sizes[option_id] = self.size
+        self.ui.update_item_size(operation, option_id, self.size)
+
+        # deep scan
+        for (path, search) in self.backends[operation].get_deep_scan(option_id):
+            if '' == path:
+                path = os.path.expanduser('~')
+            if search.command not in ('delete', 'shred'):
+                raise NotImplementedError(
+                    'Deep scan only supports deleting or shredding now')
+            if path not in self.deepscans:
+                self.deepscans[path] = []
+            self.deepscans[path].append(search)
+
+    def _run_pending_edits(self, operation, pending_edits, option_sizes,
+                           running=None):
+        """Run the merged file edit commands"""
+        for queued in pending_edits.values():
+            if self.is_aborted:
+                break
+            yield from self._run_queued(
+                operation, queued, option_sizes, running)
+
+    def _run_queued(self, operation, queued, option_sizes, running=None):
+        """Run a queued edit for the option that first asked for the file"""
+        option_id, cmd = queued
+        if option_id == running:
+            yield from self._run_command(cmd, operation, option_id)
+            return
+        size = self.size
+        self.size = option_sizes.get(option_id, 0)
+        yield from self._run_command(cmd, operation, option_id)
+        option_sizes[option_id] = self.size
+        self.ui.update_item_size(operation, option_id, self.size)
+        self.size = size
+
+    def _run_command(self, cmd, operation, option_id):
+        """Run one command, yielding to the UI as it goes"""
+        for ret in self.execute(cmd, f'{operation}.{option_id}'):
+            if ret is True:
+                # Return control to PyGTK idle loop to keep
+                # it responding allow the user to abort
+                self.yield_time = time.time()
+                yield True
+        yield from self._yield_if_due()
+
+    def _yield_if_due(self):
+        """Yield to the UI when it has waited a quarter of a second"""
+        if time.time() - self.yield_time > 0.25:
+            if self.really_delete:
+                self.ui.update_total_size(self.total_bytes)
+            yield True
+            self.yield_time = time.time()
 
     def run_delayed_op(self, operation, option_id):
         """Run one delayed operation"""
