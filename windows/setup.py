@@ -40,7 +40,7 @@ import certifi
 # local import
 import bleachbit
 from setup import supported_languages
-from bleachbit.CleanerML import prune_cleaners
+from bleachbit.PruneCleaners import prune_cleaners
 from bleachbit.FileUtilities import children_in_directory
 from bleachbit.Windows import GDK_DLL
 from bleachbit.SystemInformation import get_version

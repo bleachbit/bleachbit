@@ -26,7 +26,7 @@ build: build-stamp
 	cp org.bleachbit.BleachBit.desktop org.bleachbit.BleachBit-root.desktop
 	sed -i -e 's/Name=BleachBit$$/Name=BleachBit as Administrator/g' org.bleachbit.BleachBit-root.desktop
 	sed -i -e 's/^Exec=bleachbit$$/Exec=pkexec bleachbit/g' org.bleachbit.BleachBit-root.desktop
-	make delete_windows_files
+	make delete_non_linux_files
 
 
 build-stamp: configure-stamp

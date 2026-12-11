@@ -3,6 +3,9 @@
 # Modules are CamelCase by convention: Action.py, CLI.py, GuiWindow.py.
 module-naming-style=any
 
+# scripts/ is not a package, so without this its imports of bleachbit fail
+source-roots=.
+
 # pywin32 and the Windows-only extras do not install on Linux, and gi resolves
 # its members at run time. PIL and pywinauto are used only by
 # tests/nsis_automation.py and are absent from the lint environments.
