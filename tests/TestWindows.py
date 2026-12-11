@@ -13,12 +13,15 @@ Test case for module Windows
 
 
 # standard imports
+from contextlib import closing
 import ctypes
 import errno
 import itertools
 import os
 import platform
 import shutil
+import stat
+import struct
 import subprocess
 import tempfile
 import time
@@ -36,6 +39,7 @@ import bleachbit
 from bleachbit import FileUtilities, General
 from bleachbit.Command import Delete, Function
 from bleachbit.FileUtilities import extended_path, extended_path_undo
+from bleachbit.Log import NoFollowFileHandler
 from bleachbit.Windows import (
     cleanup_nonce,
     clear_clipboard,
@@ -85,34 +89,74 @@ class WindowsSystemPathsTestCase(common.BleachbitTestCase):
 
     def test_get_windows_system_paths_32_bit_os(self):
         """Unit test get_windows_system_paths() for 32-bit Windows."""
-        env = {
-            'WinDir': r'C:\Windows',
-            'PROCESSOR_ARCHITECTURE': 'x86',
-        }
-        self.assertEqual(
-            [r'C:\Windows\System32'],
-            get_windows_system_paths(env, process_bits=32))
+        env = {'PROCESSOR_ARCHITECTURE': 'x86'}
+        with mock.patch('bleachbit.Windows.get_system_windows_directory',
+                        return_value=r'C:\Windows'):
+            self.assertEqual(
+                [r'C:\Windows\System32'],
+                get_windows_system_paths(env, process_bits=32))
+
+    @common.skipUnlessWindows
+    def test_get_windows_system_paths_api(self):
+        """The system paths share the Windows directory of the system binaries."""
+        windir = os.path.dirname(
+            bleachbit.Windows.win32api.GetSystemDirectory())
+        paths = get_windows_system_paths()
+        self.assertTrue(paths)
+        for path in paths:
+            self.assertEqual(os.path.dirname(path).lower(), windir.lower())
+        with mock.patch.dict(os.environ, {'WINDIR': r'C:\Users\x\fake',
+                                          'SYSTEMROOT': r'C:\Users\x\fake'}):
+            self.assertEqual(get_windows_system_paths(), paths)
+
+    @common.skipUnlessWindows
+    def test_setup_environment_windir(self):
+        """setup_environment() takes the Windows directory from the API"""
+        windir = bleachbit.Windows.get_system_windows_directory()
+        with mock.patch.dict(os.environ, {'WINDIR': r'C:\Users\x\fake',
+                                          'SYSTEMROOT': r'C:\Users\x\fake'}):
+            bleachbit.Windows.setup_environment()
+            self.assertEqual(os.environ['WINDIR'], windir)
+            self.assertEqual(os.environ['SYSTEMROOT'], windir)
+
+    @common.skipUnlessWindows
+    def test_system_directory_failure_does_not_use_environment(self):
+        """An API failure prevents startup and cannot launch a DNS command."""
+        bleachbit.Windows.get_system_windows_directory.cache_clear()
+        with mock.patch.object(bleachbit.Windows._kernel32,
+                               'GetSystemWindowsDirectoryW', return_value=0), \
+                mock.patch.dict(os.environ, {'WINDIR': self.tempdir,
+                                             'SYSTEMROOT': self.tempdir}), \
+                mock.patch('bleachbit.General.run_external') as run_external:
+            self.assertEqual(get_windows_system_paths(), [])
+            self.assertEqual(expand_windows_system_vars(
+                r'%WindowsSystem%\LogFiles\*.log'), [])
+            with self.assertRaisesRegex(OSError, 'GetSystemWindowsDirectoryW'):
+                setup_environment()
+            with self.assertRaisesRegex(RuntimeError, 'Windows system directory'):
+                flush_dns()
+            run_external.assert_not_called()
 
     def test_get_windows_system_paths_64_bit_process(self):
         """Unit test get_windows_system_paths() for 64-bit Python."""
-        env = {
-            'WinDir': r'C:\Windows',
-            'PROCESSOR_ARCHITECTURE': 'AMD64',
-        }
-        self.assertEqual(
-            [r'C:\Windows\System32', r'C:\Windows\SysWOW64'],
-            get_windows_system_paths(env, process_bits=64))
+        env = {'PROCESSOR_ARCHITECTURE': 'AMD64'}
+        with mock.patch('bleachbit.Windows.get_system_windows_directory',
+                        return_value=r'C:\Windows'):
+            self.assertEqual(
+                [r'C:\Windows\System32', r'C:\Windows\SysWOW64'],
+                get_windows_system_paths(env, process_bits=64))
 
     def test_get_windows_system_paths_wow64_process(self):
         """Unit test get_windows_system_paths() for 32-bit Python on 64-bit Windows."""
         env = {
-            'WinDir': r'C:\Windows',
             'PROCESSOR_ARCHITECTURE': 'x86',
             'PROCESSOR_ARCHITEW6432': 'AMD64',
         }
-        self.assertEqual(
-            [r'C:\Windows\Sysnative', r'C:\Windows\SysWOW64'],
-            get_windows_system_paths(env, process_bits=32))
+        with mock.patch('bleachbit.Windows.get_system_windows_directory',
+                        return_value=r'C:\Windows'):
+            self.assertEqual(
+                [r'C:\Windows\Sysnative', r'C:\Windows\SysWOW64'],
+                get_windows_system_paths(env, process_bits=32))
 
     def test_get_windows_system_paths(self):
         """Test get_windows_system_paths() in general"""
@@ -271,6 +315,27 @@ class WindowsLinksMixIn():
         link_path = Path(linkname)
         self.assertTrue(link_path.is_symlink())
         self.assertTrue(link_path.is_file())
+
+    def _set_mount_point(self, directory, target):
+        """Turn an existing empty directory into a junction, as an attacker"""
+        subst = ('\\??\\' + target).encode('utf-16-le')
+        prnt = target.encode('utf-16-le')
+        names = subst + b'\0\0' + prnt + b'\0\0'
+        data = struct.pack('<HHHH', 0, len(subst), len(subst) + 2,
+                           len(prnt)) + names
+        buf = struct.pack('<IHH', 0xA0000003, len(data), 0) + data
+        win = bleachbit.Windows
+        handle = win.win32file.CreateFile(
+            directory, win.win32con.GENERIC_WRITE,
+            win.win32con.FILE_SHARE_READ | win.win32con.FILE_SHARE_WRITE |
+            win.win32con.FILE_SHARE_DELETE, None, win.win32con.OPEN_EXISTING,
+            win.win32con.FILE_FLAG_BACKUP_SEMANTICS | 0x00200000, None)
+        try:
+            # FSCTL_SET_REPARSE_POINT
+            win.win32file.DeviceIoControl(handle, 0x900A4, buf, None)
+        finally:
+            handle.Close()
+        self.assertTrue(Windows.is_junction(directory))
 
     def _create_win_hard_link(self, target, linkname):
         """Create a hard link to a file"""
@@ -655,22 +720,125 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
     _DIRECTORY_TAG_INFO = {'FileAttributes': 0x10, 'ReparseTag': 0}
 
     def test_delete_parent_lock_needed(self):
-        old_admin = Windows._delete_parent_lock_admin
-        try:
-            with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=False):
-                Windows._delete_parent_lock_admin = None
-                self.assertFalse(Windows._delete_parent_lock_needed(
-                    r'C:\Windows\Temp\bleachbit-test-file'))
+        """The lock is needed outside the profile and in low trust folders"""
+        needed = Windows._delete_parent_lock_needed
+        low_env = {'USERPROFILE': r'C:\Users\bleachbit',
+                   'APPDATA': r'C:\Users\bleachbit\AppData\Roaming',
+                   'LOCALAPPDATA': r'C:\Users\bleachbit\AppData\Local',
+                   'TEMP': r'C:\Users\bleachbit\AppData\Local\Temp'}
+        with mock.patch.dict(os.environ, low_env):
+            # other users can plant a junction there, admin or not
+            self.assertTrue(needed(r'C:\Windows\Temp\bleachbit-test-file'))
+            self.assertTrue(needed(r'C:\ProgramData\Microsoft\WER\x'))
+            local = r'C:\Users\bleachbit\AppData\Local'
+            self.assertFalse(needed(local + r'\Temp\file'))
+            self.assertFalse(needed(local + r'\Temp\Lower\file'))
+            self.assertTrue(needed(local + r'\Temp\Low\file'))
+            self.assertTrue(needed(local + r'\Temp\Low\a\b\file'))
+            self.assertTrue(needed(
+                r'C:\Users\bleachbit\AppData\LocalLow\Mozilla\file'))
+            self.assertTrue(needed(local + r'\Packages\App_x\AC\Temp\file'))
+            self.assertFalse(needed(local + r'\Microsoft\file'))
+            inet = local + r'\Microsoft\Windows\INetCookies'
+            self.assertTrue(needed(inet + r'\Low\file'))
+            self.assertFalse(needed(inet + r'\file'))
+            self.assertTrue(needed(
+                local + r'\Microsoft\Windows\IECompatCache\Low\f'))
+            self.assertTrue(needed(
+                r'C:\Users\bleachbit\AppData\Roaming\Microsoft'
+                r'\Windows\Cookies\Low\file'))
+        # a TEMP on another drive must not hide the other folders
+        with mock.patch.dict(os.environ, dict(low_env, TEMP=r'D:\Temp')):
+            self.assertTrue(needed(
+                r'C:\Users\bleachbit\AppData\LocalLow\Mozilla\file'))
+            self.assertTrue(needed(r'D:\Temp\Low\file'))
 
-            with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=True):
-                Windows._delete_parent_lock_admin = None
-                with mock.patch.dict(os.environ, {'USERPROFILE': r'C:\Users\bleachbit'}):
-                    self.assertFalse(Windows._delete_parent_lock_needed(
-                        r'C:\Users\bleachbit\AppData\Local\Temp\bleachbit-test-file'))
-                    self.assertTrue(Windows._delete_parent_lock_needed(
-                        r'C:\Windows\Temp\bleachbit-test-file'))
-        finally:
-            Windows._delete_parent_lock_admin = old_admin
+    def test_low_trust_by_label(self):
+        """A folder labeled Low is low trust whatever its name"""
+        base = self.mkdtemp(prefix='bleachbit-label')
+        if not Windows._path_in_user_profile(base):
+            self.skipTest('temporary directory outside the profile')
+        low = self.mkdir(os.path.join(base, 'low'))
+        medium = self.mkdir(os.path.join(base, 'medium'))
+        rc = subprocess.run(['icacls', low, '/setintegritylevel', 'Low'],
+                            capture_output=True, check=False).returncode
+        if rc:
+            self.skipTest('icacls could not set the label')
+        # The checks expand the names, so the files must exist
+        self.mkdir(os.path.join(low, 'a'))
+        low_file = self.write_file(os.path.join(low, 'a', 'file'))
+        medium_file = self.write_file(os.path.join(medium, 'file'))
+        self.assertLess(Windows._mandatory_label_rid(low), 0x2000)
+        self.assertEqual(Windows._mandatory_label_rid(medium), 0x2000)
+        with self.assertRaises(FileNotFoundError):
+            Windows._mandatory_label_rid(os.path.join(base, 'missing'))
+        self.assertTrue(Windows._path_in_low_trust_folder(low_file))
+        self.assertFalse(Windows._path_in_low_trust_folder(medium_file))
+        self.assertFalse(Windows.reboot_delete_allowed(low_file))
+        self.assertTrue(Windows.reboot_delete_allowed(medium_file))
+        # Asked again, the same answers
+        self.assertTrue(Windows._path_in_low_trust_folder(low_file))
+        self.assertFalse(Windows._path_in_low_trust_folder(medium_file))
+        # A folder that was missing is checked again once it exists
+        late_file = os.path.join(base, 'late', 'file')
+        self.assertFalse(Windows._path_in_low_trust_folder(late_file))
+        late = self.mkdir(os.path.join(base, 'late'))
+        subprocess.run(['icacls', late, '/setintegritylevel', 'Low'],
+                       capture_output=True, check=True)
+        self.write_file(late_file)
+        self.assertTrue(Windows._path_in_low_trust_folder(late_file))
+
+    def test_low_trust_by_label_preserves_parent_spelling(self):
+        """The label check must distinguish two literal NTFS names"""
+        base = self.mkdtemp(prefix='bleachbit-label-spelling')
+        if not Windows._path_in_user_profile(base):
+            self.skipTest('temporary directory outside the profile')
+        medium = self.mkdir(os.path.join(base, 'folder'))
+        low = extended_path(self.mkdir(os.path.join(base, 'folder.')))
+        self.addCleanup(os.rmdir, low)
+        rc = subprocess.run(['icacls', low, '/setintegritylevel', 'Low'],
+                            capture_output=True, check=False).returncode
+        if rc:
+            self.skipTest('icacls could not set the literal directory label')
+        self.assertLess(Windows._mandatory_label_rid(low), 0x2000)
+        self.assertEqual(Windows._mandatory_label_rid(medium), 0x2000)
+        self.assertTrue(Windows.reboot_delete_allowed(
+            os.path.join(medium, 'file')))
+        self.assertTrue(Windows._delete_parent_lock_needed(
+            os.path.join(low, 'file')))
+        self.assertFalse(Windows.reboot_delete_allowed(
+            os.path.join(low, 'file')))
+
+    def test_path_in_user_profile_short_names(self):
+        """A path spelled with 8.3 names is still inside the user profile"""
+        profile = self.mkdtemp(prefix='bleachbit-profile-long-name')
+        filename = os.path.join(profile, 'AppData', 'Local', 'Temp', 'file')
+        os.makedirs(os.path.dirname(filename))
+        common.touch_file(filename)
+        buf = ctypes.create_unicode_buffer(32768)
+        kernel32 = ctypes.windll.kernel32
+        if not kernel32.GetShortPathNameW(profile, buf, len(buf)) \
+                or buf.value == profile:
+            self.skipTest('no 8.3 names on this volume')
+        short_profile = buf.value
+        short_file = os.path.join(
+            short_profile, 'AppData', 'Local', 'Temp', 'file')
+        outside = os.path.join(self.tempdir, 'outside-profile')
+        for userprofile in (profile, short_profile):
+            with self.subTest(userprofile=userprofile), \
+                    mock.patch.dict(os.environ, {'USERPROFILE': userprofile}):
+                self.assertTrue(Windows._path_in_user_profile(filename))
+                self.assertTrue(Windows._path_in_user_profile(short_file))
+                self.assertFalse(Windows._path_in_user_profile(outside))
+
+    def test_path_for_comparison_past_max_path(self):
+        """8.3 names past MAX_PATH are looked up through \\\\?\\"""
+        parent = 'C:\\' + 'x' * 300
+        with mock.patch('bleachbit.Windows.win32file.GetLongPathName',
+                        return_value='\\\\?\\' + parent + '\\LongName') as get:
+            self.assertEqual(os.path.normcase(parent + '\\LongName'),
+                             Windows._path_for_comparison(parent + '\\LONGNA~1'))
+        get.assert_called_once_with('\\\\?\\' + parent + '\\LONGNA~1')
 
     def test_delete_with_parent_lock_reuses_handle(self):
         Windows._delete_parent_lock_handle = None
@@ -679,6 +847,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         delete_func = mock.Mock(return_value=mock.sentinel.deleted)
         with mock.patch('bleachbit.Windows._delete_parent_lock_needed', return_value=True), \
                 mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle) as create_file, \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            return_value=self._DIRECTORY_TAG_INFO) as get_info, \
@@ -694,6 +863,31 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             Windows._close_delete_parent_lock()
             close_handle.assert_called_once_with(handle)
 
+    def test_lock_delete_parent_rechecks_changed_top(self):
+        """A reused handle is checked against each new anchor or pin."""
+        parent = r'C:\Temp\test'
+        path = os.path.join(parent, 'file.tmp')
+        first = FileUtilities.WalkTop(parent)
+        first.ident = mock.sentinel.first_pin
+        second = FileUtilities.WalkTop(parent)
+        second.ident = mock.sentinel.second_pin
+        handle = mock.sentinel.handle
+        with mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle) as create_file, \
+                mock.patch('bleachbit.Windows.win32file.CloseHandle'), \
+                mock.patch('bleachbit.Windows._check_delete_parent'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path') as check_path:
+            try:
+                Windows._lock_delete_parent(path)
+                Windows._lock_delete_parent(path, first)
+                Windows._lock_delete_parent(path, first)
+                Windows._lock_delete_parent(path, second)
+                self.assertEqual(create_file.call_count, 1)
+                self.assertEqual(check_path.call_count, 3)
+                for call, top in zip(check_path.call_args_list, (None, first, second)):
+                    self.assertIs(call.args[2], top)
+            finally:
+                Windows._close_delete_parent_lock()
+
     def test_delete_with_parent_lock_closes_handle_on_delete_error(self):
         Windows._delete_parent_lock_handle = None
         Windows._delete_parent_lock_key = None
@@ -701,6 +895,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         delete_func = mock.Mock(side_effect=RuntimeError('delete failed'))
         with mock.patch('bleachbit.Windows._delete_parent_lock_needed', return_value=True), \
                 mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle), \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            return_value=self._DIRECTORY_TAG_INFO), \
@@ -755,6 +950,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         info = {'FileAttributes': 0x10 | Windows.FILE_ATTRIBUTE_REPARSE_POINT,
                 'ReparseTag': 0x9000601A}
         with mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\D:\OneDrive\Docs'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle), \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            return_value=info), \
@@ -780,6 +976,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             basic_info = (attrs,) + (0,) * 9
             with self.subTest(winerror=winerror, attrs=hex(attrs)), \
                     mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
+                    mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                     mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle), \
                     mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                                side_effect=error), \
@@ -802,12 +999,53 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                     get_basic_info.assert_not_called()
                     self.assertIsNone(Windows._delete_parent_lock_handle)
 
+    def test_lock_delete_parent_refuses_unlistable_parent(self):
+        """A parent that cannot be listed is refused, not locked
+
+        Opening it for its attributes alone would not take part in
+        sharing checks, so the rename the lock exists to block would
+        still work.
+        """
+        dirname = self.mkdtemp(prefix='bleachbit-lock-nolist')
+        filename = self.write_file(os.path.join(dirname, 'f'))
+        real_create = Windows.win32file.CreateFile
+        calls = []
+
+        def deny_listing(path, access, *args):
+            calls.append(access)
+            if access & 0x1:  # FILE_LIST_DIRECTORY
+                # pylint: disable-next=possibly-used-before-assignment
+                raise pywintypes.error(5, 'CreateFile', 'Access is denied.')
+            return real_create(path, access, *args)
+        Windows._close_delete_parent_lock()
+        with mock.patch('bleachbit.Windows.win32file.CreateFile',
+                        side_effect=deny_listing):
+            with self.assertRaises(OSError):
+                Windows._lock_delete_parent(filename)
+        self.assertEqual(calls, [0x81])
+        self.assertIsNone(Windows._delete_parent_lock_handle)
+
+    def test_lock_delete_parent_final_path_unsupported(self):
+        """A file system without final paths is locked, not refused"""
+        dirname = self.mkdtemp(prefix='bleachbit-lock-nofinal')
+        filename = self.write_file(os.path.join(dirname, 'f'))
+        Windows._close_delete_parent_lock()
+        unsupported = Windows._FinalPathUnsupported(
+            errno.EACCES, 'Cannot resolve: not supported here', filename)
+        with mock.patch('bleachbit.Windows._final_path_by_handle',
+                        side_effect=unsupported):
+            Windows.with_parent_lock(filename, Windows.remove_file, filename)
+        self.assertNotExists(filename)
+        self.assertIsNone(Windows._delete_parent_lock_final)
+        Windows._close_delete_parent_lock()
+
     def test_lock_delete_parent_blocks_rename(self):
         """The parent lock takes part in sharing and does not share delete"""
         Windows._delete_parent_lock_handle = None
         Windows._delete_parent_lock_key = None
         handle = mock.sentinel.handle
         with mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle) as create_file, \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            return_value=self._DIRECTORY_TAG_INFO), \
@@ -849,6 +1087,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         with mock.patch('bleachbit.Windows._delete_parent_lock_needed', return_value=True), \
                 mock.patch('bleachbit.Windows._delete_parent_directory', return_value=r'\\?\C:\Windows\Temp'), \
                 mock.patch('bleachbit.Windows.win32file.CreateFile', return_value=handle), \
+                mock.patch('bleachbit.Windows._check_delete_parent_path'), \
                 mock.patch('bleachbit.Windows.win32file.GetFileInformationByHandleEx',
                            side_effect=[self._DIRECTORY_TAG_INFO, junction]), \
                 mock.patch('bleachbit.Windows.win32file.CloseHandle') as close_handle:
@@ -859,6 +1098,450 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             delete_func.assert_called_once_with()
             close_handle.assert_called_once_with(handle)
             self.assertIsNone(Windows._delete_parent_lock_handle)
+
+    def test_lock_delete_parent_refuses_ancestor_junction(self):
+        """The parent lock refuses a parent behind a junction above it"""
+        Windows._delete_parent_lock_handle = None
+        Windows._delete_parent_lock_key = None
+        base = self.mkdtemp(prefix='bleachbit-ancestor')
+        target = os.path.join(base, 'target')
+        os.makedirs(os.path.join(target, 'sub'))
+        filename = os.path.join(target, 'sub', 'file')
+        common.touch_file(filename)
+        junction = os.path.join(base, 'a')
+        self._create_win_junction(target, junction)
+        through = os.path.join(junction, 'sub', 'file')
+        allowed = ((filename, None), (filename, base), (filename, target),
+                   (through, junction),
+                   (through, os.path.join(junction, 'sub')))
+        for pathname, top in allowed:
+            with self.subTest(pathname=pathname, top=top):
+                Windows._lock_delete_parent(pathname, top)
+                self.assertIsNotNone(Windows._delete_parent_lock_handle)
+                Windows._close_delete_parent_lock()
+        refused = ((through, None), (through, base), (through, target))
+        for pathname, top in refused:
+            with self.subTest(pathname=pathname, top=top):
+                with self.assertRaises(OSError) as cm:
+                    Windows._lock_delete_parent(pathname, top)
+                self.assertEqual(cm.exception.errno, errno.EACCES)
+                self.assertIsNone(Windows._delete_parent_lock_handle)
+
+    def test_parent_check_distinguishes_case_only_names(self):
+        """A case-only difference is accepted only if Windows resolves it as an alias."""
+        expected = r'\\?\C:\base\Parent\sub'
+        final = r'\\?\C:\base\parent\sub'
+        path = r'C:\base\Parent\sub\file'
+        handle = mock.sentinel.handle
+        with mock.patch.object(Windows, '_expected_parent_path', return_value=expected), \
+                mock.patch.object(Windows, '_final_path_by_handle', return_value=final), \
+                mock.patch.object(Windows, '_final_path_at_path',
+                                  return_value=r'\\?\C:\base\Parent') as resolve:
+            with self.assertRaises(OSError) as cm:
+                Windows._check_delete_parent_path(handle, path)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        resolve.assert_called_once_with(
+            r'\\?\C:\base\Parent', path, follow=False)
+
+    def test_checked_paths_accept_case_aliases(self):
+        """A case alias works only after locking the parent by that spelling."""
+        base = self.mkdtemp()
+        parent = self.mkdir(os.path.join(base, 'StoredParent'))
+        original = self.write_file(os.path.join(parent, 'StoredFile'))
+        alias = os.path.join(base, 'storedparent', 'storedfile')
+        if not os.path.isfile(alias):
+            self.skipTest('temporary directory does not support case aliases')
+        Windows._lock_delete_parent(original, base)
+        self.addCleanup(Windows._close_delete_parent_lock)
+        original_lock = Windows._delete_parent_lock_handle
+        with self.assertRaises(Windows.UnsafeDeletePathError) as cm:
+            handle = Windows._open_leaf(alias, 0x80)
+            Windows._kernel32_api().CloseHandle(handle)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        Windows._lock_delete_parent(alias, base)
+        self.assertIsNot(Windows._delete_parent_lock_handle, original_lock)
+        handle = Windows._open_leaf(alias, 0x80)
+        Windows._kernel32_api().CloseHandle(handle)
+
+    def test_expected_parent_does_not_fold_case_when_selecting_top(self):
+        """Only an exact path prefix can select the walk anchor."""
+        path = r'C:\base\parent\sub\file'
+        top = FileUtilities.WalkTop(r'C:\base\Parent')
+        top.ident = r'\\?\D:\pinned'
+        with mock.patch.object(Windows, 'untrusted_chain', return_value=False), \
+                mock.patch.object(Windows, '_long_path', side_effect=lambda p, _: p), \
+                mock.patch.object(Windows, '_final_path_at_path', return_value='\\\\?\\C:\\'):
+            self.assertEqual(Windows._expected_parent_path(path, top),
+                             r'\\?\C:\base\parent\sub')
+
+    def test_expected_parent_path(self):
+        """The expected parent has long names below the drive's final path"""
+        dirname = self.mkdtemp(prefix='bleachbit-expected-parent')
+        filename = os.path.join(dirname, 'file')
+        common.touch_file(filename)
+        # realpath() also resolves through GetFinalPathNameByHandle()
+        expected = os.path.normcase(extended_path(os.path.realpath(dirname)))
+        for top in (None, dirname, self.tempdir):
+            with self.subTest(top=top):
+                self.assertEqual(os.path.normcase(
+                    Windows._expected_parent_path(filename, top)), expected)
+        # 8.3 names, where the volume makes them
+        buf = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.kernel32.GetShortPathNameW(dirname, buf, len(buf)) \
+                and buf.value != dirname:
+            short = os.path.join(buf.value, 'file')
+            self.assertEqual(os.path.normcase(
+                Windows._expected_parent_path(short)), expected)
+
+    def test_with_parent_lock_passes_top(self):
+        """with_parent_lock() hands top to the lock"""
+        with mock.patch('bleachbit.Windows._delete_parent_lock_needed',
+                        return_value=True), \
+                mock.patch('bleachbit.Windows._lock_delete_parent') as lock:
+            Windows.with_parent_lock(r'C:\Windows\Temp\one.tmp', mock.Mock(),
+                                     top=r'C:\Windows\Temp')
+        lock.assert_called_once_with(r'C:\Windows\Temp\one.tmp',
+                                     r'C:\Windows\Temp')
+
+    def test_delete_passes_top_to_parent_lock(self):
+        """delete() hands top to the parent lock"""
+        dirname = self.mkdtemp(prefix='bleachbit-delete-top')
+        filename = os.path.join(dirname, 'file')
+        common.touch_file(filename)
+        real_with_parent_lock = Windows.with_parent_lock
+        tops = []
+
+        def spy(pathname, func, *args, top=None, **kwargs):
+            tops.append(top)
+            return real_with_parent_lock(pathname, func, *args, top=top,
+                                         **kwargs)
+        with mock.patch('bleachbit.Windows.with_parent_lock', side_effect=spy):
+            FileUtilities.delete(filename, top=dirname)
+        self.assertNotExists(filename)
+        self.assertEqual(tops, [dirname])
+
+    def test_lock_parent_spelled_with_trailing_dot(self):
+        """The lock takes the parent as spelled, not the sibling that Win32
+        normalizes a trailing dot to"""
+        import _winapi  # pylint: disable=import-outside-toplevel
+        base = self.mkdtemp(prefix='bleachbit-dotted-parent')
+        sibling = os.path.join(base, 'a')
+        os.makedirs(sibling)
+        victim = os.path.join(sibling, 'f')
+        common.touch_file(victim)
+        dotted = '\\\\?\\' + os.path.join(base, 'a.')
+        try:
+            _winapi.CreateJunction(sibling, dotted)
+        except OSError as e:
+            self.skipTest(f'cannot create a junction named a.: {e}')
+        self.addCleanup(os.rmdir, dotted)
+        pathname = os.path.join(base, 'a.', 'f')
+        self.assertEqual(
+            os.path.normcase(Windows._delete_parent_directory(pathname)),
+            os.path.normcase(dotted))
+        with self.assertRaises(OSError) as cm:
+            Windows._lock_delete_parent(pathname)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        self.assertIsNone(Windows._delete_parent_lock_handle)
+        self.assertExists(victim)
+
+    def test_open_for_overwrite_refuses_link(self):
+        """open_for_overwrite() goes through the checked handle here too"""
+        path = self.write_file('overwrite-target', b'keep')
+        link = os.path.join(self.tempdir, 'overwrite-link')
+        self._create_win_file_symlink(path, link)
+        with self.assertRaises(OSError):
+            FileUtilities.open_for_overwrite(link)
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), b'keep')
+        with FileUtilities.open_for_overwrite(path) as f:
+            f.write('new')
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), b'new')
+
+    def test_open_nofollow_fd(self):
+        """open_nofollow_fd() opens a file but never a link"""
+        path = self.write_file('nofollow', b'hello')
+        fd = Windows.open_nofollow_fd(path, os.O_RDWR)
+        try:
+            os.ftruncate(fd, 0)
+        finally:
+            os.close(fd)
+        self.assertEqual(os.path.getsize(path), 0)
+        for data in (b'ab', b'cd'):
+            fd = Windows.open_nofollow_fd(path, os.O_WRONLY | os.O_APPEND)
+            os.write(fd, data)
+            os.close(fd)
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), b'abcd')
+        new = os.path.join(self.tempdir, 'nofollow-new')
+        os.close(Windows.open_nofollow_fd(
+            new, os.O_WRONLY | os.O_CREAT | os.O_EXCL))
+        self.assertExists(new)
+        with self.assertRaises(FileExistsError):
+            Windows.open_nofollow_fd(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        with self.assertRaises(FileNotFoundError):
+            Windows.open_nofollow_fd(
+                os.path.join(self.tempdir, 'nofollow-missing'), os.O_RDWR)
+        link = os.path.join(self.tempdir, 'nofollow-link')
+        self._create_win_file_symlink(path, link)
+        with self.assertRaises(OSError) as cm:
+            Windows.open_nofollow_fd(link, os.O_RDWR | os.O_TRUNC)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        self.assertFalse(FileUtilities._truncate_locked_file(link))
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), b'abcd')
+
+    def test_directory_final_path(self):
+        """directory_final_path() names a directory, not a junction"""
+        target = self.mkdtemp(prefix='bleachbit-final-target')
+        expected = os.path.normcase(extended_path(os.path.realpath(target)))
+        self.assertEqual(os.path.normcase(
+            Windows.directory_final_path(target)), expected)
+        filename = os.path.join(target, 'file')
+        common.touch_file(filename)
+        self.assertIsNone(Windows.directory_final_path(filename))
+        self.assertIsNone(Windows.directory_final_path(
+            os.path.join(target, 'missing')))
+        junction = os.path.join(self.tempdir, 'final-junction')
+        self._create_win_junction(target, junction)
+        self.assertIsNone(Windows.directory_final_path(junction))
+        self.assertEqual(os.path.normcase(
+            Windows.directory_final_path(junction, follow=True)), expected)
+        self.assertIsNone(FileUtilities.pin_top(junction))
+        pinned = FileUtilities.pin_top(target)
+        self.assertEqual(pinned, target)
+        self.assertEqual(os.path.normcase(pinned.ident), expected)
+
+    def test_lock_delete_parent_refuses_replaced_top(self):
+        """A pinned top swapped for a junction fails the parent path check"""
+        base = self.mkdtemp(prefix='bleachbit-replaced-top')
+        top = os.path.join(base, 'top')
+        os.makedirs(os.path.join(top, 'sub'))
+        target = os.path.join(base, 'target')
+        os.makedirs(os.path.join(target, 'sub'))
+        common.touch_file(os.path.join(target, 'sub', 'file'))
+        pathname = os.path.join(top, 'sub', 'file')
+        pinned = FileUtilities.pin_top(top)
+        common.touch_file(pathname)
+        Windows._lock_delete_parent(pathname, pinned)
+        self.assertIsNotNone(Windows._delete_parent_lock_handle)
+        Windows._close_delete_parent_lock()
+        os.rename(top, os.path.join(base, 'moved'))
+        self._create_win_junction(target, top)
+        with self.assertRaises(OSError) as cm:
+            Windows._lock_delete_parent(pathname, pinned)
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        self.assertIsNone(Windows._delete_parent_lock_handle)
+
+    def test_untrusted_chain_pins(self):
+        """Where another process may plant a junction, a pinned directory
+        is not followed and the lock anchors at the drive"""
+        base = self.mkdtemp(prefix='bleachbit-untrusted-chain')
+        target = os.path.join(base, 'target')
+        os.makedirs(os.path.join(target, 'sub'))
+        common.touch_file(os.path.join(target, 'sub', 'file'))
+        junction = os.path.join(base, 'junction')
+        self._create_win_junction(target, junction)
+        pathname = os.path.join(junction, 'sub', 'file')
+        with mock.patch('bleachbit.Windows.untrusted_chain',
+                        return_value=False):
+            pinned = FileUtilities.pin_home_top(junction)
+            self.assertIsNotNone(pinned)
+            # The user's own junction: the lock agrees with where it leads
+            self.assertEqual(
+                os.path.normcase(
+                    Windows._expected_parent_path(pathname, pinned)),
+                os.path.normcase(extended_path(
+                    os.path.realpath(os.path.dirname(pathname)))))
+        with mock.patch('bleachbit.Windows.untrusted_chain',
+                        return_value=True):
+            self.assertIsNone(FileUtilities.pin_home_top(junction))
+            self.assertIsNone(FileUtilities.pin_system_top(junction))
+            self.assertIsNotNone(FileUtilities.pin_home_top(target))
+            # A pin taken before: the path as spelled from the drive
+            literal = Windows._long_path(
+                extended_path(os.path.dirname(pathname)), pathname)
+            self.assertEqual(
+                os.path.normcase(
+                    Windows._expected_parent_path(pathname, pinned)),
+                os.path.normcase(literal))
+            with self.assertRaises(OSError) as cm:
+                Windows._lock_delete_parent(pathname, pinned)
+            self.assertEqual(cm.exception.errno, errno.EACCES)
+            self.assertIsNone(Windows._delete_parent_lock_handle)
+
+    def test_check_below_replaced_top(self):
+        """check_below() refuses a pinned top swapped for a junction"""
+        base = self.mkdtemp(prefix='bleachbit-check-below-top')
+        top = os.path.join(base, 'top')
+        os.makedirs(top)
+        pinned = FileUtilities.pin_top(top)
+        FileUtilities.check_below(pinned, os.path.join(top, 'file'))
+        os.rename(top, os.path.join(base, 'moved'))
+        target = os.path.join(base, 'target')
+        os.makedirs(target)
+        self._create_win_junction(target, top)
+        with self.assertRaises(OSError) as cm:
+            FileUtilities.check_below(pinned, os.path.join(top, 'file'))
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+
+    def test_directory_final_path_unsupported(self):
+        """Without a final path the directory is pinned by its spelling"""
+        dirname = self.mkdtemp(prefix='bleachbit-final-unsupported')
+        unsupported = Windows._FinalPathUnsupported(
+            errno.EINVAL, 'unsupported', dirname)
+        with mock.patch('bleachbit.Windows._final_path_by_handle',
+                        side_effect=unsupported):
+            self.assertEqual(
+                os.path.normcase(Windows.directory_final_path(dirname)),
+                os.path.normcase(extended_path(dirname)))
+
+    def test_clear_readonly_only_attribute(self):
+        """Read-only as the only attribute is cleared too"""
+        filename = self.write_file(os.path.join(self.mkdtemp(), 'ro'))
+        # pylint: disable-next=possibly-used-before-assignment
+        win32api.SetFileAttributes(filename, win32con.FILE_ATTRIBUTE_READONLY)
+        # pylint: disable-next=protected-access
+        handle = Windows._open_leaf(filename, 0x100)  # FILE_WRITE_ATTRIBUTES
+        try:
+            self.assertTrue(Windows.clear_readonly(handle, filename))
+            self.assertFalse(Windows.clear_readonly(handle, filename))
+        finally:
+            # pylint: disable-next=protected-access
+            Windows._kernel32_api().CloseHandle(handle)
+        self.assertEqual(win32api.GetFileAttributes(filename),
+                         win32con.FILE_ATTRIBUTE_NORMAL)
+
+    def test_remove_readonly_refuses_unchecked_retry(self):
+        """Do not clear read-only if the retry handle fails validation"""
+        filename = self.write_file('readonly')
+        os.chmod(filename, stat.S_IREAD)
+        self.addCleanup(os.chmod, filename, stat.S_IREAD | stat.S_IWRITE)
+        refused = OSError(errno.EACCES, 'Refusing unchecked leaf', filename)
+        self.addCleanup(Windows._close_delete_parent_lock)
+        Windows._lock_delete_parent(filename)
+        with mock.patch.object(Windows, 'check_leaf_handle',
+                               side_effect=[None, refused]) as check:
+            with self.assertRaises(OSError) as cm:
+                Windows.remove_file(filename)
+        self.assertIs(cm.exception, refused)
+        self.assertEqual(check.call_count, 2)
+        self.assertTrue(win32api.GetFileAttributes(filename) &
+                        win32con.FILE_ATTRIBUTE_READONLY)
+
+    def test_remove_file(self):
+        """remove_file() deletes files, links and empty directories"""
+        dirname = self.mkdtemp(prefix='bleachbit-remove-file')
+        filename = self.write_file(os.path.join(dirname, 'f'))
+        Windows.remove_file(filename)
+        self.assertNotExists(filename)
+        sub = os.path.join(dirname, 'sub')
+        os.mkdir(sub)
+        inside = os.path.join(sub, 'x')
+        common.touch_file(inside)
+        with self.assertRaises(OSError) as cm:
+            Windows.remove_file(sub)
+        self.assertEqual(cm.exception.winerror, 145)
+        Windows.remove_file(inside)
+        Windows.remove_file(sub)
+        self.assertNotExists(sub)
+        target = self.mkdtemp(prefix='bleachbit-remove-target')
+        keep = os.path.join(target, 'keep')
+        common.touch_file(keep)
+        junction = os.path.join(dirname, 'j')
+        self._create_win_junction(target, junction)
+        Windows.remove_file(junction)
+        self.assertNotLExists(junction)
+        self.assertExists(keep)
+        # A handle with delete sharing keeps the file, not its name
+        shared = self.write_file(os.path.join(dirname, 'shared'))
+        shared_dir = os.path.dirname(shared)
+        handle = Windows.win32file.CreateFile(
+            shared, Windows.win32con.GENERIC_READ,
+            Windows.win32con.FILE_SHARE_READ |
+            Windows.win32con.FILE_SHARE_WRITE |
+            Windows.win32con.FILE_SHARE_DELETE, None,
+            Windows.win32con.OPEN_EXISTING, 0, None)
+        try:
+            Windows.remove_file(shared)
+            self.assertNotExists(shared)
+            self.assertEqual(
+                [n for n in os.listdir(shared_dir) if n == 'shared'], [])
+        finally:
+            handle.Close()
+        held = self.write_file(os.path.join(dirname, 'held'))
+        with open(held, 'rb'):
+            with self.assertRaises(PermissionError) as cm:
+                Windows.remove_file(held)
+        self.assertEqual(cm.exception.winerror, 32)
+        renamed = os.path.join(dirname, 'renamed')
+        Windows.rename_in_place(held, renamed)
+        self.assertNotExists(held)
+        self.assertExists(renamed)
+
+    def test_rename_in_place_utf16_path(self):
+        """Checked renames support supplementary characters in the path"""
+        parent = os.path.join(self.mkdtemp(), '\U0001f642\U0001f642')
+        os.mkdir(parent)
+        src = self.write_file(os.path.join(parent, 'before'))
+        dst = os.path.join(parent, 'after')
+        Windows._lock_delete_parent(src)
+        self.addCleanup(Windows._close_delete_parent_lock)
+        Windows.rename_in_place(src, dst)
+        self.assertNotExists(src)
+        self.assertExists(dst)
+
+    def test_leaf_check_short_name(self):
+        """Under the lock a leaf named by its 8.3 name is still itself
+
+        Only the leaf is spelled short: a short parent would not match
+        the lock key, and the check would not run at all.
+        """
+        dirname = self.mkdtemp(prefix='bleachbit-leaf-short')
+        filename = self.write_file(os.path.join(dirname, 'longleafname.txt'))
+        buf = ctypes.create_unicode_buffer(32768)
+        if not ctypes.windll.kernel32.GetShortPathNameW(
+                filename, buf, len(buf)) or buf.value == filename:
+            self.skipTest('no 8.3 names on this volume')
+        short_leaf = os.path.join(dirname, os.path.basename(buf.value))
+        Windows._lock_delete_parent(filename)
+        try:
+            handle = Windows._open_leaf(short_leaf, 0x80)
+            Windows._kernel32_api().CloseHandle(handle)
+        finally:
+            Windows._close_delete_parent_lock()
+
+    def test_checked_handles_refuse_replaced_parent(self):
+        """Under the lock a parent turned into a junction is refused"""
+        base = self.mkdtemp(prefix='bleachbit-lock-swap')
+        parent = os.path.join(base, 'parent')
+        os.mkdir(parent)
+        target = os.path.join(base, 'target')
+        os.mkdir(target)
+        victim = self.write_file(os.path.join(target, 'victim'), b'victim')
+        pathname = os.path.join(parent, 'victim')
+        common.touch_file(pathname)
+        Windows._lock_delete_parent(pathname, base)
+        try:
+            Windows.remove_file(pathname)
+            self.assertNotExists(pathname)
+            # the lock stops a rename of the parent, not this
+            self._set_mount_point(parent, target)
+            self.assertExists(pathname)
+            calls = (lambda: Windows.remove_file(pathname),
+                     lambda: Windows.rename_in_place(
+                         pathname, os.path.join(parent, 'moved')),
+                     lambda: Windows.open_nofollow_fd(
+                         pathname, os.O_RDWR | os.O_TRUNC))
+            for call in calls:
+                with self.assertRaises(OSError) as cm:
+                    call()
+                self.assertEqual(cm.exception.errno, errno.EACCES)
+            with open(victim, 'rb') as f:
+                self.assertEqual(f.read(), b'victim')
+        finally:
+            Windows._close_delete_parent_lock()
 
     def test_delete_registry_key(self):
         """Unit test for delete_registry_key"""
@@ -1193,6 +1876,16 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
 
         mock_post.assert_called_once_with(
             1234, Windows.win32con.WM_CLOSE, 0, 0)
+
+    def test_get_icon_path_ignores_relative_argv0(self):
+        """Frozen splash icon resolves by the exe, not the cwd"""
+        splash = SplashThread()
+        with mock.patch('bleachbit.Windows.sys.argv', ['bleachbit.exe']), \
+                mock.patch('bleachbit.Windows.sys.executable',
+                           r'C:\bb\bleachbit.exe'), \
+                mock.patch('bleachbit.Windows.sys.frozen', True, create=True):
+            self.assertEqual(splash.get_icon_path(),
+                             Path(r'C:\bb\share\bleachbit.ico'))
 
     def test_get_splash_screen_delay_seconds_default(self):
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -1761,6 +2454,19 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         for env in envs:
             self.assertExists(os.environ[env])
 
+    def test_setup_environment_ignores_cwd(self):
+        """XDG_DATA_DIRS is not taken from the working directory"""
+        cwd = self.mkdtemp(prefix='bleachbit-cwd-share')
+        schemas = os.path.join(cwd, 'share', 'glib-2.0', 'schemas')
+        os.makedirs(schemas)
+        common.touch_file(os.path.join(schemas, 'gschemas.compiled'))
+        with mock.patch.dict(os.environ), \
+                mock.patch('os.getcwd', return_value=cwd):
+            os.environ.pop('XDG_DATA_DIRS', None)
+            setup_environment()
+            self.assertNotEqual(os.environ.get('XDG_DATA_DIRS'),
+                                cwd + '\\share')
+
     def test_split_registry_key(self):
         """Unit test for split_registry_key"""
         tests = (('HKCU\\Software', winreg.HKEY_CURRENT_USER, 'Software'),
@@ -1970,6 +2676,18 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         os.mkdir(cleaners_dir, 0o700)
         ini_file = os.path.join(broken_dir, 'bleachbit.ini')
         self.write_file(ini_file, b'[bleachbit]\n')
+        # An unprotected child directory outside the repair scope must not
+        # receive an ACL update indirectly when its parent is repaired.
+        unrelated_dir = os.path.join(broken_dir, 'unrelated')
+        os.mkdir(unrelated_dir)
+        dacl_info = win32security.DACL_SECURITY_INFORMATION
+
+        def unrelated_dacl():
+            sd = win32security.GetFileSecurity(unrelated_dir, dacl_info)
+            return win32security.ConvertSecurityDescriptorToStringSecurityDescriptor(
+                sd, win32security.SDDL_REVISION_1, dacl_info)
+
+        dacl_before = unrelated_dacl()
 
         # A 0o700 folder owned by the current user works, so it is not flagged.
         # When elevated the owner is Administrators, so read it from the file.
@@ -1981,6 +2699,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         fix_appdata_acl(broken_dir)
         self.assertFalse(has_broken_appdata_acl(broken_dir, other_sid))
         self.assertFalse(has_broken_appdata_acl(cleaners_dir, other_sid))
+        self.assertEqual(dacl_before, unrelated_dacl())
 
         # Child-only broken DACL is also detected and repaired
         os.rmdir(cleaners_dir)
@@ -2006,8 +2725,21 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         with mock.patch('bleachbit.portable_mode', True):
             self.assertFalse(has_broken_appdata_acl())
 
+    def test_fix_appdata_acl_with_open_debug_log(self):
+        """Repair the log's inherited ACL while BleachBit has it open."""
+        other_sid = Windows.win32security.ConvertStringSidToSid('S-1-5-32-545')
+        options_dir = os.path.join(self.tempdir, 'appdata_open_log')
+        os.mkdir(options_dir, 0o700)
+        log_path = os.path.join(options_dir, 'debug.log')
+
+        with closing(NoFollowFileHandler(log_path, encoding='utf-8')):
+            self.assertTrue(Windows._is_path_acl_broken(log_path, other_sid))
+            fix_appdata_acl(options_dir)
+            self.assertFalse(Windows._is_path_acl_broken(log_path, other_sid))
+
     def test_fix_appdata_acl_continues_after_failure(self):
         """A failure on one path does not prevent repairing the others"""
+        import win32file  # pylint: disable=import-outside-toplevel
         import win32security  # pylint: disable=import-outside-toplevel
         other_sid = win32security.ConvertStringSidToSid('S-1-5-32-545')
         parent = os.path.join(self.tempdir, 'appdata_partial')
@@ -2016,22 +2748,93 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         os.mkdir(broken_dir, 0o700)
         cleaners_dir = os.path.join(broken_dir, 'cleaners')
         os.mkdir(cleaners_dir, 0o700)
-        ini_file = os.path.join(broken_dir, 'bleachbit.ini')
-        self.write_file(ini_file, b'[bleachbit]\n')
+        # Repair visits cleaners/ before its children.
+        child_dir = os.path.join(cleaners_dir, 'child')
+        os.mkdir(child_dir, 0o700)
+        failing_id = os.stat(cleaners_dir).st_ino
 
-        real_set = win32security.SetNamedSecurityInfo
+        real_set = win32security.SetSecurityInfo
 
-        def flaky_set(target, *args, **kwargs):
-            if target == ini_file:
+        def flaky_set(handle, *args):
+            high, low = win32file.GetFileInformationByHandle(handle)[-2:]
+            if (high << 32 | low) == failing_id:
                 raise OSError('simulated failure')
-            return real_set(target, *args, **kwargs)
+            return real_set(handle, *args)
 
-        with mock.patch.object(win32security, 'SetNamedSecurityInfo',
+        with mock.patch.object(win32security, 'SetSecurityInfo',
                                side_effect=flaky_set) as setter:
-            with self.assertRaises(OSError):
+            with self.assertRaisesRegex(OSError, 'cleaners'):
                 fix_appdata_acl(broken_dir)
-        attempted = [call.args[0] for call in setter.call_args_list]
-        # cleaners/ is yielded after the top-level files, so its presence
-        # proves iteration continued past the failing file.
-        self.assertIn(cleaners_dir, attempted)
-        self.assertFalse(has_broken_appdata_acl(cleaners_dir, other_sid))
+        self.assertEqual(3, setter.call_count)  # options, cleaners, child
+        protected = win32security.SE_DACL_PROTECTED
+        sd = win32security.GetFileSecurity(
+            child_dir, win32security.DACL_SECURITY_INFORMATION)
+        self.assertFalse(sd.GetSecurityDescriptorControl()[0] & protected)
+        self.assertTrue(has_broken_appdata_acl(cleaners_dir, other_sid))
+
+    def test_fix_appdata_acl_skips_stale_directory_entry(self):
+        """Repair must verify the opened object matches the enumerated entry."""
+        import win32security  # pylint: disable=import-outside-toplevel
+        other_sid = win32security.ConvertStringSidToSid('S-1-5-32-545')
+        options_dir = os.path.join(self.tempdir, 'appdata_stale')
+        stale_dir = os.path.join(options_dir, 'cleaners', 'stale')
+        os.makedirs(stale_dir, mode=0o700)
+        self.assertTrue(has_broken_appdata_acl(stale_dir, other_sid))
+
+        # pylint: disable-next=protected-access
+        real_entries = Windows._appdata_acl_entries
+
+        def stale_entries(handle, root):
+            for entry in real_entries(handle, root):
+                if entry['FileName'] == 'stale':
+                    entry = {**entry, 'FileId': entry['FileId'] ^ 1}
+                yield entry
+
+        with mock.patch.object(Windows, '_appdata_acl_entries', stale_entries):
+            fix_appdata_acl(options_dir)
+        self.assertTrue(has_broken_appdata_acl(stale_dir, other_sid))
+
+    def test_appdata_acl_targets_skip_junction(self):
+        """Neither detection nor repair follows a junction under cleaners/."""
+        import win32security  # pylint: disable=import-outside-toplevel
+        other_sid = win32security.ConvertStringSidToSid('S-1-5-32-545')
+        options_dir = os.path.join(self.tempdir, 'appdata_junction')
+        cleaners_dir = os.path.join(options_dir, 'cleaners')
+        real_dir = os.path.join(cleaners_dir, 'real')
+        os.makedirs(real_dir, mode=0o700)
+        real_file = self.write_file(os.path.join(real_dir, 'a.xml'), b'<x/>')
+        outside_dir = os.path.join(self.tempdir, 'outside_junction')
+        outside_subdir = os.path.join(outside_dir, 'sub')
+        os.makedirs(outside_subdir, mode=0o700)
+        self.write_file(os.path.join(outside_subdir, 'victim.txt'), b'x')
+        junction = os.path.join(cleaners_dir, 'j')
+        self._create_win_junction(outside_dir, junction)
+        # pylint: disable-next=protected-access
+        targets = list(bleachbit.Windows._appdata_acl_targets(options_dir))
+        self.assertIn(real_file, targets)
+        self.assertNotIn(junction, targets)
+        for target in targets:
+            self.assertFalse(target.startswith(junction + os.sep), target)
+        # Parents come before their children
+        self.assertLess(targets.index(cleaners_dir), targets.index(real_dir))
+        self.assertLess(targets.index(real_dir), targets.index(real_file))
+
+        self.assertTrue(has_broken_appdata_acl(real_dir, other_sid))
+        self.assertTrue(has_broken_appdata_acl(outside_subdir, other_sid))
+        fix_appdata_acl(options_dir)
+        self.assertFalse(has_broken_appdata_acl(real_dir, other_sid))
+        self.assertTrue(has_broken_appdata_acl(outside_subdir, other_sid))
+
+    def test_fix_appdata_acl_skips_junction_in_ancestor(self):
+        """A repair must not open the options directory through a junction."""
+        import win32security  # pylint: disable=import-outside-toplevel
+        other_sid = win32security.ConvertStringSidToSid('S-1-5-32-545')
+        actual_parent = os.path.join(self.tempdir, 'actual_appdata')
+        actual_options = os.path.join(actual_parent, 'BleachBit')
+        os.makedirs(actual_options, mode=0o700)
+        junction = os.path.join(self.tempdir, 'aliased_appdata')
+        self._create_win_junction(actual_parent, junction)
+
+        self.assertTrue(has_broken_appdata_acl(actual_options, other_sid))
+        fix_appdata_acl(os.path.join(junction, 'BleachBit'))
+        self.assertTrue(has_broken_appdata_acl(actual_options, other_sid))

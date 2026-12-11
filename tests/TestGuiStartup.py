@@ -158,6 +158,25 @@ class GuiStartupTestCase(common.BleachbitTestCase):
         self.assertTrue(any('Write error' in issue for issue in issues),
                         f"Expected 'Write error' in issues: {issues}")
 
+    @common.skipIfWindows
+    def test_config_permission_link_as_root(self):
+        """As root a link at the configuration file is not followed"""
+        if os.path.exists(bleachbit.options_file):
+            os.unlink(bleachbit.options_file)
+        target = self.write_file('config-link-target')
+        os.symlink(target, bleachbit.options_file)
+        try:
+            with mock.patch('os.geteuid', return_value=0):
+                issues = GuiStartup._get_config_permission_issues()
+        finally:
+            os.unlink(bleachbit.options_file)
+        self.assertTrue(any('Read error' in issue for issue in issues),
+                        issues)
+        self.assertTrue(any('Write error' in issue for issue in issues),
+                        issues)
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'')
+
     def test_config_permission_issues_normal(self):
         """Test that a normal writable config file reports no issues."""
         o = bleachbit.Options.Options()

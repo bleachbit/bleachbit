@@ -359,6 +359,38 @@ class NetworkTestCase(common.BleachbitTestCase):
         with self.assertRaises(requests.exceptions.RequestException):
             fetch_url(url)
 
+    def test_refuse_insecure_redirect(self):
+        """A redirect from https to another scheme is refused"""
+        from bleachbit.Network import _refuse_insecure_redirect
+        for status, location, refused in (
+                (302, 'http://example.com/x', True),
+                (301, 'HTTPS://example.com/x', False),
+                (307, '/relative', False),
+                (200, 'http://example.com/x', False)):
+            with self.subTest(status=status, location=location):
+                response = requests.Response()
+                response.status_code = status
+                response.url = 'https://example.com/a'
+                response.headers['location'] = location
+                if refused:
+                    with self.assertRaises(
+                            requests.exceptions.RequestException):
+                        _refuse_insecure_redirect(response)
+                else:
+                    _refuse_insecure_redirect(response)
+
+    def test_fetch_url_redirect_hook(self):
+        """fetch_url() installs the redirect check for https URLs only"""
+        from bleachbit.Network import _refuse_insecure_redirect
+        with patch('bleachbit.Network.requests.Session') as mock_session:
+            session_instance = MagicMock()
+            mock_session.return_value.__enter__.return_value = session_instance
+            fetch_url('https://example.com', max_retries=0, timeout=5)
+            self.assertEqual(session_instance.get.call_args.kwargs['hooks'],
+                             {'response': _refuse_insecure_redirect})
+            fetch_url('http://example.com', max_retries=0, timeout=5)
+            self.assertIsNone(session_instance.get.call_args.kwargs['hooks'])
+
 
 class MissingPackagesTestCase(unittest.TestCase):
     """Test behavior when optional third-party packages are missing."""

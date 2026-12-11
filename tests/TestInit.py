@@ -15,6 +15,7 @@ Test cases for __init__
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -91,6 +92,31 @@ class InitTestCase(common.BleachbitTestCase):
                          ['package imported', 'test milestone'])
         self.assertLessEqual(
             float(times[0].group(2)), float(times[1].group(2)))
+
+    @common.skipIfWindows
+    def test_home_dir_without_home(self):
+        """Without a home directory a private directory is used, not /tmp"""
+        with mock.patch.dict(os.environ, {'HOME': ''}), \
+                mock.patch('os.path.expanduser', return_value='~'), \
+                mock.patch.object(bleachbit, '_fallback_home', []), \
+                self.assertLogs('bleachbit', level='WARNING'):
+            home = bleachbit._home_dir()
+            # The same directory on every call, so the config stays put
+            self.assertEqual(bleachbit._home_dir(), home)
+        self.addCleanup(os.rmdir, home)
+        self.assertNotEqual(home, '/tmp')
+        self.assertTrue(os.path.isdir(home))
+        self.assertEqual(stat.S_IMODE(os.stat(home).st_mode), 0o700)
+
+    @common.skipIfWindows
+    def test_home_dir_fails_closed(self):
+        """A failed mkdtemp() propagates instead of falling back to /tmp"""
+        with mock.patch.dict(os.environ, {'HOME': ''}), \
+                mock.patch('os.path.expanduser', return_value='~'), \
+                mock.patch.object(bleachbit, '_fallback_home', []) as fallback, \
+                mock.patch('tempfile.mkdtemp', side_effect=OSError('boom')):
+            self.assertRaises(OSError, bleachbit._home_dir)
+            self.assertEqual(fallback, [])
 
     def test_get_share_dirs(self):
         """Unit test for get_share_dirs()"""

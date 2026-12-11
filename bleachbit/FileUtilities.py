@@ -36,6 +36,9 @@ from bleachbit.Language import get_text as _
 from bleachbit.PathUtils import path_equal, path_startswith
 from bleachbit.Wipe import wipe_contents, wipe_name
 
+if IS_POSIX:
+    import fcntl
+
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +46,6 @@ if IS_WINDOWS:
     # pylint: disable=import-error, no-name-in-module
     from pywintypes import error as pywinerror
     import win32file
-    from win32file import GetFileAttributesW, SetFileAttributesW
-    from win32con import FILE_ATTRIBUTE_READONLY
 
     # pylint: disable=ungrouped-imports
     import bleachbit.Windows
@@ -76,42 +77,39 @@ SQLITE_BUSY_TIMEOUT = 0.2
 
 
 def _remove_windows_readonly(path):
-    """Clear Windows read-only attribute so deletion/wiping succeeds
+    """Clear Windows read-only attribute so wiping succeeds
 
     Returns True if file was read-only and was cleared. Otherwise, False.
     """
-    if not IS_WINDOWS:
-        return False
-    try:
-        # pylint: disable-next=possibly-used-before-assignment
-        attrs = GetFileAttributesW(path)
-    except pywinerror:
-        return False
-    # pylint: disable-next=possibly-used-before-assignment
-    if attrs & FILE_ATTRIBUTE_READONLY:
-        # pylint: disable-next=possibly-used-before-assignment
-        SetFileAttributesW(path, attrs & ~FILE_ATTRIBUTE_READONLY)
-        return True
-    return False
+    return IS_WINDOWS and bleachbit.Windows.clear_path_readonly(path)
 
 
-def _delete_path(path, delete_func, dir_fd=None):
+def _delete_path(path, delete_func, dir_fd=None, top=None):
     """
     Delete a path with parent lock if on Windows.
     """
     if IS_WINDOWS:
-        return bleachbit.Windows.with_parent_lock(path, delete_func, path)
+        # Through a handle checked against the lock, not a second lookup
+        return bleachbit.Windows.with_parent_lock(
+            path, bleachbit.Windows.remove_file, path, top=top)
     return delete_func(path, dir_fd=dir_fd)
 
 
-def _run_with_delete_lock(path, func):
+def _remove(path, dir_fd=None):
+    """os.remove(), through a checked handle under the Windows parent lock"""
+    if IS_WINDOWS:
+        return bleachbit.Windows.remove_file(path)
+    return os.remove(path, dir_fd=dir_fd)
+
+
+def _run_with_delete_lock(path, func, top=None):
     """Run a function with a lock on the parent directory of pathname.
 
     This prevents race conditions where the parent directory is deleted
     while the function is running.
     """
     if IS_WINDOWS:
-        return bleachbit.Windows.with_parent_lock(path, func)
+        return bleachbit.Windows.with_parent_lock(path, func, top=top)
     return func()
 
 
@@ -586,8 +584,282 @@ def _path_max(path):
     return path_max if path_max > 0 else 4096
 
 
+class WalkTop(str):
+    """The directory a walk started from, with the identity it had then
+
+    delete() opens top by path for every entry, so a user who owns a
+    directory above it could swap it for a link in between. The identity
+    recorded here, device and inode on POSIX and the final path on
+    Windows, refuses that.
+    """
+    ident = None
+
+
+def strip_trailing_sep(path):
+    """Return path without trailing separators, a bare root kept
+
+    With one, lstat() and O_NOFOLLOW resolve a link at the end, so the
+    link is never seen.
+    """
+    drive, tail = os.path.splitdrive(path)
+    stripped = tail.rstrip(os.sep + (os.altsep or ''))
+    return drive + (stripped or tail[:1])
+
+
+def pin_top(path, follow=False, *, on_link=None):
+    """Return path as a WalkTop, or None if it is not a directory
+
+    A link at path is refused unless follow is set, for a directory the
+    user may have linked elsewhere on purpose. On Windows, on_link
+    reports a directory link that was refused.
+    """
+    path = strip_trailing_sep(path)
+    if IS_WINDOWS:
+        ident = bleachbit.Windows.directory_final_path(
+            path, follow, on_link=on_link)
+    else:
+        try:
+            st = os.stat(path, follow_symlinks=follow)
+        except OSError:
+            return None
+        ident = (st.st_dev, st.st_ino) if stat.S_ISDIR(st.st_mode) else None
+    if ident is None:
+        return None
+    top = WalkTop(path)
+    top.ident = ident
+    return top
+
+
+# Per-app directories that a sandboxed app owns, below the home directory
+_SANDBOX_HOMES = (('.var', 'app'), ('snap',), ('Library', 'Containers'))
+
+
+def sandbox_root(path):
+    """Return the per-app sandbox directory above path, or None
+
+    A Flatpak, snap or macOS App Sandbox app owns ~/.var/app/<id>,
+    ~/snap/<app> or ~/Library/Containers/<id>, so a link it puts there
+    must not reach the rest of the home directory.
+    """
+    home = os.path.expanduser('~')
+    for parts in _SANDBOX_HOMES:
+        base = os.path.join(home, *parts)
+        if not path_startswith(path, base) or path == base:
+            continue
+        rel = os.path.relpath(path, base)
+        app = rel.split(os.sep, 1)[0]
+        if app in (os.curdir, os.pardir) or rel == app:
+            continue
+        return os.path.join(base, app)
+    return None
+
+
+def check_below(top, path):
+    """Refuse a link at or below top on the way to path
+
+    For commands that then open path by name. A link planted before the
+    run is refused; a race is not, which delete() covers with
+    descriptors. top may be a WalkTop, whose identity is checked.
+    """
+    ident = getattr(top, 'ident', None)
+    if isinstance(ident, tuple):
+        st = os.stat(top)
+        if (st.st_dev, st.st_ino) != ident:
+            raise OSError(errno.EACCES, 'top directory was replaced',
+                          str(top))
+    elif isinstance(ident, str):
+        final = bleachbit.Windows.directory_final_path(top, follow=True)
+        if final is None or os.path.normcase(final) != os.path.normcase(ident):
+            raise OSError(errno.EACCES, 'top directory was replaced',
+                          str(top))
+    rel = os.path.relpath(path, top)
+    if rel == os.curdir or rel.split(os.sep, 1)[0] == os.pardir:
+        raise ValueError(f'{path} is not below {top}')
+    current = str(top)
+    for part in rel.split(os.sep):
+        current = os.path.join(current, part)
+        try:
+            st = os.lstat(current)
+        except FileNotFoundError:
+            return
+        if stat.S_ISLNK(st.st_mode) or getattr(st, 'st_reparse_tag', 0) & \
+                _IO_REPARSE_TAG_NAME_SURROGATE:
+            raise OSError(errno.EACCES, 'refusing to go through a link',
+                          current)
+
+
+def stable_path_below(top, path):
+    """Return (path, dir_fd) for an opener that takes path by name
+
+    On Linux, with a top, the path runs through a descriptor of its
+    directory, so a link swapped in above the name after check_below()
+    is not followed. Close dir_fd when done; it is None elsewhere.
+    """
+    if top is None or not IS_LINUX or not os.path.isdir('/proc/self/fd'):
+        # Without /proc the name is the only way, as check_below() left it
+        return path, None
+    dir_fd = _open_dir_below(top, os.path.dirname(path))
+    return f'/proc/self/fd/{dir_fd}/{os.path.basename(path)}', dir_fd
+
+
+def is_privileged():
+    """Whether this process is root or an elevated Windows instance"""
+    if IS_WINDOWS:
+        return bool(bleachbit.Windows.shell.IsUserAnAdmin())
+    return os.geteuid() == 0
+
+
+def root_owned_anchor(path):
+    """Return the deepest ancestor of path that only root-owned
+    directories lead to, pinned, or None when not root (POSIX)
+
+    For a path root deletes below a user's directory: the user may relink
+    the directories in between, so the delete runs relative to this.
+    A link is followed only when _trusts_root_link() allows it: a user's
+    link in /tmp leads to a root-owned directory too. Root's own link
+    into a user's directory is the anchor itself.
+    """
+    if not IS_POSIX or os.geteuid() != 0:
+        return None
+    # Through descriptors, so a directory swapped for a link between two
+    # looks is not followed; O_PATH needs only search permission
+    flags = getattr(os, 'O_PATH', os.O_RDONLY) | os.O_DIRECTORY
+    anchor = os.sep
+    current = os.sep
+    fd = os.open(os.sep, flags)
+    try:
+        for part in os.path.normpath(path).split(os.sep)[1:-1]:
+            current = os.path.join(current, part)
+            try:
+                lst = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISLNK(lst.st_mode):
+                    if not _trusts_root_link(fd, lst):
+                        break
+                    new_fd = os.open(part, flags, dir_fd=fd)
+                else:
+                    new_fd = os.open(part, flags | os.O_NOFOLLOW, dir_fd=fd)
+            except OSError:
+                break
+            st = os.fstat(new_fd)
+            if not stat.S_ISDIR(st.st_mode) or (
+                    st.st_uid != 0 and not stat.S_ISLNK(lst.st_mode)):
+                os.close(new_fd)
+                break
+            os.close(fd)
+            fd = new_fd
+            anchor = current
+            if st.st_uid != 0:
+                # The user can replace neither root's link nor its parents
+                break
+        st = os.fstat(fd)
+    finally:
+        os.close(fd)
+    top = WalkTop(anchor)
+    top.ident = (st.st_dev, st.st_ino)
+    return top
+
+
+def check_root_chain(path):
+    """Refuse a user's link on the way to path as root
+
+    The directories between a root-owned ancestor and path may be a
+    user's, who can relink them: under sudo HOME is often the user's.
+    """
+    anchor = root_owned_anchor(path)
+    if anchor is None or os.path.normpath(path) == str(anchor):
+        return
+    check_below(anchor, path)
+
+
+def pin_home_top(path):
+    """Pin a home directory, refusing links below a trusted ancestor as root"""
+    if IS_WINDOWS:
+        return pin_top(path, follow=not bleachbit.Windows.untrusted_chain(path))
+    if os.geteuid() != 0:
+        return pin_top(path, follow=True)
+    return _pin_root_top(path)
+
+
+def _pin_root_top(path, *, follow_root_leaf=False):
+    """Take a root-mode pin from the directory opened below a trusted anchor"""
+    path = strip_trailing_sep(path)
+    if not path:
+        return None
+    try:
+        absolute = os.path.abspath(path)
+        anchor = root_owned_anchor(absolute)
+        if anchor is None:
+            return None
+        parent, leaf = os.path.split(absolute)
+        if follow_root_leaf and leaf and absolute != anchor:
+            parent_fd = _open_dir_below(anchor, parent)
+            try:
+                lst = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
+                flags = getattr(os, 'O_PATH', os.O_RDONLY) | os.O_DIRECTORY
+                if stat.S_ISLNK(lst.st_mode):
+                    if not _trusts_root_link(parent_fd, lst):
+                        return None
+                else:
+                    flags |= os.O_NOFOLLOW
+                fd = os.open(leaf, flags, dir_fd=parent_fd)
+            finally:
+                os.close(parent_fd)
+        else:
+            fd = _open_dir_below(anchor, absolute)
+        try:
+            st = os.fstat(fd)
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        return None
+    top = WalkTop(path)
+    top.ident = (st.st_dev, st.st_ino)
+    return top
+
+
+def pin_system_top(path, *, on_link=None):
+    """Pin a system directory, allowing a trusted leaf link such as macOS /var.
+
+    As root, refuse other links below a trusted ancestor. On Windows,
+    on_link reports a directory link that was refused.
+    """
+    if IS_POSIX and os.geteuid() == 0:
+        return _pin_root_top(path, follow_root_leaf=True)
+    path = strip_trailing_sep(path)
+    try:
+        st = os.lstat(path)
+        follow = IS_POSIX and stat.S_ISLNK(st.st_mode) and \
+            _is_root_owned_link(os.path.dirname(path), st)
+    except (OSError, ValueError):
+        return None
+    return pin_top(path, follow=follow, on_link=on_link)
+
+
+def _trusts_root_link(parent_fd, st):
+    """As root, follow a root-owned link only in a protected parent."""
+    if not _is_root_owned_link(parent_fd, st):
+        return False
+    parent = os.fstat(parent_fd)
+    return parent.st_uid == 0 and not (
+        parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH))
+
+
+def _is_root_owned_link(parent, st):
+    """Check link ownership using the parent directory descriptor or path.
+
+    Root owns /var on macOS, but a drive the user formatted can claim
+    uid 0 for its links, so none on a nosuid mount counts.
+    """
+    return st.st_uid == 0 and \
+        not os.statvfs(parent).f_flag & os.ST_NOSUID
+
+
 def _open_dir_below(top, dirname):
-    """Return a dir_fd for dirname, following no link below top (POSIX)"""
+    """Return a dir_fd for dirname, following no link below top (POSIX)
+
+    A WalkTop that no longer names the directory it was pinned to is
+    refused.
+    """
     try:
         if os.path.isabs(top) != os.path.isabs(dirname):
             raise ValueError
@@ -602,6 +874,12 @@ def _open_dir_below(top, dirname):
     flags = getattr(os, 'O_PATH', os.O_RDONLY) | os.O_DIRECTORY
     fd = os.open(top, flags)
     try:
+        ident = getattr(top, 'ident', None)
+        if ident is not None:
+            st = os.fstat(fd)
+            if (st.st_dev, st.st_ino) != ident:
+                raise OSError(errno.EACCES, 'top directory was replaced',
+                              str(top))
         for part in parts:
             parent_fd = fd
             fd = os.open(part, flags | os.O_NOFOLLOW, dir_fd=parent_fd)
@@ -714,30 +992,38 @@ def _open_nofollow_fd(path, flags, mode=0o600, dir_fd=None):
 
     Adds O_NOFOLLOW to flags on POSIX so a symlink raced in after the
     islink() check is also refused, instead of redirecting the open to
-    its target. Windows has no O_NOFOLLOW; the islink() check is the
-    only protection there. Returns a raw file descriptor.
+    its target. Windows opens through CreateFileW with
+    FILE_FLAG_OPEN_REPARSE_POINT for the same effect. Returns a raw
+    file descriptor.
     """
     if _islink(path, dir_fd):
         raise OSError(errno.EACCES, 'refusing to open a link', path)
+    if IS_WINDOWS:
+        return bleachbit.Windows.open_nofollow_fd(path, flags, mode)
     if hasattr(os, 'O_NOFOLLOW'):
         flags |= os.O_NOFOLLOW
-    return os.open(path, flags, mode, dir_fd=dir_fd)
+    # A FIFO put at the path would block the open; the callers judge what
+    # they got with fstat(), so the flag is reset for them
+    nonblock = getattr(os, 'O_NONBLOCK', 0)
+    fd = os.open(path, flags | nonblock, mode, dir_fd=dir_fd)
+    if nonblock and not flags & nonblock:
+        try:
+            # pylint: disable-next=possibly-used-before-assignment
+            fcntl.fcntl(fd, fcntl.F_SETFL,
+                        fcntl.fcntl(fd, fcntl.F_GETFL) & ~nonblock)
+        except OSError:
+            os.close(fd)
+            raise
+    return fd
 
 
 def open_for_overwrite(path, mode='w', **kwargs):
     """Open path for overwriting without following a final symlink."""
-    if not hasattr(os, 'O_NOFOLLOW'):
-        # Windows gains nothing from os.open() here, and O_TRUNC would empty
-        # the file before a write error could be reported, losing the old
-        # contents. islink() (which also catches junctions) is the only
-        # protection available either way.
-        if os.path.islink(path):
-            raise OSError(errno.EACCES, 'refusing to open a link', path)
-        # encoding comes via **kwargs (e.g. utf-8-sig); don't hardcode it.
-        # pylint: disable-next=unspecified-encoding
-        return open(path, mode, **kwargs)
     fd = _open_nofollow_fd(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EACCES, 'refusing to write to a special file',
+                          path)
         # pylint: disable-next=unspecified-encoding
         return open(fd, mode, **kwargs)
     except Exception:
@@ -849,16 +1135,24 @@ def _truncate_locked_file(path):
     Returns True if truncation succeeded, False otherwise.
     Shared locks allow truncation, exclusive locks prevent it.
     """
-    if os.path.islink(path):
-        logger.debug("refusing to truncate a link: %s", path)
-        return False
     try:
-        with open(path, 'r+b') as handle:
-            handle.truncate(0)
-        return True
-    except (OSError, PermissionError):
+        # Refuses a link, so the truncation cannot be redirected; write
+        # access alone, since the holder may deny read sharing
+        fd = _open_nofollow_fd(path, os.O_WRONLY)
+    except OSError:
         logger.debug("Unable to truncate locked file %s", path)
         return False
+    try:
+        if os.fstat(fd).st_nlink > 1:
+            logger.debug("Refusing to truncate a hard-linked file: %s", path)
+            return False
+        os.ftruncate(fd, 0)
+    except OSError:
+        logger.debug("Unable to truncate locked file %s", path)
+        return False
+    finally:
+        os.close(fd)
+    return True
 
 
 def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
@@ -888,7 +1182,7 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
             overwrite_err = e
     if shred:
         # wipe name
-        os.remove(wipe_name(path, dir_fd), dir_fd=dir_fd)
+        _remove(wipe_name(path, dir_fd), dir_fd)
         if overwrite_err is not None:
             # Warn only when the file was still removed; if os.remove() also
             # failed (e.g. a locked file), the caller reports that failure.
@@ -901,7 +1195,7 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
         return True
     # Code below is shred == False
     try:
-        os.remove(path, dir_fd=dir_fd)
+        _remove(path, dir_fd)
     except PermissionError as e:
         if IS_WINDOWS and hasattr(e, 'winerror'):
             if e.winerror == 32:
@@ -910,11 +1204,6 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
                 # Command.py watches for this exception.
                 raise WindowsError(e.errno, e.strerror,
                                    e.filename, e.winerror) from e
-            if e.errno == errno.EACCES and e.winerror == 5 and \
-                    _remove_windows_readonly(path):
-                # If read-only attribute was removed, try again.
-                os.remove(path)
-                return True
         raise
     except WindowsError as e:
         if e.winerror == 32:
@@ -924,23 +1213,37 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
     return True
 
 
-def delete_file(path, shred, dir_fd=None, full_path=None):
+def delete_file(path, shred, dir_fd=None, full_path=None, top=None):
     return _run_with_delete_lock(
-        path, lambda: _delete_file_impl(path, shred, dir_fd, full_path))
+        path, lambda: _delete_file_impl(path, shred, dir_fd, full_path),
+        top=top)
 
 
-def truncate_file(path):
+def truncate_file(path, top=None):
     """Truncate a file to zero length.
 
     Runs under the same parent lock as delete() and refuses a symlink
     (or Windows reparse point) so the truncation is not redirected
-    through a link to another file.
+    through a link to another file. With top, no link below it is
+    followed either, like delete().
     """
     def _truncate():
         # No O_CREAT: if the file went away, do not recreate it as an empty one
-        os.close(_open_nofollow_fd(path, os.O_WRONLY | os.O_TRUNC))
+        flags = os.O_WRONLY | os.O_TRUNC
+        if top is None or not IS_POSIX:
+            if top is not None:
+                # No dir_fd here, so the path is checked under the lock
+                check_below(top, path)
+            os.close(_open_nofollow_fd(path, flags))
+            return
+        dir_fd = _open_dir_below(top, os.path.dirname(path))
+        try:
+            os.close(_open_nofollow_fd(os.path.basename(path), flags,
+                                       dir_fd=dir_fd))
+        finally:
+            os.close(dir_fd)
 
-    _run_with_delete_lock(path, _truncate)
+    _run_with_delete_lock(path, _truncate, top=top)
 
 
 def _file_type(path, dir_fd=None):
@@ -1003,14 +1306,16 @@ def delete(path, shred=False, ignore_missing=False, allow_shred=True,
        * Windows .lnk files
 
        top is a directory above path, as used with children_below(). On
-       POSIX no link between top and path is then followed.
+       POSIX no link between top and path is then followed. On Windows
+       the parent lock refuses a link between top and path.
 
        Returns True if the path was deleted, False otherwise.
     """
     from bleachbit.Options import options
     do_shred = allow_shred and (shred or options.get('shred'))
     if top is None or not IS_POSIX:
-        return _delete(path, extended_path(path), do_shred, ignore_missing)
+        return _delete(path, extended_path(path), do_shred, ignore_missing,
+                       top=top)
     parent, name = os.path.split(path.rstrip(os.sep))
     if not name:
         raise OSError(errno.EINVAL, os.strerror(errno.EINVAL), path)
@@ -1022,7 +1327,7 @@ def delete(path, shred=False, ignore_missing=False, allow_shred=True,
         # Name the whole path, not just the directory that failed
         raise OSError(e.errno, e.strerror, path) from e
     try:
-        return _delete(path, name, do_shred, ignore_missing, dir_fd)
+        return _delete(path, name, do_shred, ignore_missing, dir_fd, top)
     except OSError as e:
         # Name the whole path, not what was relative to dir_fd
         if isinstance(e.filename, int) or not (
@@ -1033,7 +1338,7 @@ def delete(path, shred=False, ignore_missing=False, allow_shred=True,
         os.close(dir_fd)
 
 
-def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
+def _delete(path, name, do_shred, ignore_missing, dir_fd=None, top=None):
     """Body of delete(), acting on name relative to dir_fd if given"""
     mode = _file_type(name, dir_fd)
     if mode is None:
@@ -1041,7 +1346,7 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
             return False
         raise OSError(2, 'No such file or directory', path)
     if stat.S_ISLNK(mode) or stat.S_ISFIFO(mode):
-        _delete_path(name, os.remove, dir_fd=dir_fd)
+        _delete_path(name, os.remove, dir_fd=dir_fd, top=top)
         return True
     if stat.S_ISDIR(mode):
         delpath = name
@@ -1055,11 +1360,11 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
                 return False
             # The lock left on this dir by its contents would block the rename
             delpath = _run_with_delete_lock(
-                name, lambda: wipe_name(name, dir_fd))
+                name, lambda: wipe_name(name, dir_fd), top=top)
         removed = False
         try:
             try:
-                _delete_path(delpath, os.rmdir, dir_fd=dir_fd)
+                _delete_path(delpath, os.rmdir, dir_fd=dir_fd, top=top)
             except OSError as e:
                 # [Errno 39] Directory not empty
                 # https://bugs.launchpad.net/bleachbit/+bug/1012930
@@ -1074,14 +1379,7 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
                         # TRANSLATORS: Log message where %s is the pathname.
                         logger.info(_("Device or resource is busy: %s"), path)
                     return False
-                if IS_WINDOWS and errno.EACCES == e.errno:
-                    # On Windows, read-only directories cause Access Denied
-                    if _remove_windows_readonly(delpath):
-                        _delete_path(delpath, os.rmdir)
-                    else:
-                        raise
-                else:
-                    raise
+                raise
             except WindowsError as e:
                 # WindowsError: [Error 145] The directory is not empty:
                 # 'C:\\Documents and Settings\\username\\Local Settings\\Temp\\NAILogs'
@@ -1096,18 +1394,26 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None):
             if not removed and delpath != name:
                 # Undo wipe_name() rather than leave a random name behind
                 try:
-                    os.rename(delpath, name,
-                              src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+                    if IS_WINDOWS:
+                        _run_with_delete_lock(
+                            delpath, lambda: bleachbit.Windows.rename_in_place(
+                                delpath, name), top=top)
+                    else:
+                        os.rename(delpath, name,
+                                  src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
                 except OSError as e:
                     left = os.path.join(os.path.dirname(path.rstrip(os.sep)),
                                         os.path.basename(delpath))
-                    # TRANSLATORS: Log message where %s is the pathname.
-                    logger.info(_("Directory was left renamed to: %s"), left)
+                    logger.info(
+                        # TRANSLATORS: %s is the folder's current path, with
+                        # the temporary name assigned during shredding.
+                        _("Could not restore the folder's original name after "
+                          "deletion failed. The folder is now at: %s"), left)
                     # No winerror, or Command.Delete would mark path for reboot
                     raise OSError(e.errno, e.strerror, left, None, path) from e
         return True
     if stat.S_ISREG(mode):
-        delete_file(name, do_shred, dir_fd=dir_fd, full_path=path)
+        delete_file(name, do_shred, dir_fd=dir_fd, full_path=path, top=top)
         return True
     # TRANSLATORS: Log message where %s is the pathname.
     logger.info(_("Special file type cannot be deleted: %s"), path)
@@ -1202,6 +1508,14 @@ def execute_sqlite3(path, cmds):
     import sqlite3
     assert isinstance(path, str)
     assert isinstance(cmds, str)
+    if IS_POSIX:
+        # sqlite3 follows a link at the file
+        try:
+            is_link = stat.S_ISLNK(os.lstat(path).st_mode)
+        except FileNotFoundError:
+            is_link = False
+        if is_link:
+            raise OSError(errno.EACCES, 'refusing to open a link', path)
     try:
         conn = sqlite3.connect(path, timeout=SQLITE_BUSY_TIMEOUT)
     except sqlite3.OperationalError as exc:
@@ -1252,6 +1566,13 @@ def expand_glob_join(pathname1, pathname2):
     return list(glob.iglob(pathname3))
 
 
+def _is_sysnative_path(path):
+    """Return whether path is %windir%\\Sysnative or below it"""
+    sysnative = _windir_path('sysnative')
+    path = os.path.normpath(path).lower()
+    return path == sysnative or path.startswith(sysnative + '\\')
+
+
 def extended_path(path):
     r"""Return the extended Windows pathname
 
@@ -1259,13 +1580,15 @@ def extended_path(path):
 
     The path is returned unchanged if:
     * Path was already extended
-    * Path is a sysnative path
+    * Path is in %windir%\Sysnative
     * System is not Windows
     """
     # Do not extend the Sysnative paths because on some systems there are
     # problems with path resolution. For example:
     # https://github.com/bleachbit/bleachbit/issues/1574.
-    if IS_WINDOWS and 'Sysnative' not in path.split(os.sep):
+    # Only the real one: a plain path to another folder named so is
+    # normalized by Win32, which drops the trailing dot of a.\ in it
+    if IS_WINDOWS and not _is_sysnative_path(path):
         if path.startswith(r'\\?'):
             return path
         if path.startswith(r'\\'):
@@ -1720,7 +2043,14 @@ def whitelisted_posix(path, check_realpath=True, _followed_link=False):
     return False
 
 
-_WINDIR_TEMP = os.path.expandvars(r'%windir%\temp').lower()
+def _windir_path(name):
+    """Return a path below the shared Windows directory in lower case."""
+    if bleachbit.IS_WINDOWS:
+        windir = bleachbit.Windows.get_system_windows_directory()
+    else:
+        # Some tests exercise Windows path handling on non-Windows hosts.
+        windir = '%windir%'
+    return ntpath.join(windir, name).lower()
 
 
 def _windows_preserved_temp_dir(path):
@@ -1728,7 +2058,7 @@ def _windows_preserved_temp_dir(path):
     path = extended_path_undo(os.path.normpath(path)).lower()
     parts = path.split(os.sep)
 
-    if path == _WINDIR_TEMP:
+    if path == _windir_path('temp'):
         return True
 
     if len(parts) >= 3 and parts[-3:] == ['appdata', 'local', 'temp']:
@@ -1740,8 +2070,6 @@ def _windows_preserved_temp_dir(path):
     return False
 
 
-_WINDIR_SYSNATIVE = os.path.expandvars(r'%windir%\sysnative').lower()
-_WINDIR_SYSTEM32 = os.path.expandvars(r'%windir%\system32').lower()
 # Long names of 8.3 directories, so a walk asks Windows once per directory
 _long_dir_names = {}
 # The keep list as spelled last, with the spelling of each settled entry
@@ -1787,9 +2115,10 @@ def _windows_spelling(path):
                 settled = False
             else:
                 path = long_path
-    if (path.lower() == _WINDIR_SYSNATIVE
-            or path_startswith(path, _WINDIR_SYSNATIVE, case_sensitive=False)):
-        path = _WINDIR_SYSTEM32 + path[len(_WINDIR_SYSNATIVE):]
+    sysnative = _windir_path('sysnative')
+    if (path.lower() == sysnative
+            or path_startswith(path, sysnative, case_sensitive=False)):
+        path = _windir_path('system32') + path[len(sysnative):]
     return path, settled
 
 

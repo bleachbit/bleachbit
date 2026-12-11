@@ -198,7 +198,12 @@ class FileActionProvider(ActionProvider):
         yield self.ds
 
     def get_paths(self):
-        """Dispatch to fast or filtered path retrieval based on filter configuration."""
+        """Yield each path the search finds"""
+        for path, _top in self.get_paths_with_top():
+            yield path
+
+    def get_paths_with_top(self):
+        """Yield (path, top), with top the directory walked, for delete()"""
         if self._use_fast_path:
             yield from self._get_paths()
         else:
@@ -239,7 +244,7 @@ class FileActionProvider(ActionProvider):
         else:
             nwholeregex_c_search = None
 
-        for path in self._get_paths():
+        for path, top in self._get_paths():
             if regex and not regex_c_search(basename(path)):
                 continue
 
@@ -258,24 +263,178 @@ class FileActionProvider(ActionProvider):
                 if 'd' == object_type and not os.path.isdir(path):
                     continue
 
-            yield path
+            yield path, top
 
     def _get_paths(self):
-        """Return a filtered list of files"""
+        """Yield (path, top) per path found, top being the directory walked"""
+
+        def top_for(path, pattern, pinned=None):
+            """Return (path, top) for a by-name match, or None to skip it
+
+            Inside a sandboxed app's own directory every component below
+            it is checked, so a link the app planted is not followed. As
+            root the same goes for what the pattern fixes, since other
+            users may own what it matches.
+
+            pinned keeps the tops of one glob, which like a walk pins each
+            directory once.
+            """
+            root = anchor(path, pattern)
+            if root is None and IS_WINDOWS:
+                # pylint: disable-next=protected-access
+                if not bleachbit.Windows._delete_parent_lock_needed(path):
+                    # The user's own files, acted on by name as before
+                    return path, None
+                # The parent lock judges the path from what the cleaner
+                # names, so a junction above that is the user's business
+                # unless another process could have put it there
+                prefix = fixed_prefix(pattern) or os.path.dirname(path)
+                top = pinned.get(prefix) if pinned is not None else None
+                if top is None:
+                    # Unpinned, the lock anchors at the drive instead
+                    top = FileUtilities.pin_top(
+                        prefix,
+                        follow=not bleachbit.Windows.untrusted_chain(prefix))
+                    if pinned is not None and top is not None:
+                        pinned[prefix] = top
+                return path, top
+            if root is None:
+                return path, None
+            top = pinned.get(root) if pinned is not None else None
+            if top is None:
+                top = FileUtilities.pin_system_top(root)
+                if top is None:
+                    logger.info('not pinning a link: %s', root)
+                    return None
+                if pinned is not None:
+                    pinned[root] = top
+            if os.path.dirname(path) == root:
+                # No intermediate directory to check. The command decides
+                # whether to unlink or refuse a link at the leaf.
+                return path, top
+            try:
+                FileUtilities.check_below(top, path)
+            except (OSError, ValueError) as e:
+                resolved = inside_sandbox(top, path)
+                if resolved is None:
+                    logger.debug('skipping %s: %s', path, e)
+                    return None
+                path = resolved
+            return path, top
+
+        def inside_sandbox(top, path):
+            """Resolve a path through links that stay in the app's sandbox
+
+            A link the app can plant in its own directory can only point
+            at its own files from there, such as snapd's current link.
+            Elsewhere a link is refused, so None.
+            """
+            if FileUtilities.sandbox_root(path) != top:
+                return None
+            real_top = os.path.realpath(top)
+            real = os.path.realpath(path)
+            if not FileUtilities.path_startswith(real, real_top):
+                return None
+            # Spelled below top as given: top itself may sit behind a
+            # link, such as /var on macOS
+            resolved = os.path.join(top, os.path.relpath(real, real_top))
+            try:
+                FileUtilities.check_below(top, resolved)
+            except (OSError, ValueError):
+                return None
+            return resolved
+
+        def anchor(path, pattern):
+            """Return the directory to anchor path at, or None"""
+            root = FileUtilities.sandbox_root(path)
+            if root is None and IS_POSIX and os.geteuid() == 0:
+                root = fixed_prefix(pattern)
+            if root is None or not FileUtilities.path_startswith(path, root):
+                return None
+            return root
+
+        def warn_skipped_link(path):
+            logger.warning(
+                # TRANSLATORS: A folder link is a symbolic link or a Windows
+                # junction. %s is the path of the link, not its destination.
+                _("Skipped scanning this folder link while running as "
+                  "administrator: %s\n"
+                  "Run BleachBit without administrator privileges, or select "
+                  "the folder the link points to."),
+                FileUtilities.extended_path_undo(path))
+
+        def walk(expanded, pattern, list_directories):
+            """Yield (path, top) below the directory expanded
+
+            Anchored like a glob match where another process may plant a
+            link; elsewhere the directory itself is the top, a link at it
+            followed only when root owns it.
+            """
+            # What is below a protected root such as /run may not be
+            # protected itself
+            # pylint: disable-next=protected-access
+            if FileUtilities._is_system_critical_posix(expanded):
+                return
+            root = anchor(expanded, pattern) if IS_POSIX else None
+            if root is None:
+                if FileUtilities.is_privileged():
+                    top = FileUtilities.pin_system_top(
+                        expanded, on_link=warn_skipped_link)
+                else:
+                    top = FileUtilities.pin_home_top(expanded)
+                if top is None:
+                    logger.debug('not walking %s', expanded)
+                    return
+                for path in FileUtilities.children_in_directory(
+                        top, list_directories):
+                    yield path, top
+                return
+            top = FileUtilities.pin_system_top(root)
+            if top is None:
+                logger.info('not walking a link: %s', root)
+                return
+            expanded = FileUtilities.strip_trailing_sep(expanded)
+            try:
+                FileUtilities.check_below(top, expanded)
+            except (OSError, ValueError) as e:
+                resolved = inside_sandbox(top, expanded)
+                if resolved is None:
+                    logger.debug('not walking %s: %s', expanded, e)
+                    return
+                expanded = resolved
+            for path, _st in FileUtilities.children_below(
+                    expanded, list_directories, top=top):
+                yield path, top
+
+        def fixed_prefix(pattern):
+            """Return the directory a pattern fixes before its wildcards"""
+            pattern = FileUtilities.strip_trailing_sep(pattern)
+            fixed = pattern
+            while glob.has_magic(fixed):
+                fixed = os.path.dirname(fixed)
+                if not fixed:
+                    return None
+            if fixed != pattern:
+                return fixed
+            return os.path.dirname(pattern)
 
         def get_file(path):
             if os.path.lexists(path):
-                yield path
+                found = top_for(path, path)
+                if found is not None:
+                    yield found
+
+        def get_glob(pattern):
+            pinned = {}
+            for path in glob.iglob(pattern):
+                found = top_for(path, pattern, pinned)
+                if found is not None:
+                    yield found
 
         def get_walk_all(top):
             """Delete files and directories inside a directory but not the top directory"""
             for expanded in glob.iglob(top):
-                # What is below a protected root such as /run may not be
-                # protected itself
-                # pylint: disable-next=protected-access
-                if FileUtilities._is_system_critical_posix(expanded):
-                    continue
-                yield from FileUtilities.children_in_directory(expanded, True)
+                yield from walk(expanded, top, True)
                 # This is a lint checker because this scenario may
                 # indicate the cleaner developer made a mistake.
                 if os.path.isfile(expanded):
@@ -291,23 +450,20 @@ class FileActionProvider(ActionProvider):
         def get_walk_files(top):
             """Delete files inside a directory but not any directories"""
             for expanded in glob.iglob(top):
-                # pylint: disable-next=protected-access
-                if FileUtilities._is_system_critical_posix(expanded):
-                    continue
-                yield from FileUtilities.children_in_directory(expanded, False)
+                yield from walk(expanded, top, False)
 
         def get_top(top):
             """Delete directory contents and the directory itself"""
             yield from get_walk_all(top)
             if os.path.exists(top):
-                yield top
+                yield top, None
 
         if 'deep' == self.search:
             return
 
         search_functions = {
             'file': get_file,
-            'glob': glob.iglob,
+            'glob': get_glob,
             'walk.all': get_walk_all,
             'walk.files': get_walk_files,
             'walk.top': get_top
@@ -340,10 +496,10 @@ class FileActionProvider(ActionProvider):
                 entries = []
                 self.__class__.cache = (
                     self.search, input_path, entries, False)
-                for path in func(input_path):
+                for entry in func(input_path):
                     # A replay comes later, so it reads the size again
-                    entries.append(str(path))
-                    yield path
+                    entries.append((str(entry[0]), entry[1]))
+                    yield entry
                 # Mark complete only once the walk finishes, so an
                 # early-abandoned generator doesn't poison the cache
                 self.__class__.cache = (self.search, input_path, entries, True)
@@ -408,11 +564,11 @@ class ChromeAutofill(FileActionProvider):
     action_key = 'chrome.autofill'
 
     def get_commands(self):
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             yield Command.Function(
                 path,
                 Special.delete_chrome_autofill,
-                CLEAN_FILE_LABEL)
+                CLEAN_FILE_LABEL, top=top)
 
 
 class ChromeDatabases(FileActionProvider):
@@ -421,11 +577,11 @@ class ChromeDatabases(FileActionProvider):
     action_key = 'chrome.databases_db'
 
     def get_commands(self):
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             yield Command.Function(
                 path,
                 Special.delete_chrome_databases_db,
-                CLEAN_FILE_LABEL)
+                CLEAN_FILE_LABEL, top=top)
 
 
 class ChromeFavicons(FileActionProvider):
@@ -434,11 +590,11 @@ class ChromeFavicons(FileActionProvider):
     action_key = 'chrome.favicons'
 
     def get_commands(self):
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             yield Command.Function(
                 path,
                 Special.delete_chrome_favicons,
-                CLEAN_FILE_LABEL)
+                CLEAN_FILE_LABEL, top=top)
 
 
 class ChromeOrphanedFrameworkVersions(FileActionProvider):
@@ -453,9 +609,10 @@ class ChromeOrphanedFrameworkVersions(FileActionProvider):
             # This action only ever applies to macOS .app bundles;
             # 'Unix' may not even be imported on other platforms.
             return
-        for versions_dir in self.get_paths():
-            for orphan_path in Unix.orphaned_framework_versions(versions_dir):
-                yield Command.Delete(orphan_path)
+        for versions_dir, search_top in self.get_paths_with_top():
+            for orphan_path, top in Unix.orphaned_framework_versions(
+                    versions_dir, search_top):
+                yield Command.Delete(orphan_path, top=top)
 
 
 class ChromeHistory(FileActionProvider):
@@ -464,11 +621,11 @@ class ChromeHistory(FileActionProvider):
     action_key = 'chrome.history'
 
     def get_commands(self):
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             yield Command.Function(
                 path,
                 Special.delete_chrome_history,
-                CLEAN_FILE_LABEL)
+                CLEAN_FILE_LABEL, top=top)
 
 
 class ChromeKeywords(FileActionProvider):
@@ -477,11 +634,11 @@ class ChromeKeywords(FileActionProvider):
     action_key = 'chrome.keywords'
 
     def get_commands(self):
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             yield Command.Function(
                 path,
                 Special.delete_chrome_keywords,
-                CLEAN_FILE_LABEL)
+                CLEAN_FILE_LABEL, top=top)
 
 
 class Cookie(FileActionProvider):
@@ -502,12 +659,12 @@ class Cookie(FileActionProvider):
 
         if not keep_list:
             # If nothing is being kept, use regular delete for better performance
-            for path in self.get_paths():
-                yield Command.Delete(path)
+            for path, top in self.get_paths_with_top():
+                yield Command.Delete(path, top=top)
             return
 
         # Otherwise, clean cookies using the keep list.
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             def delete_func(p=path):
                 # perform deletion; return value is ignored by Command.Function for file paths
                 CookieMod.delete_cookies(p, keep_list, really_delete=True)
@@ -530,7 +687,7 @@ class Cookie(FileActionProvider):
                 # TRANSLATORS: This is the name of a cleaning action. 'Clean' is a verb.
                 # It shows in the log of actions performed.
                 _('Clean cookies'),
-                preview_func)
+                preview_func, top=top)
 
 
 class Delete(FileActionProvider):
@@ -539,8 +696,8 @@ class Delete(FileActionProvider):
     action_key = 'delete'
 
     def get_commands(self):
-        for path in self.get_paths():
-            yield Command.Delete(path)
+        for path, top in self.get_paths_with_top():
+            yield Command.Delete(path, top=top)
 
 
 class Ini(FileActionProvider):
@@ -556,8 +713,8 @@ class Ini(FileActionProvider):
             self.parameter = None
 
     def get_commands(self):
-        for path in self.get_paths():
-            yield Command.Ini(path, self.section, self.parameter)
+        for path, top in self.get_paths_with_top():
+            yield Command.Ini(path, self.section, self.parameter, top=top)
 
 
 class Journald(ActionProvider):
@@ -581,8 +738,8 @@ class Json(FileActionProvider):
         self.address = action_element.getAttribute('address')
 
     def get_commands(self):
-        for path in self.get_paths():
-            yield Command.Json(path, self.address)
+        for path, top in self.get_paths_with_top():
+            yield Command.Json(path, self.address, top=top)
 
 
 class MozillaUrlHistory(FileActionProvider):
@@ -591,10 +748,11 @@ class MozillaUrlHistory(FileActionProvider):
     action_key = 'mozilla.url.history'
 
     def get_commands(self):
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             yield Command.Function(path,
                                    Special.delete_mozilla_url_history,
-                                   CLEAN_FILE_LABEL)
+                                   CLEAN_FILE_LABEL,
+                                   top=top)
 
 
 class MozillaFavicons(FileActionProvider):
@@ -603,10 +761,11 @@ class MozillaFavicons(FileActionProvider):
     action_key = 'mozilla.favicons'
 
     def get_commands(self):
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             yield Command.Function(path,
                                    Special.delete_mozilla_favicons,
-                                   CLEAN_FILE_LABEL)
+                                   CLEAN_FILE_LABEL,
+                                   top=top)
 
 
 class OfficeRegistryModifications(FileActionProvider):
@@ -615,11 +774,11 @@ class OfficeRegistryModifications(FileActionProvider):
     action_key = 'office_registrymodifications'
 
     def get_commands(self):
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             yield Command.Function(
                 path,
                 Special.delete_office_registrymodifications,
-                CLEAN_FILE_LABEL)
+                CLEAN_FILE_LABEL, top=top)
 
 
 class Process(ActionProvider):
@@ -688,8 +847,8 @@ class Shred(FileActionProvider):
     action_key = 'shred'
 
     def get_commands(self):
-        for path in self.get_paths():
-            yield Command.Shred(path)
+        for path, top in self.get_paths_with_top():
+            yield Command.Shred(path, top=top)
 
 
 class SqliteVacuum(FileActionProvider):
@@ -698,7 +857,7 @@ class SqliteVacuum(FileActionProvider):
     action_key = 'sqlite.vacuum'
 
     def get_commands(self):
-        for path in self.get_paths():
+        for path, top in self.get_paths_with_top():
             yield Command.Function(
                 path,
                 FileUtilities.vacuum_sqlite3,
@@ -706,7 +865,7 @@ class SqliteVacuum(FileActionProvider):
                 # from the SQLite database.  Microsoft Access uses
                 # the term 'Compact Database' (which you may translate
                 # instead).  Another synonym is 'defragment.'
-                _('Vacuum'))
+                _('Vacuum'), top=top)
 
 
 class Truncate(FileActionProvider):
@@ -715,8 +874,8 @@ class Truncate(FileActionProvider):
     action_key = 'truncate'
 
     def get_commands(self):
-        for path in self.get_paths():
-            yield Command.Truncate(path)
+        for path, top in self.get_paths_with_top():
+            yield Command.Truncate(path, top=top)
 
 
 class WinShellChangeNotify(ActionProvider):

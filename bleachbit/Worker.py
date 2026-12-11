@@ -28,6 +28,9 @@ from bleachbit.Language import get_text as _, nget_text as ngettext
 from bleachbit.FileUtilities import close_delete_parent_lock
 from bleachbit.Process import process_cache
 
+if IS_WINDOWS:
+    from bleachbit import Windows
+
 logger = logging.getLogger(__name__)
 
 # Delayed ops run last, sorted ascending: memory, then empty space
@@ -77,6 +80,19 @@ class Worker:
         self.is_aborted = False
         if not self.operations:
             raise RuntimeError("No work to do")
+        if really_delete:
+            import bleachbit
+            from bleachbit.Options import options
+            if options.read_error:
+                raise RuntimeError(
+                    # TRANSLATORS: %(error)s is the read error, and %(file)s
+                    # is the settings file path. Do not translate the
+                    # placeholder names.
+                    _("Cleaning did not start because the settings file "
+                      "could not be read: %(error)s\n"
+                      "To reset the settings, rename or delete this file: %(file)s")
+                    % {'error': options.read_error,
+                       'file': bleachbit.options_file})
         # A folder can have been replaced since the last run
         FileUtilities.clear_path_spellings()
 
@@ -111,7 +127,16 @@ class Worker:
         except SystemExit:
             logger.debug('%s raised SystemExit, which we do not honor', cmd)
         except Exception as e:
-            if isinstance(e, OSError) and e.errno == errno.ENOENT:
+            # pylint: disable-next=possibly-used-before-assignment
+            if IS_WINDOWS and isinstance(e, Windows.UnsafeDeletePathError):
+                logger.error(
+                    # TRANSLATORS: %s is the path of the item not deleted.
+                    # The target folder is where the link points.
+                    _("Skipped deleting %s because its folder path could not "
+                      "be verified. If the path includes a folder link, "
+                      "use the item's path in the target folder."),
+                    FileUtilities.extended_path_undo(e.filename))
+            elif isinstance(e, OSError) and e.errno == errno.ENOENT:
                 # ENOENT (Error NO ENTry) means file not found.
                 # Normalize Windows extended paths (\\?\) before logging
                 # so the user sees the canonical form and tests avoid
@@ -152,7 +177,10 @@ class Worker:
                 # The special keyword {command} will be replaced by the
                 # cleaning action that failed. Do not translate the placeholders.
                 msg = _('Error: {operation_option}: {command}')
-                data = {'command': cmd, 'operation_option': operation_option}
+                # Strings only: a translation could walk an object's
+                # attributes into the log
+                data = {'command': str(cmd),
+                        'operation_option': str(operation_option)}
                 logger.error(msg.format(**data), exc_info=True)
             self.total_errors += 1
         else:

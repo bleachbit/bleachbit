@@ -40,12 +40,28 @@ if IS_WINDOWS:
 bleachbit.log_startup_time('GuiApplication imported')
 
 
-def _settings_paths(path):
-    """Return path, or the entries in it if it links to a directory"""
-    # Shred the settings but keep the link for init_configuration()
+def _protect_settings_links():
+    """Return whether the settings directory link should not be followed."""
+    if IS_WINDOWS:
+        # Treat unknown launches conservatively, but keep same-account UAC behavior.
+        return bool(Windows.shell.IsUserAnAdmin()) and \
+            Windows.uac_account_changed() is not False
+    return os.geteuid() == 0
+
+
+def _is_settings_link(path):
+    """Recognize directory links, including Windows junctions."""
     # pylint: disable-next=protected-access
-    is_link = stat.S_ISLNK(FileUtilities._file_type(path) or 0)
-    if is_link and os.path.isdir(path):
+    return stat.S_ISLNK(FileUtilities._file_type(path) or 0)
+
+
+def _settings_paths(path):
+    """Return path, or the entries in it if it links to a directory
+
+    The user's own link is followed and kept for init_configuration().
+    A protected link is not followed.
+    """
+    if _is_settings_link(path) and not _protect_settings_links() and os.path.isdir(path):
         try:
             return [os.path.join(path, name) for name in os.listdir(path)]
         except OSError:
@@ -72,6 +88,13 @@ class Bleachbit(Gtk.Application):
         if shred_paths:
             # The paths would never reach an already running instance
             flags |= Gio.ApplicationFlags.NON_UNIQUE
+        if IS_WINDOWS:
+            if Windows.shell.IsUserAnAdmin():
+                # The session bus is shared with unelevated processes:
+                # NON_UNIQUE drops only the well-known name, so keep the
+                # elevated instance off the bus altogether
+                flags |= Gio.ApplicationFlags.NON_UNIQUE
+                os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
         Gtk.Application.__init__(
             self, application_id=application_id, flags=flags)
         GLib.set_prgname('org.bleachbit.BleachBit')
@@ -211,6 +234,21 @@ class Bleachbit(Gtk.Application):
 
     def cb_shred_quit(self, action, param):
         """Shred settings (for privacy reasons) and quit"""
+        if IS_WINDOWS and _protect_settings_links():
+            settings_dirs = [bleachbit.options_dir]
+            if portable_mode:
+                settings_dirs.append(bleachbit.personal_cleaners_dir)
+            for path in settings_dirs:
+                if _is_settings_link(path):
+                    self._window.show_infobar(
+                        # TRANSLATORS: "Shred" means securely delete. %s is the
+                        # path of a symbolic link or Windows junction.
+                        _("Skipped shredding the settings because this "
+                          "path is a folder link: %s\n"
+                          "Restart BleachBit without administrator privileges and try again.")
+                        % path)
+                    return
+
         # build a list of paths to delete
         paths = []
         if IS_WINDOWS and portable_mode:
@@ -229,10 +267,8 @@ class Bleachbit(Gtk.Application):
         else:
             paths.extend(_settings_paths(bleachbit.options_dir))
 
-        # prompt the user to confirm
         if not GUI.shred_paths(self._window, paths, shred_settings=True):
-            logger.debug('user aborted shred')
-            # aborted
+            logger.debug('Settings shred did not start')
             return
 
         # Quit the application through the idle loop to allow the worker
@@ -322,9 +358,18 @@ class Bleachbit(Gtk.Application):
             raise KeyboardInterrupt
         bleachbit.log_startup_time('quit requested')
         if init_configuration:
-            # After "shred settings and quit", rebuild the minimal configuration.
-            # which is important for portable mode.
-            bleachbit.Options.init_configuration()
+            # Rebuild the minimal configuration, especially for portable mode.
+            try:
+                if (IS_WINDOWS and _is_settings_link(bleachbit.options_dir)
+                        and _protect_settings_links()):
+                    logger.warning(
+                        'Skipping configuration rebuild through a linked settings directory: %s',
+                        bleachbit.options_dir)
+                else:
+                    bleachbit.Options.init_configuration()
+            except Exception:
+                logger.exception(
+                    'Could not rebuild configuration after shredding settings')
         else:
             # Flush any pending preference changes immediately instead of
             # relying on the delayed background timer (FLUSH_DELAY_SECS),

@@ -31,7 +31,9 @@ from shutil import rmtree
 from urllib.parse import urlparse
 
 from tests import common
-from bleachbit.Chaff import download_models, generate_emails, generate_2600, have_models, MODEL_BASENAMES, MODEL_SHA512
+from bleachbit.Chaff import (_open_output, download_models, generate_emails,
+                             generate_2600, have_models, MODEL_BASENAMES,
+                             MODEL_SHA512)
 from bleachbit.FileUtilities import getsize
 
 
@@ -153,6 +155,34 @@ class ChaffTestCase(common.BleachbitTestCase):
         self.assertGreater(len(times), 1)
         for date in dates:
             self.assertRegex(date, r' [A-Z][a-z]+ [1-9]\d?, \d{4} [1-9]\d?:')
+
+    @common.skipIfWindows
+    @mock.patch('bleachbit.Chaff._load_model')
+    def test_generate_2600_dir_fd(self, _mock_load_model):
+        """With a directory descriptor the files are created through it,
+        and a link swapped in at the folder's name is not followed"""
+        output_dir = self.mkdtemp()
+        other = self.mkdtemp()
+        dir_fd = os.open(output_dir, os.O_RDONLY)
+        try:
+            output_file, path = _open_output('2600-', '.txt', output_dir,
+                                             dir_fd, encoding='utf-8')
+            with output_file:
+                output_file.write('x')
+            self.assertEqual(os.path.dirname(path), output_dir)
+            self.assertExists(path)
+            os.rename(output_dir, output_dir + '.moved')
+            os.symlink(other, output_dir)
+            names = []
+            with mock.patch('bleachbit.Chaff._generate_2600_file',
+                            return_value='a'):
+                generate_2600(2, output_dir, generated_file_names=names,
+                              dir_fd=dir_fd)
+        finally:
+            os.close(dir_fd)
+        self.assertEqual(len(names), 2)
+        self.assertEqual(os.listdir(other), [])
+        self.assertEqual(len(os.listdir(output_dir + '.moved')), 3)
 
     @mock.patch('bleachbit.Chaff._load_model')
     def test_generate_2600_write_error(self, _mock_load_model):

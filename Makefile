@@ -30,6 +30,8 @@ COVERAGE ?= $(PYTHON_CMD)
 # Interpreter for the installed launcher, picked the way pip does: absolute,
 # and the real binary behind a pyenv shim. An `env python3` shebang would
 # take whatever PATH has at run time, often a venv without PyGObject.
+# The recipe adds -s: under sudo with the user's HOME, root would otherwise
+# import the user's site-packages.
 # Empty means the install recipe asks Python. The recipe reads it from the
 # environment, so the shell never expands a $ or a backtick in the path.
 # make still expands a value given here or on the command line: $ takes $$.
@@ -118,7 +120,7 @@ install:
 	tmp=$$(mktemp "$(DESTDIR)$(bindir)/.bleachbit.XXXXXX") && \
 	trap 'rm -f "$$tmp"' EXIT && \
 	chmod u+rw "$$tmp" && \
-	{ printf '#!%s\n' "$$shebang"; tail -n +2 bleachbit.py; } > "$$tmp" && \
+	{ printf '#!%s -s\n' "$$shebang"; tail -n +2 bleachbit.py; } > "$$tmp" && \
 	$(INSTALL_SCRIPT) "$$tmp" $(DESTDIR)$(bindir)/bleachbit
 
 	# application launcher

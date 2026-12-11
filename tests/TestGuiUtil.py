@@ -32,6 +32,8 @@ CLIPBOARD_TIMEOUT_SECONDS = 5
 CLIPBOARD_SLEEP_SECONDS = 0.05
 
 
+# setUp and tearDown use the shared clipboard even for tests with mock data.
+@pytest.mark.no_xdist
 @unittest.skipUnless(HAVE_GTK, 'requires GTK+ module and a display environment')
 class GUIUtilClipboardTestCase(common.BleachbitTestCase):
     """Test case for module GUI Util"""
@@ -109,7 +111,6 @@ class GUIUtilClipboardTestCase(common.BleachbitTestCase):
             f'{elapsed:.1f}s: expected {expected}, got {got}, '
             f'targets={target_names}')
 
-    @pytest.mark.xdist_group('gui')
     def test_get_clipboard_paths_text_plain(self):
         """Get text/plain paths from the real clipboard."""
 
@@ -281,7 +282,6 @@ class GUIUtilClipboardTestCase(common.BleachbitTestCase):
         self.assertEqual(self.paths, result)
 
     @common.skipUnlessWindows
-    @pytest.mark.xdist_group('gui')
     def test_get_clipboard_paths_windows(self):
         """Get file paths from the clipboard on Windows."""
         clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)

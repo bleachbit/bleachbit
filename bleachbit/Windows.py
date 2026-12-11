@@ -58,6 +58,7 @@ _ntdll = ctypes.WinDLL('ntdll') if IS_WINDOWS else None
 
 if IS_WINDOWS:
     import winreg
+    import ntsecuritycon
     import pywintypes
     import win32api
     import win32clipboard
@@ -89,6 +90,10 @@ IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
 # IsReparseTagNameSurrogate(): set for symlinks and junctions
 IO_REPARSE_TAG_NAME_SURROGATE = 0x20000000
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+FILE_ATTRIBUTE_DIRECTORY = 0x10
+FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+FILE_WRITE_ATTRIBUTES = 0x100
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 # Name in the pygtkwin GTK bundle
 GDK_DLL = 'gdk-3-vs17.dll'
@@ -100,9 +105,11 @@ WINDOWS_SYSTEM_VAR = 'WindowsSystem'
 _WINDOWS_SYSTEM_VAR_RE = re.compile(
     rf'%{WINDOWS_SYSTEM_VAR}%', flags=re.IGNORECASE)
 
-_delete_parent_lock_admin = None
 _delete_parent_lock_handle = None
 _delete_parent_lock_key = None
+_delete_parent_lock_top = None
+# Final path of the locked parent; leaf handles are checked against it
+_delete_parent_lock_final = None
 
 
 class _POINT(ctypes.Structure):
@@ -199,6 +206,28 @@ def _is_64_bit_windows(environ):
     return bool(arch and arch.upper() in ('AMD64', 'ARM64', 'IA64'))
 
 
+@functools.lru_cache(maxsize=1)
+def get_system_windows_directory():
+    """Return the shared Windows directory, not a per-user RDS directory."""
+    if not IS_WINDOWS:
+        raise OSError(
+            'The Windows system directory is only available on Windows')
+    get_directory = _kernel32.GetSystemWindowsDirectoryW
+    get_directory.argtypes = [wintypes.LPWSTR, wintypes.UINT]
+    get_directory.restype = wintypes.UINT
+    size = wintypes.MAX_PATH
+    while True:
+        buf = ctypes.create_unicode_buffer(size)
+        needed = get_directory(buf, size)
+        if not needed:
+            error = ctypes.WinError(ctypes.get_last_error())
+            raise OSError(
+                f'GetSystemWindowsDirectoryW failed: {error}') from error
+        if needed < size:
+            return buf.value
+        size = needed
+
+
 def get_windows_system_paths(environ=None, process_bits=None):
     """Return Windows system directories for native and 32-bit targets.
 
@@ -213,13 +242,12 @@ def get_windows_system_paths(environ=None, process_bits=None):
               Windows directory cannot be determined.
 
     """
-    environ = environ or os.environ
-    process_bits = process_bits or ARCH_BITS
-    windir = (_get_environ_case_insensitive(environ, 'WinDir') or
-              _get_environ_case_insensitive(environ, 'SystemRoot'))
-    if not windir:
+    try:
+        windir = get_system_windows_directory()
+    except OSError:
         return []
-    windir = windir.rstrip('\\/')
+    environ = os.environ if environ is None else environ
+    process_bits = process_bits or ARCH_BITS
     if _is_64_bit_windows(environ):
         native = 'Sysnative' if process_bits == 32 else 'System32'
         paths = (ntpath.join(windir, native), ntpath.join(windir, 'SysWOW64'))
@@ -235,16 +263,18 @@ def expand_windows_system_vars(pathname, system_paths=None):
     Args:
         pathname: The path string containing the %WindowsSystem% variable.
         system_paths: Optional list of system paths to use. If not provided,
-                     the function will determine the appropriate system paths
-                     based on the current environment.
+                     the function will query the Windows system directories.
 
     Returns:
         list: A list of expanded path strings, one for each system path.
     """
     if not _WINDOWS_SYSTEM_VAR_RE.search(pathname):
         return [pathname]
-    system_paths = system_paths or get_windows_system_paths()
-    if not system_paths:
+    if system_paths is None:
+        system_paths = get_windows_system_paths()
+    if not system_paths and not IS_WINDOWS:
+        # Outside Windows there is no lookup to refuse, so keep the
+        # variable literal as with any unknown variable.
         return [pathname]
     return [
         _WINDOWS_SYSTEM_VAR_RE.sub(
@@ -374,34 +404,258 @@ def csidl_to_environ(varname, csidl):
     set_environ(varname, sppath)
 
 
+def _low_trust_folders():
+    """Folders in the profile that low-integrity or AppContainer code writes"""
+    folders = []
+    temp = os.environ.get('TEMP')
+    if temp:
+        folders.append(os.path.join(temp, 'Low'))
+    userprofile = os.environ.get('USERPROFILE')
+    if userprofile:
+        folders.append(os.path.join(userprofile, 'AppData', 'LocalLow'))
+    localappdata = os.environ.get('LOCALAPPDATA')
+    if localappdata:
+        folders.append(os.path.join(localappdata, 'Packages'))
+        # Protected Mode Internet Explorer
+        for name in ('INetCache', 'INetCookies', 'History',
+                     'Temporary Internet Files', 'IECompatCache',
+                     'IECompatUaCache'):
+            folders.append(os.path.join(
+                localappdata, 'Microsoft', 'Windows', name, 'Low'))
+    appdata = os.environ.get('APPDATA')
+    if appdata:
+        folders.append(os.path.join(
+            appdata, 'Microsoft', 'Windows', 'Cookies', 'Low'))
+    return folders
+
+
+_SE_FILE_OBJECT = 1
+_LABEL_SECURITY_INFORMATION = 0x10
+_ACL_SIZE_INFORMATION_CLASS = 2
+_SYSTEM_MANDATORY_LABEL_ACE_TYPE = 0x11
+_SECURITY_MANDATORY_MEDIUM_RID = 0x2000
+# Directory -> labeled below Medium; never changes upwards for Low code
+_low_label_cache = {}
+# (profile, directory) -> answer of _low_label_below_profile() taken only
+# from _low_label_cache, so it cannot change either
+_low_label_verdicts = {}
+# (variables, working directory) -> _low_trust_folders() for comparison
+_low_trust_folders_compared = (None, ())
+
+
+def _low_trust_folders_for_comparison():
+    """Return _low_trust_folders() as _path_for_comparison() spells them"""
+    # pylint: disable-next=global-statement
+    global _low_trust_folders_compared
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = None
+    key = (tuple(os.environ.get(name) for name in
+                 ('TEMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA')), cwd)
+    if cwd is not None and _low_trust_folders_compared[0] == key:
+        return _low_trust_folders_compared[1]
+    folders = []
+    for folder in _low_trust_folders():
+        try:
+            folders.append(_path_for_comparison(folder))
+        except (OSError, ValueError):
+            continue
+    if cwd is not None:
+        _low_trust_folders_compared = (key, tuple(folders))
+    return folders
+
+
+class _ACE_HEADER(ctypes.Structure):
+    _fields_ = [('AceType', ctypes.c_ubyte), ('AceFlags', ctypes.c_ubyte),
+                ('AceSize', wintypes.WORD)]
+
+
+class _ACL_SIZE_INFORMATION(ctypes.Structure):
+    _fields_ = [('AceCount', wintypes.DWORD),
+                ('AclBytesInUse', wintypes.DWORD),
+                ('AclBytesFree', wintypes.DWORD)]
+
+
+@functools.lru_cache(maxsize=None)
+def _advapi32():
+    """Return advapi32 with the prototypes of the label check"""
+    advapi32 = ctypes.WinDLL('advapi32', use_last_error=True)
+    advapi32.GetNamedSecurityInfoW.argtypes = [
+        wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.GetNamedSecurityInfoW.restype = wintypes.DWORD
+    advapi32.GetAclInformation.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_int]
+    advapi32.GetAclInformation.restype = wintypes.BOOL
+    advapi32.GetAce.argtypes = [ctypes.c_void_p, wintypes.DWORD,
+                                ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.GetAce.restype = wintypes.BOOL
+    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
+    return advapi32
+
+
+def _mandatory_label_rid(path):
+    """Return the integrity level of the mandatory label on path
+
+    A missing label means Medium. A missing path raises
+    FileNotFoundError, other failures OSError.
+    """
+    advapi32 = _advapi32()
+    sacl = ctypes.c_void_p()
+    descriptor = ctypes.c_void_p()
+    rc = advapi32.GetNamedSecurityInfoW(
+        FileUtilities.extended_path(path), _SE_FILE_OBJECT,
+        _LABEL_SECURITY_INFORMATION, None, None, None,
+        ctypes.byref(sacl), ctypes.byref(descriptor))
+    if rc in (2, 3):
+        raise FileNotFoundError(errno.ENOENT, 'no such directory', path)
+    if rc:
+        raise OSError(0, f'GetNamedSecurityInfo failed: {rc}', path, rc)
+    try:
+        if not sacl:
+            return _SECURITY_MANDATORY_MEDIUM_RID
+        info = _ACL_SIZE_INFORMATION()
+        if not advapi32.GetAclInformation(
+                sacl, ctypes.byref(info), ctypes.sizeof(info),
+                _ACL_SIZE_INFORMATION_CLASS):
+            raise _last_error(path)
+        for index in range(info.AceCount):
+            ace = ctypes.c_void_p()
+            if not advapi32.GetAce(sacl, index, ctypes.byref(ace)):
+                raise _last_error(path)
+            header = ctypes.cast(ace, ctypes.POINTER(_ACE_HEADER)).contents
+            if header.AceType != _SYSTEM_MANDATORY_LABEL_ACE_TYPE:
+                continue
+            # The SID follows the header and the access mask
+            sid = ace.value + ctypes.sizeof(_ACE_HEADER) + 4
+            count = advapi32.GetSidSubAuthorityCount(sid).contents.value
+            return advapi32.GetSidSubAuthority(sid, count - 1).contents.value
+        return _SECURITY_MANDATORY_MEDIUM_RID
+    finally:
+        ctypes.windll.kernel32.LocalFree(descriptor)
+
+
+def _low_label_below_profile(directory):
+    """Return True if directory, or one between it and the profile, has
+    a mandatory label below Medium, where low-integrity code may write
+
+    The list in _low_trust_folders() names the known ones; the label is
+    what gives the access, so it decides. A label that cannot be read
+    counts as low. The caller passes a path normalized for comparison.
+    """
+    userprofile = os.environ.get('USERPROFILE')
+    if not userprofile:
+        return False
+    try:
+        profile = _path_for_comparison(userprofile)
+        if directory == profile or \
+                os.path.commonpath((profile, directory)) != profile:
+            return False
+    except (OSError, ValueError):
+        return False
+    # relpath() would normalize away a literal trailing dot via abspath().
+    rel = directory[len(profile):].lstrip(os.sep)
+    verdict = _low_label_verdicts.get((profile, rel))
+    if verdict is not None:
+        return verdict
+    prefix = profile
+    for part in rel.split(os.sep):
+        prefix = os.path.join(prefix, part)
+        key = os.path.normcase(prefix)
+        low = _low_label_cache.get(key)
+        if low is None:
+            try:
+                low = _mandatory_label_rid(prefix) < \
+                    _SECURITY_MANDATORY_MEDIUM_RID
+            except FileNotFoundError:
+                return False
+            except OSError:
+                return True
+            _low_label_cache[key] = low
+        if low:
+            _low_label_verdicts[(profile, rel)] = True
+            return True
+    _low_label_verdicts[(profile, rel)] = False
+    return False
+
+
+def _path_in_low_trust_folder(pathname):
+    """Check if a path is under one of the low trust folders"""
+    try:
+        compare_path = _path_for_comparison(pathname)
+    except (OSError, ValueError):
+        return False
+    for folder_path in _low_trust_folders_for_comparison():
+        # Both are spelled the same way, so commonpath() can only give
+        # folder_path when the path starts with it
+        if not compare_path.startswith(folder_path):
+            continue
+        try:
+            common = os.path.commonpath((folder_path, compare_path))
+        except (OSError, ValueError):
+            # commonpath() raises for paths on different drives
+            continue
+        if common == folder_path:
+            return True
+    # Folders the list does not name, such as Favorites
+    return _low_label_below_profile(os.path.dirname(compare_path))
+
+
 def _delete_parent_lock_needed(pathname):
     """
     Check if a parent directory lock is needed.
 
-    This is only needed on Windows for administrator users
-    when the path is not in the user's profile directory.
+    This is needed on Windows outside the user's profile directory,
+    where other users can plant a junction, and under the folders in
+    the profile that sandboxed processes can write to.
     """
     if not IS_WINDOWS:
         return False
-    # The admin check is cached for the process.
-    # pylint: disable-next=global-statement
-    global _delete_parent_lock_admin
-    if _delete_parent_lock_admin is None:
-        try:
-            _delete_parent_lock_admin = shell.IsUserAnAdmin()
-        except Exception:
-            logger.exception(
-                'error checking whether current user is an administrator')
-            _delete_parent_lock_admin = True
-    return _delete_parent_lock_admin and not _path_in_user_profile(pathname)
+    if _path_in_low_trust_folder(pathname):
+        return True
+    return not _path_in_user_profile(pathname)
+
+
+def untrusted_chain(pathname):
+    """Whether a sandboxed process may have put a junction at or above
+    pathname, which is so under the low trust folders"""
+    return _path_in_low_trust_folder(pathname)
+
+
+def reboot_delete_allowed(pathname):
+    """Return whether a locked file may be marked for deletion at reboot
+
+    smss.exe deletes it as SYSTEM at boot, through any junction put in
+    the path by then, so not in a folder others can write to.
+    """
+    return not _delete_parent_lock_needed(pathname)
 
 
 def _path_for_comparison(pathname):
     """
     Normalize a path for comparison.
     """
-    return os.path.normcase(os.path.abspath(
-        FileUtilities.extended_path_undo(pathname)))
+    path = FileUtilities.extended_path_undo(pathname)
+    if os.path.splitdrive(path)[0] and os.path.isabs(path):
+        # Match extended_path() and the parent lock's literal spelling.
+        path = os.path.normpath(path)
+    else:
+        path = os.path.abspath(path)
+    if '~' in path:
+        # 8.3 names, as in %TEMP% for a long user name, spell the same path
+        try:
+            # \\?\ so a path past MAX_PATH resolves too
+            # pylint: disable-next=possibly-used-before-assignment
+            path = FileUtilities.extended_path_undo(win32file.GetLongPathName(
+                FileUtilities.extended_path(path)))
+        except pywintypes.error:
+            pass
+    return os.path.normcase(path)
 
 
 def _path_in_user_profile(pathname):
@@ -420,11 +674,15 @@ def _path_in_user_profile(pathname):
 
 
 def _delete_parent_directory(pathname):
+    """Get the parent directory of a file or directory, spelled as given
+
+    Not through abspath(): Win32 drops a trailing dot from a middle
+    component, which would put the lock on a sibling of the parent.
     """
-    Get the parent directory of a file or directory.
-    """
-    path = os.path.abspath(FileUtilities.extended_path_undo(pathname))
-    return FileUtilities.extended_path(os.path.dirname(path))
+    path = FileUtilities.extended_path_undo(pathname)
+    if not os.path.isabs(path):
+        path = os.path.abspath(path)
+    return FileUtilities.extended_path(os.path.dirname(os.path.normpath(path)))
 
 
 def _close_delete_parent_lock():
@@ -434,6 +692,10 @@ def _close_delete_parent_lock():
     global _delete_parent_lock_handle
     # pylint: disable-next=global-statement
     global _delete_parent_lock_key
+    # pylint: disable-next=global-statement
+    global _delete_parent_lock_top
+    # pylint: disable-next=global-statement
+    global _delete_parent_lock_final
     if _delete_parent_lock_handle is not None:
         logger.debug('Closing parent lock handle for %s',
                      _delete_parent_lock_key)
@@ -441,8 +703,14 @@ def _close_delete_parent_lock():
         handle = _delete_parent_lock_handle
         _delete_parent_lock_handle = None
         _delete_parent_lock_key = None
+        _delete_parent_lock_top = None
+        _delete_parent_lock_final = None
         # pylint: disable-next=possibly-used-before-assignment
         win32file.CloseHandle(handle)
+
+
+class UnsafeDeletePathError(PermissionError):
+    """A link or a path mismatch made a locked delete unsafe."""
 
 
 def _check_delete_parent(handle, pathname):
@@ -459,29 +727,521 @@ def _check_delete_parent(handle, pathname):
         attrs = win32file.GetFileInformationByHandle(handle)[0]
         is_link = True
     if attrs & FILE_ATTRIBUTE_REPARSE_POINT and is_link:
-        raise OSError(errno.EACCES,
-                      "Refusing to delete through a directory link",
-                      pathname)
+        raise UnsafeDeletePathError(
+            errno.EACCES, "Refusing to delete through a directory link", pathname)
 
 
-def _lock_delete_parent(pathname):
+@functools.lru_cache(maxsize=None)
+def _kernel32_api():
+    """Return the kernel32 handle with the prototypes of the handle checks"""
+    kernel32 = _kernel32
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.GetFinalPathNameByHandleW.argtypes = [
+        wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    kernel32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+    kernel32.GetLongPathNameW.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    kernel32.GetLongPathNameW.restype = wintypes.DWORD
+    kernel32.GetFileInformationByHandleEx.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD]
+    kernel32.GetFileInformationByHandleEx.restype = wintypes.BOOL
+    kernel32.GetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE, wintypes.LPVOID]
+    kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    kernel32.SetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD]
+    kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
+    return kernel32
+
+
+class _FinalPathUnsupported(OSError):
+    """The file system cannot answer a final path query"""
+
+
+def _path_check_error(what, pathname):
+    """Return the OSError for a path check that failed with the last error"""
+    error = ctypes.WinError(ctypes.get_last_error())
+    return OSError(errno.EACCES, f'{what} before delete(): {error}', pathname)
+
+
+def _path_from_buffer(call, what, pathname):
+    """Return the path call(buffer, size) writes, growing the buffer to fit"""
+    size = 1024
+    while True:
+        buf = ctypes.create_unicode_buffer(size)
+        needed = call(buf, size)
+        if needed == 0:
+            # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED: a redirector
+            # without the query, such as WebDAV
+            if ctypes.get_last_error() in (1, 50):
+                raise _FinalPathUnsupported(
+                    errno.EACCES, f'{what}: not supported here', pathname)
+            raise _path_check_error(what, pathname)
+        # When it did not fit, the size needed counts the terminating NUL
+        if needed < size:
+            return buf.value
+        size = needed
+
+
+def _long_path(path, pathname):
+    """Return path with any 8.3 names expanded, following no link"""
+    kernel32 = _kernel32_api()
+    return _path_from_buffer(
+        lambda buf, size: kernel32.GetLongPathNameW(path, buf, size),
+        f'Cannot resolve {path}', pathname)
+
+
+def _final_path_by_handle(handle, pathname):
+    """Return the \\\\?\\ path of the directory at handle, links resolved"""
+    kernel32 = _kernel32_api()
+    return _path_from_buffer(
+        # 0 is VOLUME_NAME_DOS
+        lambda buf, size: kernel32.GetFinalPathNameByHandleW(
+            int(handle), buf, size, 0),
+        'Cannot resolve the locked directory', pathname)
+
+
+def _final_path_at_path(path, pathname, *, follow):
+    """Return the normalized path of an entry opened for attributes."""
+    kernel32 = _kernel32_api()
+    flags = win32con.FILE_FLAG_BACKUP_SEMANTICS
+    if not follow:
+        flags |= FILE_FLAG_OPEN_REPARSE_POINT
+    handle = kernel32.CreateFileW(
+        path,
+        0x80,  # FILE_READ_ATTRIBUTES
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE |
+        win32con.FILE_SHARE_DELETE,
+        None,
+        win32con.OPEN_EXISTING,
+        flags,
+        None)
+    if handle is None or handle == INVALID_HANDLE_VALUE:
+        raise _path_check_error(f'Cannot open {path}', pathname)
+    try:
+        return _final_path_by_handle(handle, pathname)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _matches_final_path(final, expected, pathname):
+    """Compare a normalized handle path to a spelling that may use case aliases."""
+    final = final.rstrip('\\')
+    expected = expected.rstrip('\\')
+    if final == expected:
+        return True
+    if os.path.normcase(final) != os.path.normcase(expected):
+        return False
+    prefix, final_tail = os.path.splitdrive(final)
+    expected_drive, expected_tail = os.path.splitdrive(expected)
+    if prefix != expected_drive:
+        return False
+    for actual, wanted in zip(final_tail.lstrip('\\').split('\\'),
+                              expected_tail.lstrip('\\').split('\\')):
+        current = prefix + '\\' + actual
+        # Only the filesystem can tell whether a differently cased name
+        # is an alias. Open the entry itself, not a link's target.
+        if actual != wanted and _final_path_at_path(
+                prefix + '\\' + wanted, pathname, follow=False) != current:
+            return False
+        prefix = current
+    return True
+
+
+class _FILE_ATTRIBUTE_TAG_INFO(ctypes.Structure):
+    _fields_ = [('FileAttributes', wintypes.DWORD),
+                ('ReparseTag', wintypes.DWORD)]
+
+
+class _BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+    _fields_ = [('dwFileAttributes', wintypes.DWORD),
+                ('ftCreationTime', wintypes.FILETIME),
+                ('ftLastAccessTime', wintypes.FILETIME),
+                ('ftLastWriteTime', wintypes.FILETIME),
+                ('dwVolumeSerialNumber', wintypes.DWORD),
+                ('nFileSizeHigh', wintypes.DWORD),
+                ('nFileSizeLow', wintypes.DWORD),
+                ('nNumberOfLinks', wintypes.DWORD),
+                ('nFileIndexHigh', wintypes.DWORD),
+                ('nFileIndexLow', wintypes.DWORD)]
+
+
+def _last_error(pathname):
+    """Return the OSError for the last Win32 error, with errno mapped"""
+    code = ctypes.get_last_error()
+    return OSError(0, ctypes.FormatError(code).strip(), pathname, code)
+
+
+def _handle_attributes_and_tag(handle, pathname):
+    """Return the attributes and reparse tag of an open handle"""
+    kernel32 = _kernel32_api()
+    info = _FILE_ATTRIBUTE_TAG_INFO()
+    if kernel32.GetFileInformationByHandleEx(
+            handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
+        return info.FileAttributes, info.ReparseTag
+    # Some devices have no tag (invalid function/parameter, not supported)
+    if ctypes.get_last_error() not in (1, 50, 87):
+        raise _last_error(pathname)
+    basic = _BY_HANDLE_FILE_INFORMATION()
+    if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(basic)):
+        raise _last_error(pathname)
+    # Without a tag, treat any reparse point as a link
+    return basic.dwFileAttributes, IO_REPARSE_TAG_NAME_SURROGATE
+
+
+def directory_final_path(path, follow=False, *, on_link=None):
+    """Return the final path of the directory at path, else None
+
+    A missing path, a file, and a junction or symlink unless follow is
+    set, give None. If supplied, on_link reports a directory link that
+    was refused.
+    """
+    kernel32 = _kernel32_api()
+    flags = win32con.FILE_FLAG_BACKUP_SEMANTICS
+    if not follow:
+        flags |= FILE_FLAG_OPEN_REPARSE_POINT
+    handle = kernel32.CreateFileW(
+        FileUtilities.extended_path(path),
+        0x80,  # FILE_READ_ATTRIBUTES
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE |
+        win32con.FILE_SHARE_DELETE,
+        None, win32con.OPEN_EXISTING, flags, None)
+    if handle is None or handle == INVALID_HANDLE_VALUE:
+        return None
+    try:
+        attrs, tag = _handle_attributes_and_tag(handle, path)
+        if not attrs & FILE_ATTRIBUTE_DIRECTORY:
+            return None
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
+                tag & IO_REPARSE_TAG_NAME_SURROGATE:
+            # The bare mask is the fallback when no tag could be read.
+            if on_link is not None and tag != IO_REPARSE_TAG_NAME_SURROGATE:
+                on_link(path)
+            return None
+        return _final_path_by_handle(handle, path)
+    except _FinalPathUnsupported:
+        # The spelling then, as the lock tolerates the same
+        return FileUtilities.extended_path(os.path.abspath(
+            FileUtilities.extended_path_undo(path)))
+    except OSError:
+        return None
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+class _FILE_DISPOSITION_INFO(ctypes.Structure):
+    _fields_ = [('DeleteFile', ctypes.c_ubyte)]
+
+
+class _FILE_DISPOSITION_INFO_EX(ctypes.Structure):
+    _fields_ = [('Flags', wintypes.DWORD)]
+
+
+def check_leaf_handle(handle, path):
+    """Refuse a handle opened by path that left the locked parent
+
+    The lock keeps the parent from being renamed, not from being made a
+    junction once it is empty, so what the path reached is compared with
+    where the lock says it is.
+    """
+    if _delete_parent_lock_final is None:
+        return
+    parent = _delete_parent_directory(path)
+    if parent != _delete_parent_lock_key:
+        # A case-only spelling can name a different directory.
+        if os.path.normcase(parent) == os.path.normcase(_delete_parent_lock_key):
+            raise UnsafeDeletePathError(
+                errno.EACCES, "The parent path spelling did not match the lock",
+                path)
+        return
+    # The handle spells the leaf by its long name, like the parent
+    plain = FileUtilities.strip_trailing_sep(
+        FileUtilities.extended_path_undo(path))
+    name = os.path.basename(FileUtilities.extended_path_undo(
+        _long_path(FileUtilities.extended_path(plain), path)))
+    expected = _delete_parent_lock_final.rstrip('\\') + '\\' + name
+    final = _final_path_by_handle(handle, path)
+    if os.path.dirname(final) != os.path.dirname(expected) or \
+            not _matches_final_path(final, expected, path):
+        logger.debug('%s resolves to %s, not %s', path, final, expected)
+        raise UnsafeDeletePathError(
+            errno.EACCES, "The opened path did not match the expected path", path)
+
+
+class _FILE_BASIC_INFO(ctypes.Structure):
+    _fields_ = [('CreationTime', ctypes.c_longlong),
+                ('LastAccessTime', ctypes.c_longlong),
+                ('LastWriteTime', ctypes.c_longlong),
+                ('ChangeTime', ctypes.c_longlong),
+                ('FileAttributes', wintypes.DWORD)]
+
+
+def clear_readonly(handle, path):
+    """Clear the read-only attribute through handle, opened with
+    FILE_WRITE_ATTRIBUTES; leave links alone and return whether it changed"""
+    attrs, tag = _handle_attributes_and_tag(handle, path)
+    if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
+            tag & IO_REPARSE_TAG_NAME_SURROGATE:
+        return False
+    if not attrs & win32con.FILE_ATTRIBUTE_READONLY:
+        return False
+    # Zero times leave them unchanged, and so would zero attributes
+    info = _FILE_BASIC_INFO(0, 0, 0, 0,
+                            attrs & ~win32con.FILE_ATTRIBUTE_READONLY
+                            or win32con.FILE_ATTRIBUTE_NORMAL)
+    if not _kernel32_api().SetFileInformationByHandle(
+            handle, 0, ctypes.byref(info), ctypes.sizeof(info)):
+        raise _last_error(path)
+    return True
+
+
+def _open_leaf(path, access):
+    """Open path as itself with access, checked against the parent lock"""
+    kernel32 = _kernel32_api()
+    handle = kernel32.CreateFileW(
+        FileUtilities.extended_path(path),
+        access | 0x80,  # FILE_READ_ATTRIBUTES
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE |
+        win32con.FILE_SHARE_DELETE,
+        None, win32con.OPEN_EXISTING,
+        win32con.FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        None)
+    if handle is None or handle == INVALID_HANDLE_VALUE:
+        raise _last_error(path)
+    try:
+        check_leaf_handle(handle, path)
+    except BaseException:
+        kernel32.CloseHandle(handle)
+        raise
+    return handle
+
+
+def clear_path_readonly(path):
+    """Clear read-only through a handle checked against the parent lock"""
+    handle = _open_leaf(path, FILE_WRITE_ATTRIBUTES)
+    try:
+        return clear_readonly(handle, path)
+    finally:
+        _kernel32_api().CloseHandle(handle)
+
+
+def _set_delete_disposition(handle, path):
+    """Mark an open leaf for deletion"""
+    kernel32 = _kernel32_api()
+    # POSIX semantics drop the name at once, as os.remove() does,
+    # even while another handle holds the file open; older systems
+    # and file systems only know delete-on-close
+    info_ex = _FILE_DISPOSITION_INFO_EX(0x1 | 0x2)
+    if kernel32.SetFileInformationByHandle(
+            handle, 21, ctypes.byref(info_ex), ctypes.sizeof(info_ex)):
+        return
+    # ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER
+    if ctypes.get_last_error() not in (50, 87):
+        raise _last_error(path)
+    info = _FILE_DISPOSITION_INFO(1)
+    if not kernel32.SetFileInformationByHandle(
+            handle, 4, ctypes.byref(info), ctypes.sizeof(info)):
+        raise _last_error(path)
+
+
+def remove_file(path):
+    """Delete a file, link or empty directory through a checked handle
+
+    Stands in for os.remove() and os.rmdir() under the parent lock, which
+    would look the path up again.
+    """
+    kernel32 = _kernel32_api()
+    handle = _open_leaf(path, win32con.DELETE)
+    try:
+        try:
+            _set_delete_disposition(handle, path)
+        except PermissionError as e:
+            if e.winerror != 5:  # ERROR_ACCESS_DENIED, also used for read-only
+                raise
+            # Request write attributes only on retry. Clear and delete
+            # through the same checked handle, without another lookup.
+            retry = _open_leaf(path, win32con.DELETE | FILE_WRITE_ATTRIBUTES)
+            try:
+                if not clear_readonly(retry, path):
+                    raise
+                _set_delete_disposition(retry, path)
+            finally:
+                kernel32.CloseHandle(retry)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def rename_in_place(src, dst):
+    """Rename src to dst, in the same directory, through a checked handle"""
+    kernel32 = _kernel32_api()
+    name = os.path.basename(FileUtilities.extended_path_undo(dst))
+    handle = _open_leaf(src, 0x10000)  # DELETE
+    try:
+        if _delete_parent_lock_final is not None and \
+                _delete_parent_directory(src) == _delete_parent_lock_key:
+            new = _delete_parent_lock_final.rstrip('\\') + '\\' + name
+        else:
+            new = FileUtilities.extended_path(dst)
+
+        # Windows counts UTF-16 code units, not Python characters.
+        name_bytes = len(new.encode('utf-16-le', errors='surrogatepass'))
+
+        class _FILE_RENAME_INFO(ctypes.Structure):
+            _fields_ = [('Flags', wintypes.DWORD),
+                        ('RootDirectory', wintypes.HANDLE),
+                        ('FileNameLength', wintypes.DWORD),
+                        ('FileName', ctypes.c_wchar * (name_bytes // 2 + 1))]
+        info = _FILE_RENAME_INFO()
+        info.FileNameLength = name_bytes
+        info.FileName = new
+        if not kernel32.SetFileInformationByHandle(
+                handle, 3, ctypes.byref(info), ctypes.sizeof(info)):
+            raise _last_error(src)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def open_nofollow_fd(path, flags, _mode=0o600):
+    """os.open() that refuses a link at path itself
+
+    os.open() has no O_NOFOLLOW on Windows. CreateFileW with
+    FILE_FLAG_OPEN_REPARSE_POINT opens a link as the link, and the
+    handle tells what it is before anything is done to it.
+    """
+    # pylint: disable-next=import-outside-toplevel
+    import msvcrt
+    access = 0x80  # FILE_READ_ATTRIBUTES, for the tag
+    if flags & (os.O_WRONLY | os.O_RDWR):
+        access |= win32con.GENERIC_WRITE
+    if not flags & os.O_WRONLY:
+        access |= win32con.GENERIC_READ
+    if flags & os.O_CREAT:
+        disposition = win32con.CREATE_NEW if flags & os.O_EXCL \
+            else win32con.OPEN_ALWAYS
+    else:
+        disposition = win32con.OPEN_EXISTING
+    kernel32 = _kernel32_api()
+    handle = kernel32.CreateFileW(
+        FileUtilities.extended_path(path), access,
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE, None,
+        disposition,
+        win32con.FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, None)
+    if handle is None or handle == INVALID_HANDLE_VALUE:
+        raise _last_error(path)
+    try:
+        attrs, tag = _handle_attributes_and_tag(handle, path)
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
+                tag & IO_REPARSE_TAG_NAME_SURROGATE:
+            raise OSError(errno.EACCES, 'refusing to open a link', path)
+        check_leaf_handle(handle, path)
+        # the descriptor owns the handle from here
+        fd = msvcrt.open_osfhandle(handle, flags & os.O_APPEND)
+    except BaseException:
+        kernel32.CloseHandle(handle)
+        raise
+    if flags & os.O_TRUNC:
+        try:
+            os.ftruncate(fd, 0)
+        except BaseException:
+            os.close(fd)
+            raise
+    return fd
+
+
+def _expected_parent_path(pathname, top=None):
+    """Return the parent of pathname as reached following no link below top
+
+    Links at or above top are followed, as the walk did, except that a
+    top pinned by FileUtilities.pin_top() keeps the final path it had
+    then. Without a top above the parent, the drive is the top.
+    """
+    parent = FileUtilities.extended_path_undo(
+        _long_path(_delete_parent_directory(pathname), pathname))
+    anchor = None
+    if top is not None and untrusted_chain(str(top)):
+        # The pin may have followed what another process put there, so
+        # the drive is the anchor, as without a top
+        top = None
+    pinned = getattr(top, 'ident', None)
+    if top is not None:
+        try:
+            top = FileUtilities.extended_path_undo(top)
+            if not os.path.isabs(top):
+                top = os.path.abspath(top)
+            top = FileUtilities.extended_path_undo(_long_path(
+                FileUtilities.extended_path(os.path.normpath(top)), pathname))
+        except (OSError, ValueError):
+            top = None
+        # relpath() folds case and can select a distinct sibling as top.
+        if top is not None and (parent == top or
+                                parent.startswith(top.rstrip('\\') + '\\')):
+            anchor = top
+    if anchor is None:
+        pinned = None
+        anchor = os.path.splitdrive(parent)[0] + os.sep
+    rel = parent[len(anchor.rstrip('\\')):].lstrip('\\')
+    if pinned is not None:
+        final = pinned
+    else:
+        final = _final_path_at_path(
+            FileUtilities.extended_path(anchor), pathname, follow=True)
+    if not rel:
+        return final
+    return final.rstrip('\\') + '\\' + rel
+
+
+def _check_delete_parent_path(handle, pathname, top=None):
+    """Refuse the parent locked by handle if a link above it was followed
+
+    None where the file system cannot tell; the lock itself still holds.
+    """
+    try:
+        final = _final_path_by_handle(handle, pathname)
+        expected = _expected_parent_path(pathname, top)
+    except _FinalPathUnsupported as e:
+        logger.debug('%s: %s', pathname, e)
+        return None
+    if not _matches_final_path(final, expected, pathname):
+        logger.debug('%s resolves to %s, not %s', pathname, final, expected)
+        raise UnsafeDeletePathError(
+            errno.EACCES, "The locked directory did not match the expected path",
+            pathname)
+    return final
+
+
+def _lock_delete_parent(pathname, top=None):
     """
     Lock the parent directory of pathname to prevent it from being deleted.
 
-    This function does not perform the deletion.
+    This function does not perform the deletion. top is the directory
+    the walk that found pathname started from, if any.
     """
     # The parent lock is process-wide state.
     # pylint: disable-next=global-statement
     global _delete_parent_lock_handle
     # pylint: disable-next=global-statement
     global _delete_parent_lock_key
+    # pylint: disable-next=global-statement
+    global _delete_parent_lock_top
+    # pylint: disable-next=global-statement
+    global _delete_parent_lock_final
     parent = _delete_parent_directory(pathname)
-    parent_key = os.path.normcase(parent)
-    if _delete_parent_lock_handle is not None and _delete_parent_lock_key == parent_key:
-        logger.debug('Reusing parent lock handle for %s', parent_key)
-        # The lock does not stop an empty parent becoming a junction
+    top_key = (top, getattr(top, 'ident', None))
+    # Do not reuse a lock for a different spelling: both names may exist.
+    if _delete_parent_lock_handle is not None and _delete_parent_lock_key == parent:
+        logger.debug('Reusing parent lock handle for %s', parent)
+        # The lock does not stop an empty parent becoming a junction.
         try:
             _check_delete_parent(_delete_parent_lock_handle, pathname)
+            # A check under one walk anchor does not validate another.
+            if _delete_parent_lock_top != top_key:
+                _delete_parent_lock_final = _check_delete_parent_path(
+                    _delete_parent_lock_handle, pathname, top)
+                _delete_parent_lock_top = top_key
         except Exception:
             _close_delete_parent_lock()
             raise
@@ -512,15 +1272,18 @@ def _lock_delete_parent(pathname):
                       pathname)
     try:
         _check_delete_parent(handle, pathname)
+        final = _check_delete_parent_path(handle, pathname, top)
     except Exception:
         win32file.CloseHandle(handle)
         raise
-    logger.debug('Opened parent lock handle for %s', parent_key)
+    logger.debug('Opened parent lock handle for %s', parent)
     _delete_parent_lock_handle = handle
-    _delete_parent_lock_key = parent_key
+    _delete_parent_lock_key = parent
+    _delete_parent_lock_top = top_key
+    _delete_parent_lock_final = final
 
 
-def with_parent_lock(pathname, func, *args, **kwargs):
+def with_parent_lock(pathname, func, *args, top=None, **kwargs):
     """
     Run a function with a lock on the parent directory of pathname.
 
@@ -528,12 +1291,13 @@ def with_parent_lock(pathname, func, *args, **kwargs):
     while the function is running.
 
     If args/kwargs are provided, passes them to func.
-    Otherwise, calls func() with no arguments.
+    Otherwise, calls func() with no arguments. top is passed on to the
+    lock, see _lock_delete_parent().
     """
     if not _delete_parent_lock_needed(pathname):
         return func(*args, **kwargs)
     logger.debug('with_parent_lock(%s): acquiring lock', pathname)
-    _lock_delete_parent(pathname)
+    _lock_delete_parent(pathname, top)
     logger.debug('lock acquired: calling clean function with parent lock on %s',
                  _delete_parent_lock_key)
     try:
@@ -895,10 +1659,10 @@ def get_sid_token_48():
     return base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
 
 
-def is_ots_elevation():
-    """Return True if UAC changed credentials"""
+def uac_account_changed():
+    """Compare the launcher and current accounts, or return None if unknown."""
     if not IS_WINDOWS:
-        return False
+        return None
     argv = sys.argv
     for i, arg in enumerate(argv):
         if arg == '--uac-sid-token' and i + 1 < len(argv):
@@ -906,8 +1670,13 @@ def is_ots_elevation():
             try:
                 return get_sid_token_48() != parent_token
             except Exception:
-                return False
-    return False
+                return None
+    return None
+
+
+def is_ots_elevation():
+    """Return True if the launcher token indicates UAC changed accounts."""
+    return uac_account_changed() is True
 
 
 def elevate_privileges(uac):
@@ -1030,7 +1799,7 @@ def _is_single_link_file(path):
 def _appdata_acl_targets(options_dir):
     """Yield options_dir, the files directly in it, and the cleaners subtree.
 
-    Symlinks, junctions, and hard-linked files are skipped.
+    For inspection only. Repair opens and verifies targets by handle.
     """
     yield options_dir
     try:
@@ -1045,15 +1814,14 @@ def _appdata_acl_targets(options_dir):
     cleaners_dir = os.path.join(options_dir, 'cleaners')
     if os.path.isdir(cleaners_dir) and not os.path.islink(cleaners_dir):
         yield cleaners_dir
-        for root, dirs, files in os.walk(cleaners_dir, followlinks=False):
-            for name in dirs:
-                target = os.path.join(root, name)
-                if not os.path.islink(target):
-                    yield target
-            for name in files:
-                target = os.path.join(root, name)
-                if not os.path.islink(target) and _is_single_link_file(target):
-                    yield target
+        # os.walk() descends into junctions; children_in_directory() does not
+        targets = [target for target in FileUtilities.children_in_directory(
+            cleaners_dir, True) if not os.path.islink(target)]
+        # Parents first, so each child inherits from an already reset parent
+        targets.sort(key=lambda target: target.count(os.sep))
+        for target in targets:
+            if os.path.isdir(target) or _is_single_link_file(target):
+                yield target
 
 
 def has_broken_appdata_acl(options_dir=None, user_sid=None):
@@ -1084,31 +1852,174 @@ def has_broken_appdata_acl(options_dir=None, user_sid=None):
     return False
 
 
-def fix_appdata_acl(options_dir=None):
-    """Reset the DACL on options_dir and its children to inherit from the parent.
+class _UNICODE_STRING(ctypes.Structure):
+    _fields_ = [('Length', wintypes.USHORT),
+                ('MaximumLength', wintypes.USHORT),
+                ('Buffer', wintypes.LPWSTR)]
 
-    Equivalent to ``icacls "%APPDATA%\\BleachBit" /reset /T``.
-    """
+
+class _OBJECT_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [('Length', wintypes.ULONG),
+                ('RootDirectory', wintypes.HANDLE),
+                ('ObjectName', ctypes.POINTER(_UNICODE_STRING)),
+                ('Attributes', wintypes.ULONG),
+                ('SecurityDescriptor', wintypes.LPVOID),
+                ('SecurityQualityOfService', wintypes.LPVOID)]
+
+
+class _IO_STATUS_BLOCK(ctypes.Structure):
+    _fields_ = [('StatusOrPointer', wintypes.LPVOID),
+                ('Information', ctypes.c_size_t)]
+
+
+@functools.lru_cache(maxsize=None)
+def _acl_ntdll_api():
+    """Load the native API for opening paths relative to directory handles."""
+    ntdll = ctypes.WinDLL(
+        'ntdll', winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+    ntdll.NtOpenFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE), wintypes.ULONG,
+        ctypes.POINTER(_OBJECT_ATTRIBUTES), ctypes.POINTER(_IO_STATUS_BLOCK),
+        wintypes.ULONG, wintypes.ULONG]
+    ntdll.NtOpenFile.restype = wintypes.LONG
+    ntdll.RtlNtStatusToDosError.argtypes = [wintypes.LONG]
+    ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
+    return ntdll
+
+
+def _appdata_acl_nt_path(path):
+    """Resolve the drive once, without accepting network or SUBST drives."""
+    drive, tail = os.path.splitdrive(os.path.abspath(
+        FileUtilities.extended_path_undo(os.fsdecode(path))))
+    if re.fullmatch(r'[A-Za-z]:', drive) and tail.startswith('\\') \
+            and ':' not in tail and '\0' not in tail:
+        device = win32file.QueryDosDevice(drive).split('\0', 1)[0]
+        if re.fullmatch(r'\\Device\\HarddiskVolume[0-9]+', device, re.IGNORECASE):
+            return device + tail
+    # A remote server can resolve a reparse point without reporting it.
+    raise OSError(
+        errno.EACCES, 'ACL repair requires a direct local volume', path)
+
+
+def _open_appdata_acl_target(name, parent, *, is_dir):
+    """Open an ACL target, or return None if it is missing or redirects."""
+    buffer = ctypes.create_unicode_buffer(name)
+    size = ctypes.sizeof(buffer)
+    if size > 0xffff:
+        raise OSError(errno.ENAMETOOLONG, 'ACL target name is too long', name)
+    nt_name = _UNICODE_STRING(size - ctypes.sizeof(wintypes.WCHAR), size,
+                              ctypes.cast(buffer, wintypes.LPWSTR))
+    # OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE: check every component of the open.
+    attrs = _OBJECT_ATTRIBUTES(ctypes.sizeof(_OBJECT_ATTRIBUTES), parent,
+                               ctypes.pointer(nt_name), 0x40 | 0x1000, None, None)
+    handle = wintypes.HANDLE()
+    ntdll = _acl_ntdll_api()
+    # Directories need MAXIMUM_ALLOWED to stop SetSecurityInfo from propagating
+    # to unverified children. For files, omit DELETE so we can coexist with
+    # ordinary readers and writers. FILE_READ_DATA keeps the no-delete share
+    # restriction in effect; metadata-only access would not enforce it.
+    if is_dir:
+        access = win32con.MAXIMUM_ALLOWED
+    else:
+        access = (win32con.READ_CONTROL | win32con.WRITE_DAC |
+                  # pylint: disable-next=possibly-used-before-assignment
+                  ntsecuritycon.FILE_READ_DATA | ntsecuritycon.FILE_READ_ATTRIBUTES)
+    status = ntdll.NtOpenFile(
+        ctypes.byref(handle), access | win32con.SYNCHRONIZE,
+        ctypes.byref(attrs), ctypes.byref(_IO_STATUS_BLOCK()),
+        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE,
+        0x20)  # FILE_SYNCHRONOUS_IO_NONALERT
+    if status < 0:
+        code = ntdll.RtlNtStatusToDosError(status)
+        # ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_REPARSE_POINT_ENCOUNTERED
+        if code in (2, 3, 4395):
+            return None
+        raise OSError(0, ctypes.FormatError(code).strip(), name, code)
+    return handle.value
+
+
+def _appdata_acl_entries(handle, root):
+    """Enumerate candidates by handle, keeping the top-level scope narrow."""
+    while True:
+        entries = win32file.GetFileInformationByHandleEx(
+            handle, win32file.FileIdBothDirectoryInfo)
+        if not entries:
+            return
+        for entry in entries:
+            name = entry['FileName']
+            attrs = entry['FileAttributes']
+            if name in ('.', '..') or any(c in name for c in '\\/:\0') \
+                    or attrs & FILE_ATTRIBUTE_REPARSE_POINT:
+                continue
+            if (root and attrs & FILE_ATTRIBUTE_DIRECTORY
+                    and name.lower() != 'cleaners'):
+                continue
+            yield entry
+
+
+def fix_appdata_acl(options_dir=None):
+    """Restore ACL inheritance on the options directory, files, and cleaners."""
     if not IS_WINDOWS:
         return
     if options_dir is None:
         if bleachbit.portable_mode:
             return
         options_dir = bleachbit.options_dir
-    if not options_dir or not os.path.exists(options_dir) or os.path.islink(options_dir):
+    if not options_dir:
         return
+    nt_path = _appdata_acl_nt_path(options_dir)
     empty_dacl = win32security.ACL()
     flags = (win32security.DACL_SECURITY_INFORMATION |
              win32security.UNPROTECTED_DACL_SECURITY_INFORMATION)
     failed = []
-    for target in _appdata_acl_targets(options_dir):
+
+    def repair(path, name, parent=None, entry=None):
+        """Verify and repair this object, then visit its children by handle."""
+        expected_dir = entry is None or bool(
+            entry['FileAttributes'] & FILE_ATTRIBUTE_DIRECTORY)
         try:
-            win32security.SetNamedSecurityInfo(
-                target, win32security.SE_FILE_OBJECT, flags,
-                None, None, empty_dacl, None)
-        except Exception:
-            failed.append(target)
-            logger.exception('Error resetting ACL on %s', target)
+            handle = _open_appdata_acl_target(
+                name, parent, is_dir=expected_dir)
+        except OSError:
+            failed.append(path)
+            logger.exception('Error opening ACL target %s', path)
+            return
+        if handle is None:
+            return
+        try:
+            info = win32file.GetFileInformationByHandle(handle)
+            attrs = info[0]
+            links, index_high, index_low = info[-3:]
+            is_dir = bool(attrs & FILE_ATTRIBUTE_DIRECTORY)
+            if is_dir != expected_dir:
+                return
+            if attrs & FILE_ATTRIBUTE_REPARSE_POINT or (not is_dir and links != 1):
+                return
+            if entry is not None:
+                file_id = index_high << 32 | index_low
+                if file_id != ctypes.c_uint64(entry['FileId']).value:
+                    # The directory entry was replaced after enumeration.
+                    return
+
+            try:
+                win32security.SetSecurityInfo(
+                    handle, win32security.SE_FILE_OBJECT, flags,
+                    None, None, empty_dacl, None)
+            except (OSError, pywintypes.error):
+                failed.append(path)
+                logger.exception('Error resetting ACL on %s', path)
+            if is_dir:
+                for child in _appdata_acl_entries(handle, root=entry is None):
+                    child_name = child['FileName']
+                    repair(os.path.join(path, child_name),
+                           child_name, handle, child)
+        except (OSError, pywintypes.error):
+            failed.append(path)
+            logger.exception('Error inspecting ACL target %s', path)
+        finally:
+            win32file.CloseHandle(handle)
+
+    repair(os.fsdecode(options_dir), nt_path)
     if failed:
         raise OSError(
             f'Failed to reset ACL on {len(failed)} path(s), '
@@ -1149,7 +2060,11 @@ def flush_dns():
     Returns 0 on success.
     Raises RuntimeError on failure.
     """
-    ipconfig = os.path.join(get_windows_system_paths()[0], 'ipconfig.exe')
+    paths = get_windows_system_paths()
+    if not paths:
+        raise RuntimeError(
+            'Cannot locate the Windows system directory to flush DNS')
+    ipconfig = os.path.join(paths[0], 'ipconfig.exe')
     args = [ipconfig, '/flushdns']
     (rc, stdout, stderr) = General.run_external(args)
     if 0 != rc:
@@ -1511,6 +2426,12 @@ def set_environ(varname, path):
 def setup_environment():
     """Define any extra environment variables"""
 
+    # Stop startup if the shared directory cannot be resolved. Cleaners use
+    # these variables for both file paths and executable paths.
+    windir = get_system_windows_directory()
+    os.environ['WINDIR'] = windir
+    os.environ['SYSTEMROOT'] = windir
+
     # These variables are for use in CleanerML and Winapp2.ini.
     csidl_to_environ('commonappdata', shellcon.CSIDL_COMMON_APPDATA)
     csidl_to_environ('documents', shellcon.CSIDL_PERSONAL)
@@ -1540,9 +2461,9 @@ def setup_environment():
     # https://github.com/bleachbit/bleachbit/issues/1780
     if os.environ.get('XDG_DATA_DIRS'):
         return
-    xdg_data_dirs = [os.path.dirname(sys.executable) +
-                     '\\share',
-                     os.getcwd() + '\\share']
+    # Not the working directory: the context menu starts in any folder
+    xdg_data_dirs = [os.path.dirname(sys.executable) + '\\share',
+                     bleachbit.bleachbit_exe_path + '\\share']
 
     found_dir = False
     for xdg_data_dir in xdg_data_dirs:
@@ -1843,8 +2764,9 @@ class SplashThread(Thread):
     def get_icon_path(self):
         """Return the full path to icon file"""
         if hasattr(sys, 'frozen'):
-            # running frozen in py2exe
-            icon_dir = Path(sys.argv[0]).parent / 'share'
+            # running frozen in py2exe; the exe, not argv[0], which a
+            # PATH launch spells relative to the working directory
+            icon_dir = Path(sys.executable).parent / 'share'
         else:
             # running from source, and `__file__`` may be at either level
             # - `tests/TestWindows.py`

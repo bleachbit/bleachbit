@@ -20,6 +20,8 @@ import xml.parsers.expat
 from pathlib import Path
 
 from bleachbit import APP_NAME, FileUtilities, IS_MAC
+from bleachbit.General import (_path_is_root_safe, resolve_exe,
+                               sanitize_root_env)
 from bleachbit.Language import normalize_locale_code
 
 logger = logging.getLogger(__name__)
@@ -96,8 +98,10 @@ def _get_apple_locale_via_defaults():
     """
     try:
         result = subprocess.run(
-            ['defaults', 'read', '-g', 'AppleLocale'],
-            capture_output=True, text=True, timeout=2, check=False)
+            [resolve_exe('defaults', '/usr/bin/defaults'),
+             'read', '-g', 'AppleLocale'],
+            capture_output=True, text=True, timeout=2, check=False,
+            env=sanitize_root_env(dict(os.environ)))
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         # SubprocessError covers TimeoutExpired, which is not an OSError.
         logger.debug('failed to read AppleLocale: %s', e)
@@ -158,23 +162,31 @@ def bind_libintl_domain(text_domain, locale_dir):
     call the .mo files are never found and these strings stay in English.
 
     The candidates are tried in order, so that the libintl that GTK uses
-    is found first (inside an app bundle, DYLD_LIBRARY_PATH resolves the
-    bare name to the bundled copy).
+    is found first (inside an app bundle, DYLD_LIBRARY_PATH can point to
+    the bundled copy).
 
     Returns True if the domain was bound.
     """
-    candidates = [
-        'libintl.8.dylib',
-        'libintl.dylib',
-    ]
+    # dlopen() of a bare name searches the working directory, so only
+    # absolute paths, the bundle's DYLD directories first
+    candidates = []
+    for var in ('DYLD_LIBRARY_PATH', 'DYLD_FALLBACK_LIBRARY_PATH'):
+        for lib_dir in os.environ.get(var, '').split(':'):
+            if os.path.isabs(lib_dir):
+                candidates.append(os.path.join(lib_dir, 'libintl.8.dylib'))
     found = ctypes.util.find_library('intl')
-    if found and found not in candidates:
+    if found and os.path.isabs(found) and found not in candidates:
         candidates.append(found)
     candidates.extend((
         '/opt/homebrew/lib/libintl.8.dylib',  # Homebrew on Apple silicon
         '/usr/local/lib/libintl.8.dylib',  # Homebrew on Intel
         '/opt/local/lib/libintl.8.dylib',  # MacPorts
     ))
+    if hasattr(os, 'geteuid') and os.geteuid() == 0:
+        # find_library() looks in ~/lib first, which under sudo is the
+        # user's; Homebrew's prefix is the installing user's too
+        candidates = [name for name in candidates
+                      if _path_is_root_safe(name, regular_file=True)]
     libintl = None
     for name in candidates:
         try:
@@ -227,8 +239,9 @@ def notify_macos(msg):
     script = 'display notification "{}" with title "{}"'.format(
         _escape(msg), _escape(APP_NAME))
     try:
-        subprocess.run(['osascript', '-e', script],
-                       capture_output=True, timeout=5, check=False)
+        subprocess.run([resolve_exe('osascript', '/usr/bin/osascript'),
+                        '-e', script], capture_output=True, timeout=5,
+                       check=False, env=sanitize_root_env(dict(os.environ)))
     except (OSError, subprocess.SubprocessError) as e:
         logger.debug('osascript notification failed: %s', e)
 

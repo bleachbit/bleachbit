@@ -42,7 +42,9 @@ class MacTestCase(common.BleachbitTestCase):
 
         self.assertEqual(mock_run.call_count, 1)
         args = mock_run.call_args[0][0]
-        self.assertEqual(args[0], 'osascript')
+        # resolved like every other tool a root run may spawn
+        self.assertEqual(args[0], '/usr/bin/osascript')
+        self.assertIn('env', mock_run.call_args[1])
         self.assertEqual(args[1], '-e')
         self.assertIn('display notification', args[2])
         self.assertIn('hello world', args[2])
@@ -167,8 +169,13 @@ class MacTestCase(common.BleachbitTestCase):
         with mock.patch(
                 'bleachbit.Mac._read_global_preferences_plist',
                 return_value=None), \
-                mock.patch('subprocess.run', return_value=proc_mock):
+                mock.patch('subprocess.run', return_value=proc_mock) as mock_run:
             self.assertEqual(get_macos_locale(), 'es_ES')
+        # resolved like every other tool a root run may spawn
+        args = mock_run.call_args[0][0]
+        self.assertEqual(args[0], '/usr/bin/defaults')
+        self.assertEqual(args[1:], ['read', '-g', 'AppleLocale'])
+        self.assertIn('env', mock_run.call_args[1])
 
         proc_mock.stdout = ''
         with mock.patch(
@@ -582,13 +589,55 @@ class MacTestCase(common.BleachbitTestCase):
         from bleachbit.Mac import bind_libintl_domain
         fake_lib = mock.MagicMock()
         fake_lib.libintl_bindtextdomain.return_value = b'/some/locale'
-        with mock.patch('ctypes.CDLL', return_value=fake_lib):
+        with mock.patch('ctypes.CDLL', return_value=fake_lib), \
+                mock.patch('os.geteuid', return_value=501, create=True):
             self.assertTrue(bind_libintl_domain('bleachbit', '/some/locale'))
         fake_lib.libintl_bindtextdomain.assert_called_once_with(
             b'bleachbit', b'/some/locale')
         fake_lib.libintl_bind_textdomain_codeset.assert_called_once_with(
             b'bleachbit', b'UTF-8')
         fake_lib.libintl_textdomain.assert_called_once_with(b'bleachbit')
+
+    @common.skipUnlessMac
+    def test_bind_libintl_domain_absolute_paths(self):
+        """bind_libintl_domain() does not pass relative paths to dlopen"""
+        from bleachbit.Mac import bind_libintl_domain
+        names = []
+
+        def record(name):
+            names.append(name)
+            raise OSError('not found')
+        with mock.patch('ctypes.CDLL', side_effect=record), \
+                mock.patch('ctypes.util.find_library', return_value=None), \
+                mock.patch('os.geteuid', return_value=501), \
+                mock.patch.dict(os.environ, {
+                    'DYLD_LIBRARY_PATH': ':/bundle/lib:.',
+                    'DYLD_FALLBACK_LIBRARY_PATH': 'relative/lib',
+                }):
+            self.assertFalse(bind_libintl_domain('bleachbit', '/some/locale'))
+        self.assertTrue(all(os.path.isabs(n) for n in names), names)
+        self.assertIn(os.path.join('/bundle/lib', 'libintl.8.dylib'), names)
+
+    @common.skipUnlessMac
+    def test_bind_libintl_domain_root(self):
+        """Root checks the full library path before loading it"""
+        from bleachbit.Mac import bind_libintl_domain
+        names = []
+
+        def record(name):
+            names.append(name)
+            raise OSError('not found')
+        with mock.patch('ctypes.CDLL', side_effect=record), \
+                mock.patch('ctypes.util.find_library',
+                           return_value='/Users/me/lib/libintl.dylib'), \
+                mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Mac._path_is_root_safe',
+                           side_effect=lambda path, regular_file:
+                           regular_file and path == '/usr/local/lib/libintl.8.dylib'), \
+                mock.patch.dict(os.environ, {'DYLD_LIBRARY_PATH': '/bundle/lib',
+                                             'DYLD_FALLBACK_LIBRARY_PATH': ''}):
+            self.assertFalse(bind_libintl_domain('bleachbit', '/some/locale'))
+        self.assertEqual(names, ['/usr/local/lib/libintl.8.dylib'])
 
     def test_bind_libintl_domain_library_missing(self):
         """bind_libintl_domain() returns False when libintl cannot be loaded."""

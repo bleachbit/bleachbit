@@ -30,6 +30,7 @@ from bleachbit import GuiBasic, ProtectedPath, IS_POSIX, IS_WINDOWS
 from bleachbit import online_update_notification_enabled
 from bleachbit.PathUtils import normalize_path
 from bleachbit.Constant import EMPTY_SPACE_WARNING, REQUIRES_EXPERT_MODE
+from bleachbit.FileUtilities import is_privileged
 from bleachbit.General import sanitize_surrogates
 from bleachbit.GtkShim import Gtk, GLib
 from bleachbit.GuiInfoBar import InfoBarMixin
@@ -556,7 +557,7 @@ class PreferencesDialog(InfoBarMixin):
             # labelling options for OS integration and advanced/developer features.
             page, _("Integration and advanced"))
 
-        if not IS_WINDOWS:
+        if not IS_WINDOWS and not is_privileged():
             self._create_checkbox(
                 # TRANSLATORS: Checkbox label in the preferences dialog.
                 # 'Shred' means securely delete a file to prevent data recovery.

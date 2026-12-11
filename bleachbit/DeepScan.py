@@ -31,7 +31,7 @@ import unicodedata
 from collections import namedtuple
 from bleachbit import FS_SCAN_RE_FLAGS, IS_FREEBSD, IS_LINUX, IS_MAC
 from . import Command
-from .FileUtilities import is_normal_directory, openfiles, whitelisted
+from .FileUtilities import is_normal_directory, openfiles, pin_home_top, whitelisted
 
 
 def normalized_walk(top, **kwargs):
@@ -157,6 +157,13 @@ class DeepScan:
             # to reduce unnecessary work.
             if whitelisted(top):
                 continue
+            # Deletes are anchored here, so a directory swapped for a
+            # link after the listing is not followed
+            pinned = pin_home_top(top)
+            if pinned is None:
+                logging.getLogger(__name__).info(
+                    'not scanning a link: %s', top)
+                continue
             for (dirpath, dirnames, filenames) in normalized_walk(top):
                 # Prune keep-list dirs, symlinks, and reparse points:
                 # os.walk's followlinks=False skips POSIX links but not
@@ -178,9 +185,9 @@ class DeepScan:
                             continue
                         # fixme: support other commands
                         if c.command == 'delete':
-                            yield Command.Delete(full_name)
+                            yield Command.Delete(full_name, top=pinned)
                         elif c.command == 'shred':
-                            yield Command.Shred(full_name)
+                            yield Command.Shred(full_name, top=pinned)
 
                 if time.time() - yield_time > 0.25:
                     # allow GTK+ to process the idle loop

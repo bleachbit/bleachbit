@@ -26,6 +26,7 @@ import tempfile
 import time
 import unicodedata
 import unittest.mock
+
 import urllib.parse
 import warnings
 
@@ -38,10 +39,14 @@ from tests.common import pytest
 # local import
 from bleachbit.FileUtilities import (
     _file_type,
+    _open_nofollow_fd,
     _mount_points_below,
     _posix_keep_list_spelling,
     _remove_windows_readonly,
     _truncate_locked_file,
+    _windir_path,
+    open_for_overwrite,
+    _windows_spelling,
     bytes_to_human,
     children_below,
     children_in_directory,
@@ -62,6 +67,13 @@ from bleachbit.FileUtilities import (
     get_filesystem_type,
     getsize,
     getsizedir,
+    check_below,
+    pin_home_top,
+    pin_system_top,
+    pin_top,
+    root_owned_anchor,
+    sandbox_root,
+    WalkTop,
     globex,
     guess_overwrite_paths,
     human_to_bytes,
@@ -84,6 +96,9 @@ from bleachbit.FileUtilities import (
 from bleachbit.General import gc_collect, run_external
 from bleachbit.Options import init_configuration, options
 from bleachbit import logger, FS_CASE_SENSITIVE, IS_FREEBSD, IS_LINUX, IS_MAC, IS_POSIX, IS_WINDOWS
+
+if os.name == 'posix':
+    import fcntl
 
 
 if IS_WINDOWS:
@@ -641,12 +656,16 @@ class FileUtilitiesTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.write_file(os.path.join(outside, 'outside-file'))
         dir_link = os.path.join(top, 'dir-link')
         os.symlink(outside, dir_link)
+        dangling_link = os.path.join(top, 'dangling-link')
+        os.symlink('missing-target', dangling_link)
 
         found = dict(children_below(top))
-        self.assertCountEqual(found, [real_file, nested_file, dir_link])
+        self.assertCountEqual(found, [real_file, nested_file, dir_link,
+                                      dangling_link])
         self.assertTrue(stat.S_ISREG(found[real_file].st_mode))
         self.assertEqual(found[real_file].st_size, 3)
         self.assertTrue(stat.S_ISLNK(found[dir_link].st_mode))
+        self.assertTrue(stat.S_ISLNK(found[dangling_link].st_mode))
 
     @common.skipIfWindows
     def test_children_below_deep(self):
@@ -1019,7 +1038,11 @@ State=AAAA/wA...
         e = PermissionError(13, 'Access is denied', path)
         if IS_WINDOWS:
             e.winerror = 5
-        with unittest.mock.patch('os.remove', side_effect=e):
+            # delete() removes through a checked handle on Windows
+            remove = 'bleachbit.Windows.remove_file'
+        else:
+            remove = 'os.remove'
+        with unittest.mock.patch(remove, side_effect=e):
             with self.assertRaises(PermissionError):
                 delete(path, shred=False)
         self.assertExists(path)
@@ -1046,6 +1069,332 @@ State=AAAA/wA...
                 self.assertNotExists(inside)
                 self.assertTrue(delete(sub + os.sep, shred=shred, top=top))
                 self.assertNotExists(sub)
+
+    def test_pin_top(self):
+        """pin_top() records a directory and refuses a link unless asked"""
+        base = self.mkdtemp()
+        top = self.mkdir(os.path.join(base, 'top'))
+        pinned = pin_top(top)
+        self.assertIsInstance(pinned, WalkTop)
+        self.assertEqual(pinned, top)
+        self.assertIsNotNone(pinned.ident)
+        self.assertIsNone(pin_top(self.write_file(os.path.join(top, 'file'))))
+        self.assertIsNone(pin_top(os.path.join(top, 'missing')))
+        link = os.path.join(base, 'link')
+        if IS_WINDOWS:
+            self._create_win_junction(top, link)
+        else:
+            os.symlink(top, link)
+        self.assertIsNone(pin_top(link))
+        # A trailing separator must not make the stat follow the link
+        self.assertIsNone(pin_top(link + os.sep))
+        self.assertEqual(pin_top(top + os.sep), top)
+        followed = pin_top(link, follow=True)
+        self.assertEqual(followed, link)
+        self.assertEqual(os.path.normcase(str(followed.ident)),
+                         os.path.normcase(str(pinned.ident)))
+
+    @common.skipIfWindows
+    def test_root_owned_anchor_links(self):
+        """An anchor follows only a root-owned link in a protected parent"""
+        base = self.mkdtemp()
+        drive = self.mkdir(os.path.join(base, 'drive'))
+        outside = self.mkdir(os.path.join(base, 'outside'))
+        victim = self.write_file(os.path.join(outside, 'victim'), b'keep')
+        link = os.path.join(drive, 'link')
+        os.symlink(outside, link)
+        path = os.path.join(link, 'victim')
+        drive_ino = os.stat(drive).st_ino
+        outside_ino = os.stat(outside).st_ino
+
+        def owned(st, uid, mode=None):
+            return os.stat_result((st.st_mode if mode is None else mode,
+                                   st.st_ino, st.st_dev, st.st_nlink, uid, uid,
+                                   st.st_size, 0, 0, 0))
+
+        def anchor_for(nosuid, user_link=False, user_target=False,
+                       group_writable=False):
+            real_stat, real_fstat = os.stat, os.fstat
+
+            def fake_stat(name, *args, **kwargs):
+                st = real_stat(name, *args, **kwargs)
+                user = user_link and name == 'link'
+                return owned(st, 1000 if user else 0)
+
+            def fake_fstat(fd):
+                st = real_fstat(fd)
+                user = user_target and st.st_ino == outside_ino
+                mode = None
+                if st.st_ino == drive_ino:
+                    mode = stat.S_IFDIR | (0o775 if group_writable else 0o755)
+                return owned(st, 1000 if user else 0, mode)
+
+            def fake_statvfs(fd):
+                flag = os.ST_NOSUID if nosuid and \
+                    real_fstat(fd).st_ino == drive_ino else 0
+                return unittest.mock.Mock(f_flag=flag)
+            with unittest.mock.patch('os.geteuid', return_value=0), \
+                    unittest.mock.patch('os.stat', side_effect=fake_stat), \
+                    unittest.mock.patch('os.fstat', side_effect=fake_fstat), \
+                    unittest.mock.patch('os.statvfs',
+                                        side_effect=fake_statvfs):
+                return root_owned_anchor(path)
+
+        self.assertEqual(anchor_for(False), link)
+        self.assertEqual(anchor_for(False, user_link=True), drive)
+        self.assertEqual(anchor_for(False, group_writable=True), drive)
+        anchor = anchor_for(True)
+        self.assertEqual(anchor, drive)
+        with self.assertRaises(OSError):
+            delete(path, shred=True, top=anchor)
+        with open(victim, 'rb') as f:
+            self.assertEqual(f.read(), b'keep')
+        # Root's link into a user's directory anchors at the link
+        anchor = anchor_for(False, user_target=True)
+        self.assertEqual(anchor, link)
+        self.assertEqual(anchor.ident, pin_top(outside).ident)
+        delete(path, top=anchor)
+        self.assertNotExists(victim)
+
+    @common.skipIfWindows
+    def test_delete_top_replaced(self):
+        """delete() refuses a pinned top swapped for a link during the walk"""
+        base = self.mkdir('delete-top-replaced')
+        top = self.mkdir(os.path.join(base, 'top'))
+        sub = self.mkdir(os.path.join(top, 'sub'))
+        inside = self.write_file(os.path.join(sub, 'file'))
+        outside = self.mkdir('delete-top-replaced-outside')
+        self.mkdir(os.path.join(outside, 'sub'))
+        secret = self.write_file(
+            os.path.join(outside, 'sub', 'file'), b'secret')
+        pinned = pin_top(top)
+        found = [p for p, _st in children_below(
+            top, list_directories=True, top=pinned)]
+        self.assertEqual(found, [inside, sub])
+        os.rename(top, os.path.join(base, 'moved'))
+        os.symlink(outside, top)
+        for shred in (False, True):
+            with self.subTest(shred=shred):
+                with self.assertRaises(OSError) as cm:
+                    delete(inside, shred=shred, top=pinned)
+                self.assertEqual(cm.exception.errno, errno.EACCES)
+        self.assertEqual([], list(children_below(top, top=pinned)))
+        with open(secret, 'rb') as f:
+            self.assertEqual(f.read(), b'secret')
+
+    def test_sandbox_root(self):
+        """sandbox_root() names the per-app directory, not what is above"""
+        home = self.mkdtemp(prefix='bleachbit-sandbox-root')
+        app = os.path.join(home, '.var', 'app', 'org.example.App')
+
+        def expand(path):
+            return path.replace('~', home, 1)
+        with unittest.mock.patch('os.path.expanduser', side_effect=expand):
+            self.assertEqual(sandbox_root(os.path.join(app, 'cache', 'x')),
+                             app)
+            self.assertIsNone(sandbox_root(app))
+            self.assertIsNone(sandbox_root(os.path.join(home, '.var', 'app')))
+            snap = os.path.join(home, 'snap', 'foo')
+            self.assertEqual(sandbox_root(os.path.join(snap, 'common', 'x')),
+                             snap)
+            self.assertIsNone(
+                sandbox_root(os.path.join(home, 'Documents', 'x')))
+
+    def test_check_below(self):
+        """check_below() refuses a link between top and the path"""
+        top = self.mkdir('check-below')
+        sub = self.mkdir(os.path.join(top, 'sub'))
+        inside = self.write_file(os.path.join(sub, 'file'))
+        check_below(top, inside)
+        check_below(top, os.path.join(sub, 'missing'))
+        outside = self.mkdir('check-below-outside')
+        target = self.write_file(os.path.join(outside, 'file'))
+        link = os.path.join(top, 'link')
+        if IS_WINDOWS:
+            self._create_win_junction(outside, link)
+        else:
+            os.symlink(outside, link)
+        with self.assertRaises(OSError) as cm:
+            check_below(top, os.path.join(link, 'file'))
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        with self.assertRaises(ValueError):
+            check_below(top, outside)
+        self.assertExists(target)
+        pinned = pin_top(top)
+        check_below(pinned, inside)
+        # A name that starts with two dots is below top
+        dots = self.mkdir(os.path.join(top, '..dots'))
+        check_below(top, os.path.join(dots, 'file'))
+
+    @common.skipIfWindows
+    def test_truncate_file_top(self):
+        """truncate_file() with top does not go through a link below it"""
+        top = self.mkdir('truncate-top')
+        outside = self.mkdir('truncate-top-outside')
+        secret = self.write_file(os.path.join(outside, 'secret'), b'secret')
+        os.symlink(outside, os.path.join(top, 'link'))
+        with self.assertRaises(OSError):
+            truncate_file(os.path.join(top, 'link', 'secret'), top=top)
+        with open(secret, 'rb') as f:
+            self.assertEqual(f.read(), b'secret')
+        inside = self.write_file(os.path.join(top, 'inside'), b'abc')
+        truncate_file(inside, top=top)
+        self.assertEqual(os.path.getsize(inside), 0)
+
+    @common.skipIfWindows
+    def test_pin_home_and_system_top(self):
+        """Users follow home links and only trusted system links"""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        with unittest.mock.patch('os.geteuid', return_value=0):
+            self.assertIsNone(pin_home_top(link))
+            self.assertIsNone(pin_home_top(link + os.sep))
+        link_stat = unittest.mock.Mock(st_mode=os.lstat(link).st_mode,
+                                       st_uid=1000)
+        mount = unittest.mock.Mock(f_flag=0)
+        with unittest.mock.patch('os.geteuid', return_value=1000), \
+                unittest.mock.patch('os.lstat', return_value=link_stat), \
+                unittest.mock.patch('os.statvfs', return_value=mount):
+            self.assertIsNotNone(pin_home_top(link))
+            self.assertIsNone(pin_system_top(link))
+            self.assertIsNone(pin_system_top(link + os.sep))
+
+            link_stat.st_uid = 0
+            pinned = pin_system_top(link)
+            self.assertEqual(pinned, link)
+            self.assertEqual(pinned.ident, pin_top(target).ident)
+
+            mount.f_flag = os.ST_NOSUID
+            self.assertIsNone(pin_system_top(link))
+
+    @common.skipIfWindows
+    def test_pin_system_top_root_leaf_link(self):
+        """Root checks the open parent's ownership, mode, and mount flags"""
+        base = os.path.realpath(self.mkdtemp())
+        target = self.mkdir(os.path.join(base, 'target'))
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        parent_ident = pin_top(base).ident
+        target_ident = pin_top(target).ident
+        link_stat = unittest.mock.Mock(st_mode=os.lstat(link).st_mode)
+        mount = unittest.mock.Mock()
+        parent_stat = unittest.mock.Mock(st_dev=parent_ident[0],
+                                         st_ino=parent_ident[1],
+                                         st_uid=0,
+                                         st_mode=stat.S_IFDIR | 0o755)
+        real_stat, real_fstat = os.stat, os.fstat
+
+        def stat_at(name, *args, **kwargs):
+            if name == 'link' and kwargs.get('dir_fd') is not None and \
+                    kwargs.get('follow_symlinks') is False:
+                return link_stat
+            return real_stat(name, *args, **kwargs)
+
+        def fstat(fd):
+            st = real_fstat(fd)
+            return parent_stat if (st.st_dev, st.st_ino) == parent_ident else st
+
+        def statvfs(fd):
+            parent = real_fstat(fd)
+            self.assertEqual((parent.st_dev, parent.st_ino), parent_ident)
+            return mount
+
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.stat', side_effect=stat_at), \
+                unittest.mock.patch('os.fstat', side_effect=fstat), \
+                unittest.mock.patch('os.statvfs', side_effect=statvfs):
+            link_stat.st_uid = 0
+            mount.f_flag = 0
+            pinned = pin_system_top(link + os.sep)
+            self.assertEqual(pinned, link)
+            self.assertEqual(pinned.ident, target_ident)
+
+            mount.f_flag = os.ST_NOSUID
+            self.assertIsNone(pin_system_top(link))
+            mount.f_flag = 0
+            link_stat.st_uid = 1000
+            self.assertIsNone(pin_system_top(link))
+
+            link_stat.st_uid = 0
+            for uid, mode in ((1000, 0o755), (0, 0o775), (0, 0o757)):
+                with self.subTest(uid=uid, mode=oct(mode)):
+                    parent_stat.st_uid = uid
+                    parent_stat.st_mode = stat.S_IFDIR | mode
+                    self.assertIsNone(pin_system_top(link))
+
+    @common.skipIfWindows
+    def test_open_nofollow_fd_fifo(self):
+        """A FIFO at the path neither blocks the open nor gets written"""
+        fifo = os.path.join(self.mkdtemp(), 'fifo')
+        os.mkfifo(fifo)
+        fd = _open_nofollow_fd(fifo, os.O_RDONLY)
+        try:
+            self.assertTrue(stat.S_ISFIFO(os.fstat(fd).st_mode))
+            # pylint: disable-next=possibly-used-before-assignment
+            self.assertFalse(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_NONBLOCK)
+        finally:
+            os.close(fd)
+        # No reader, so the write open fails instead of blocking
+        with self.assertRaises(OSError):
+            open_for_overwrite(fifo)
+        regular = self.write_file(os.path.join(self.mkdtemp(), 'regular'))
+        fd = _open_nofollow_fd(regular, os.O_RDONLY)
+        try:
+            self.assertFalse(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_NONBLOCK)
+        finally:
+            os.close(fd)
+
+    @common.skipIfWindows
+    @common.also_with_sudo
+    def test_pin_root_link_above(self):
+        """A link above the pinned directory is allowed for users but not root"""
+        base = self.mkdtemp()
+        real = self.mkdir(os.path.join(base, 'real', 'share'))
+        os.symlink(os.path.join(base, 'real'), os.path.join(base, 'link'))
+        linked = os.path.join(base, 'link', 'share')
+        with unittest.mock.patch('os.geteuid', return_value=1000):
+            self.assertIsNotNone(pin_home_top(linked))
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch(
+                    'bleachbit.FileUtilities.root_owned_anchor',
+                    return_value=base):
+            self.assertIsNone(pin_home_top(linked))
+            self.assertIsNone(pin_system_top(linked + os.sep))
+            self.assertEqual(pin_system_top(real), real)
+            # The anchor itself is a directory root trusts
+            self.assertEqual(pin_system_top(base), base)
+
+    @common.skipIfWindows
+    def test_pin_home_top_root_identity(self):
+        """The root home pin does not take its identity from a by-name stat"""
+        top = self.mkdir(os.path.join(self.mkdtemp(), 'home', 'cache'))
+        expected = pin_top(top).ident
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.stat', wraps=os.stat) as mock_stat:
+            pinned = pin_home_top(top + os.sep)
+        self.assertEqual(pinned, top)
+        self.assertEqual(pinned.ident, expected)
+        stat_paths = [call.args[0] for call in mock_stat.call_args_list]
+        self.assertNotIn(top, stat_paths)
+
+    @common.skipIfWindows
+    def test_pin_system_top_root_identity(self):
+        """The root system pin records its identity without a by-name stat"""
+        top = self.mkdir(os.path.join(self.mkdtemp(), 'system', 'cache'))
+        expected = pin_top(top).ident
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.stat', wraps=os.stat) as mock_stat, \
+                unittest.mock.patch('os.lstat', wraps=os.lstat) as mock_lstat:
+            pinned = pin_system_top(top + os.sep)
+        self.assertEqual(pinned, top)
+        self.assertEqual(pinned.ident, expected)
+        stat_paths = [call.args[0] for call in
+                      mock_stat.call_args_list + mock_lstat.call_args_list
+                      if call.kwargs.get('dir_fd') is None]
+        self.assertNotIn(top, stat_paths)
+        self.assertNotIn(top + os.sep, stat_paths)
 
     @common.skipIfWindows
     def test_delete_top_error_filename(self):
@@ -1085,11 +1434,12 @@ State=AAAA/wA...
         self.assertIn(f'of {path}:', cm.output[0])
         self.assertNotExists(path)
 
-        # When os.remove() also fails (e.g. a locked file), do not emit a
+        # When the removal also fails (e.g. a locked file), do not emit a
         # duplicate overwrite warning before raising the removal error.
         path2 = self.write_file('test_delete_shred_both_fail', b'secret')
+        remove = 'bleachbit.Windows.remove_file' if IS_WINDOWS else 'os.remove'
         with unittest.mock.patch('bleachbit.FileUtilities.wipe_contents', side_effect=e), \
-                unittest.mock.patch('os.remove', side_effect=e), \
+                unittest.mock.patch(remove, side_effect=e), \
                 unittest.mock.patch('bleachbit.FileUtilities.logger.warning') as mock_warn:
             with self.assertRaises(PermissionError):
                 delete(path2, shred=True)
@@ -1468,27 +1818,42 @@ State=AAAA/wA...
         fn = self.write_file(os.path.join(dirname, 'a_file'), b'content')
         # As if the entry was created after the emptiness check
         with unittest.mock.patch('bleachbit.FileUtilities.is_dir_empty',
-                                 return_value=True):
-            self.assertFalse(delete(dirname, shred=True))
+                                 return_value=True), contextlib.ExitStack() as stack:
+            if IS_WINDOWS:
+                stack.enter_context(unittest.mock.patch(
+                    'bleachbit.Windows._delete_parent_lock_needed',
+                    return_value=True))
+            self.assertFalse(delete(dirname, shred=True, top=self.tempdir))
         self.assertExists(fn)
 
     def test_delete_shred_dir_left_renamed(self):
-        """The error names where a shredded directory is left renamed"""
-        real_rename = os.rename
+        """If rollback is refused, report where the directory was left"""
+        rename_target = 'bleachbit.Windows.rename_in_place' if IS_WINDOWS \
+            else 'os.rename'
+        real_rename = Windows.rename_in_place if IS_WINDOWS else os.rename
 
         def rename(src, dst, **kwargs):
             if os.path.basename(dst) == 'renamed_dir':
+                if IS_WINDOWS:
+                    # The failed removal released the lock. The rollback
+                    # must reacquire it before opening the renamed leaf.
+                    # pylint: disable-next=protected-access
+                    self.assertIsNotNone(Windows._delete_parent_lock_final)
                 raise PermissionError(errno.EACCES, 'Permission denied', src)
             return real_rename(src, dst, **kwargs)
 
         for top in (None, self.tempdir):
-            with self.subTest(top=top):
+            with self.subTest(top=top), contextlib.ExitStack() as stack:
                 dirname = self.mkdir('renamed_dir')
                 self.write_file(os.path.join(dirname, 'a_file'), b'content')
+                if IS_WINDOWS:
+                    stack.enter_context(unittest.mock.patch(
+                        'bleachbit.Windows._delete_parent_lock_needed',
+                        return_value=True))
                 with unittest.mock.patch(
                         'bleachbit.FileUtilities.is_dir_empty',
                         return_value=True), \
-                        unittest.mock.patch('os.rename', side_effect=rename):
+                        unittest.mock.patch(rename_target, side_effect=rename):
                     with self.assertRaises(OSError) as cm:
                         delete(dirname, shred=True, top=top)
                 left = cm.exception.filename
@@ -1606,6 +1971,16 @@ State=AAAA/wA...
         self.assertEqual(os.path.getsize(target), len(b'keepme'))
 
     @common.skipUnlessWindows
+    def test_truncate_locked_file_refuses_hard_link(self):
+        """The locked-file fallback leaves files with multiple names intact."""
+        target = self.write_file('locked_truncate_target', b'keepme')
+        link = os.path.join(self.tempdir, 'locked_truncate_link')
+        os.link(target, link)
+        self.assertFalse(_truncate_locked_file(link))
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme')
+
+    @common.skipUnlessWindows
     def test_delete_junction(self):
         """Unit test for delete() with Windows junction
 
@@ -1672,7 +2047,7 @@ State=AAAA/wA...
         """Unit test for delete() with read-only directory on Windows
 
         - Expects directory to be removed.
-        - Tets both shred=True and False.
+        - Tests both shred=True and False under the parent lock.
         """
         kernel32 = ctypes.windll.kernel32
         FILE_ATTRIBUTE_READONLY = 0x1
@@ -1689,7 +2064,10 @@ State=AAAA/wA...
                 self.assertDirectoryCount(container, 1)
 
                 try:
-                    delete(ro_dir, shred=shred)
+                    with unittest.mock.patch(
+                            'bleachbit.Windows._delete_parent_lock_needed',
+                            return_value=True):
+                        delete(ro_dir, shred=shred, top=container)
 
                     self.assertNotExists(ro_dir)
                     self.assertDirectoryCount(container, 0)
@@ -1994,6 +2372,48 @@ State=AAAA/wA...
                 self.assertEqual(
                     path, extended_path_undo(fr'\\?\{prefix}\{path[2:]}'))
 
+    @common.skipUnlessWindows
+    def test_extended_path_sysnative(self):
+        """Only %windir%\\Sysnative stays without \\\\?\\, not any folder so named"""
+        windir = Windows.get_system_windows_directory()
+        for path in (os.path.join(windir, 'Sysnative'),
+                     os.path.join(windir.upper(), 'SYSNATIVE', 'x.dll')):
+            with self.subTest(path=path):
+                self.assertEqual(path, extended_path(path))
+        for path in (os.path.join(self.tempdir, 'Sysnative', 'a.', 'b'),
+                     os.path.join(windir, 'Temp', 'Sysnative', 'x'),
+                     os.path.join(windir, 'SysnativeX', 'x')):
+            with self.subTest(path=path):
+                self.assertEqual('\\\\?\\' + path, extended_path(path))
+
+    @common.skipUnlessWindows
+    def test_delete_folder_named_sysnative(self):
+        """delete() under a folder named Sysnative does not follow a junction"""
+        # Win32 drops the dot of a. in a plain path, reaching the junction a
+        import _winapi  # pylint: disable=import-outside-toplevel
+        target = self.mkdtemp(prefix='bleachbit-sysnative-target')
+        victim = os.path.join(target, 'sub', 'victim.txt')
+        os.mkdir(os.path.dirname(victim))
+        self.write_file(victim, b'keep')
+        sysnative = os.path.join(self.mkdtemp(prefix='bleachbit-sysnative'),
+                                 'Sysnative')
+        os.mkdir(sysnative)
+        junction = os.path.join(sysnative, 'a')
+        _winapi.CreateJunction(target, junction)
+        self.addCleanup(os.rmdir, junction)
+        dotted = '\\\\?\\' + os.path.join(sysnative, 'a.')
+        os.makedirs(os.path.join(dotted, 'sub'))
+        self.addCleanup(os.rmdir, dotted)
+        self.addCleanup(os.rmdir, os.path.join(dotted, 'sub'))
+
+        # As in the profile, where no parent lock checks the final path
+        with unittest.mock.patch(
+                'bleachbit.Windows._delete_parent_lock_needed',
+                return_value=False), contextlib.suppress(OSError):
+            delete(os.path.join(sysnative, 'a.', 'sub', 'victim.txt'),
+                   ignore_missing=True)
+        self.assertExists(victim)
+
     def test_free_space(self):
         """Unit test for free_space()"""
 
@@ -2270,6 +2690,8 @@ State=AAAA/wA...
                  '12B': 12,
                  '1.0M': 1000 * 1000,
                  '1TB': 1000**4,
+                 '1PB': 1000**5,
+                 '1EB': 1000**6,
                  '1000': 1000}
         for test, result in valid.items():
             self.assertEqual(human_to_bytes(test), result)
@@ -3038,6 +3460,25 @@ State=AAAA/wA...
         self.assertEqual(short_dir, win32api.GetShortPathName(long_dir))
         self.write_file(candidate)
         self.assert_is_whitelisted(candidate)
+
+    @common.skipUnlessWindows
+    def test_windir_from_api(self):
+        """A WINDIR variable set before startup does not steer the
+        Windows directory the keep list and spelling use"""
+        api = Windows.get_system_windows_directory().lower()
+        with unittest.mock.patch.dict(os.environ, {'WINDIR': r'C:\fakewin'}):
+            self.assertEqual(_windir_path('temp'), os.path.join(api, 'temp'))
+            self.assertEqual(_windows_spelling(api + r'\Sysnative\x.dll'),
+                             (api + r'\system32\x.dll', True))
+
+    @common.skipUnlessWindows
+    def test_windir_api_failure_propagates(self):
+        """A failed Windows lookup must not fall back to a literal path."""
+        with unittest.mock.patch.object(
+                Windows, 'get_system_windows_directory',
+                side_effect=OSError('system directory lookup failed')):
+            with self.assertRaisesRegex(OSError, 'system directory lookup failed'):
+                _windir_path('temp')
 
     @common.skipUnlessWindows
     def test_whitelisted_windows_spelling_cache(self):

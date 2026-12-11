@@ -12,17 +12,11 @@ later.  See the COPYING file in the top-level directory.
   <label>Internet Explorer</label>
   <description>Web browser</description>
   <var name="IELocalAppData">
-    <!-- Windows 7 -->
     <value>%LocalAppData%\Microsoft\Windows</value>
-    <!-- Windows XP, English -->
-    <value>%UserProfile%\Local Settings</value>
-    <!-- Windows XP, Polish -->
-    <value>%UserProfile%\Ustawienia lokalne</value>
   </var>
   <option id="cookies">
     <label>Cookies</label>
     <description>Delete cookies, which store login information, website preferences, and tracking identifiers</description>
-    <action command="delete" search="walk.files" path="%UserProfile%\Cookies\"/>
     <action command="delete" search="walk.files" path="%AppData%\Microsoft\Windows\Cookies\"/>
     <action command="delete" search="walk.files" path="%LocalAppData%\Microsoft\Internet Explorer\DOMStore\"/>
     <action command="delete" search="walk.files" path="$$IELocalAppData$$\INetCookies\"/>
@@ -57,7 +51,6 @@ later.  See the COPYING file in the top-level directory.
   <option id="cache">
     <label>Cache</label>
     <description>Delete the cache</description>
-    <action command="delete" search="walk.all" path="$$IELocalAppData$$\Temporary Internet Files\"/>
     <!-- Windows 7 -->
     <action command="delete" search="walk.all" path="%AppData%\Microsoft\Internet Explorer\UserData\"/>
     <action command="delete" search="walk.all" path="%AppData%\Microsoft\Windows\IETldCache\"/>

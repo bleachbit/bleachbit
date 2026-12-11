@@ -57,6 +57,8 @@ except ImportError:  # pytest is optional for plain unittest discovery
             pass
     pytest = _PytestShim()
 
+from tests.sandbox import make_sandbox
+
 import bleachbit
 from bleachbit import logger
 
@@ -76,6 +78,7 @@ from bleachbit.General import gc_collect
 if bleachbit.IS_WINDOWS:
     import winreg
     import win32gui
+    import win32process
     # pylint: disable-next=ungrouped-imports
     from bleachbit import Windows
 
@@ -241,21 +244,9 @@ class BleachbitTestCase(unittest.TestCase):
         bootstrap()
         warnings.simplefilter("error")
         cls._install_py314_asyncio_filters()
-        cls.tempdir = tempfile.mkdtemp(prefix=cls.__name__)
+        cls.tempdir = make_sandbox(cls.__name__)
         if 'BLEACHBIT_TEST_OPTIONS_DIR' not in os.environ:
             cls._patch_options_paths()
-        if bleachbit.IS_WINDOWS:
-            # mkdtemp() leaves a protected 0o700 DACL on the bleachbit-test-*
-            # ancestors; reset them outside-in (issue #2401).
-            ancestors = []
-            parent = os.path.dirname(cls.tempdir)
-            while os.path.basename(parent).startswith('bleachbit-test-'):
-                ancestors.append(parent)
-                parent = os.path.dirname(parent)
-            for ancestor in reversed(ancestors):
-                Windows.fix_appdata_acl(ancestor)
-            Windows.fix_appdata_acl(cls.tempdir)
-            Windows.fix_appdata_acl(bleachbit.options_dir)
         bleachbit.Options.options.reset_overrides()
         bleachbit.Options.options.set_override("first_start", False)
 
@@ -782,9 +773,9 @@ def get_winregistry_value(key, subkey):
         return None
 
 
-def get_opened_windows_titles():
+def get_opened_windows_titles(pid=None):
     """
-    Get the titles of all opened windows.
+    Get the titles of visible windows, optionally limited to a process ID.
 
     Returns:
         list: A list of window titles.
@@ -795,6 +786,11 @@ def get_opened_windows_titles():
         # pylint: disable-next=possibly-used-before-assignment
         text = win32gui.GetWindowText(hwnd)
         if win32gui.IsWindowVisible(hwnd) and text:
+            if pid is not None:
+                # pylint: disable-next=possibly-used-before-assignment
+                _, window_pid = win32process.GetWindowThreadProcessId(hwnd)
+                if window_pid != pid:
+                    return
             opened_windows_titles.append(text)
 
     win32gui.EnumWindows(enumerate_opened_windows_titles, None)

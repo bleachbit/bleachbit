@@ -8,6 +8,9 @@
 Test case for module General
 """
 
+# These tests reach into internals on purpose.
+# pylint: disable=protected-access
+
 # standard library
 import os
 import shutil
@@ -174,10 +177,18 @@ class GeneralTestCase(common.BleachbitTestCase):
                         'DYLD_FRAMEWORK_PATH',
                         'GCONV_PATH', 'LOCPATH', 'NLSPATH', 'HOSTALIASES',
                         'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP',
-                        'PYTHONEXECUTABLE',
+                        'PYTHONEXECUTABLE', 'PYTHONUSERBASE',
+                        'PYTHONPYCACHEPREFIX', 'PYTHONINSPECT',
+                        'PYTHONBREAKPOINT', 'PYTHONPLATLIBDIR', 'PYTHONWARNINGS',
                         'BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'IFS',
-                        'PERL5LIB', 'PERL5OPT', 'RUBYLIB', 'RUBYOPT',
-                        'NODE_OPTIONS')
+                        'PERL5LIB', 'PERLLIB', 'PERL5OPT', 'PERL5DB',
+                        'PERLDB_OPTS', 'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS',
+                        'OPENSSL_CONF', 'OPENSSL_MODULES', 'RANDFILE',
+                        'GTK_MODULES', 'GTK_PATH', 'GTK_IM_MODULE',
+                        'GTK_IM_MODULE_FILE', 'GDK_PIXBUF_MODULE_FILE',
+                        'GIO_EXTRA_MODULES', 'GI_TYPELIB_PATH',
+                        'FONTCONFIG_FILE', 'FONTCONFIG_PATH',
+                        'DBUS_SYSTEM_BUS_ADDRESS')
         env = {var: '/tmp/evil' for var in dropped_vars}
         env['PATH'] = '/usr/bin' + os.pathsep + '/tmp/evil'
         env['HOME'] = '/root'
@@ -189,6 +200,90 @@ class GeneralTestCase(common.BleachbitTestCase):
         for dropped in dropped_vars:
             self.assertNotIn(dropped, result)
         self.assertEqual(result['HOME'], '/root')
+        self.assertEqual(result['PYTHONNOUSERSITE'], '1')
+
+    def test_sanitize_root_env_all_dropped(self):
+        """An empty or fully rejected PATH must use the system default."""
+        with mock.patch('os.geteuid', return_value=0, create=True), \
+                mock.patch('bleachbit.General._path_dir_is_root_safe',
+                           return_value=False):
+            for path in ('', '/tmp/evil'):
+                with self.subTest(path=path):
+                    self.assertEqual(
+                        sanitize_root_env({'PATH': path})['PATH'], os.defpath)
+
+    @common.skipIfWindows
+    def test_path_dir_is_root_safe_links(self):
+        """A PATH entry is judged by every component, links included"""
+        root_dir = mock.Mock(st_uid=0, st_gid=0, st_mode=0o40755)
+        user_dir = mock.Mock(st_uid=1000, st_gid=1000, st_mode=0o40755)
+        root_link = mock.Mock(st_uid=0, st_gid=0, st_mode=0o120777)
+        user_link = mock.Mock(st_uid=1000, st_gid=1000, st_mode=0o120777)
+        # The Nix store is root:nixbld 1775, /tmp is 1777
+        sticky_dir = mock.Mock(st_uid=0, st_gid=30000, st_mode=0o41775)
+        world_sticky = mock.Mock(st_uid=0, st_gid=0, st_mode=0o41777)
+        tree = {'/': root_dir, '/usr': root_dir, '/usr/bin': root_dir,
+                '/home': root_dir, '/home/u': user_dir,
+                '/home/u/bin': user_link, '/opt': root_dir,
+                '/opt/bin': root_link, '/opt/chain': root_link,
+                '/opt/user-chain': root_link, '/opt/loop': root_link,
+                '/srv': user_dir, '/srv/bin': root_dir,
+                '/nix': root_dir, '/nix/store': sticky_dir,
+                '/nix/store/sw': root_dir, '/nix/store/sw/bin': root_dir,
+                '/tmp': world_sticky, '/tmp/user-bin': user_link}
+        links = {'/home/u/bin': '/usr/bin', '/opt/bin': '/usr/bin',
+                 '/opt/chain': 'bin', '/opt/user-chain': '/tmp/user-bin',
+                 '/tmp/user-bin': '/usr/bin', '/opt/loop': 'loop'}
+
+        def fake_lstat(path, *_args, **_kwargs):
+            try:
+                return tree[path]
+            except KeyError:
+                raise FileNotFoundError(path) from None
+
+        with mock.patch('os.lstat', side_effect=fake_lstat), \
+                mock.patch('os.readlink', side_effect=links.__getitem__):
+            self.assertTrue(General._path_dir_is_root_safe('/usr/bin'))
+            self.assertTrue(General._path_dir_is_root_safe('/opt/bin'))
+            self.assertTrue(General._path_dir_is_root_safe('/opt/chain'))
+            self.assertTrue(General._path_dir_is_root_safe('/usr/../usr/bin'))
+            self.assertFalse(General._path_dir_is_root_safe('/opt/user-chain'))
+            self.assertFalse(General._path_dir_is_root_safe('/opt/loop'))
+            self.assertFalse(General._path_dir_is_root_safe('/home/u/bin'))
+            self.assertFalse(General._path_dir_is_root_safe('/srv/bin'))
+            self.assertFalse(General._path_dir_is_root_safe('/srv/../usr/bin'))
+            self.assertFalse(General._path_dir_is_root_safe('/nowhere'))
+            self.assertFalse(General._path_dir_is_root_safe('usr/bin'))
+            # A sticky parent cannot have root's entry replaced, but a
+            # sticky PATH entry itself takes anyone's new files
+            self.assertTrue(
+                General._path_dir_is_root_safe('/nix/store/sw/bin'))
+            self.assertFalse(General._path_dir_is_root_safe('/nix/store'))
+            self.assertFalse(General._path_dir_is_root_safe('/nix/store/.'))
+            self.assertFalse(General._path_dir_is_root_safe('/tmp'))
+
+    @common.skipIfWindows
+    def test_path_is_root_safe_regular_file(self):
+        """Root checks the library symlink and its target, not just its parent."""
+        root_dir = mock.Mock(st_uid=0, st_gid=0, st_mode=0o40755)
+        root_link = mock.Mock(st_uid=0, st_gid=0, st_mode=0o120777)
+        root_file = mock.Mock(st_uid=0, st_gid=0, st_mode=0o100644)
+        writable_file = mock.Mock(st_uid=0, st_gid=501, st_mode=0o100664)
+        user_dir = mock.Mock(st_uid=501, st_gid=501, st_mode=0o40755)
+        tree = {'/': root_dir, '/lib': root_dir, '/lib/safe': root_link,
+                '/lib/unsafe': root_link, '/lib/real': root_file,
+                '/lib/writable': writable_file, '/user': user_dir}
+        links = {'/lib/safe': 'real', '/lib/unsafe': '/user/../lib/real'}
+        with mock.patch('os.lstat', side_effect=tree.__getitem__), \
+                mock.patch('os.readlink', side_effect=links.__getitem__):
+            self.assertTrue(General._path_is_root_safe(
+                '/lib/safe', regular_file=True))
+            self.assertFalse(General._path_is_root_safe(
+                '/lib/unsafe', regular_file=True))
+            self.assertFalse(General._path_is_root_safe(
+                '/lib/writable', regular_file=True))
+            self.assertFalse(General._path_is_root_safe(
+                '/lib', regular_file=True))
 
     @common.skipIfWindows
     def test_run_external_nowait_sanitizes_env_when_called_directly(self):

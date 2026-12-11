@@ -390,27 +390,53 @@ class System(Cleaner):
             if IS_MAC:
                 dirnames.insert(0, os.path.expanduser("~/Library/Caches/"))
             for dirname in dirnames:
+                # The user may have linked the cache elsewhere on purpose
+                top = FileUtilities.pin_home_top(dirname)
+                if top is None:
+                    logger.info('not walking a link: %s', dirname)
+                    continue
                 # Filesystems mounted below it may hold more than cache
                 for filename in children_in_directory(dirname, True,
                                                       same_device=True):
                     if not self.whitelisted(filename):
-                        yield Command.Delete(filename)
+                        yield Command.Delete(filename, top=top)
 
         # custom
         if 'custom' == option_id:
             for (c_type, c_path) in options.get_custom_paths():
+                # As root, relative to a root-owned ancestor: the user
+                # owning the directories in between may relink them
+                anchor = FileUtilities.root_owned_anchor(c_path)
+                parent_top = anchor
+                if anchor is None and IS_WINDOWS:
+                    # The parent lock judges the path from the folder the
+                    # user named, so a junction above it is their business
+                    parent_top = FileUtilities.pin_top(
+                        os.path.dirname(c_path), follow=True)
                 if 'file' == c_type:
                     if os.path.lexists(c_path):
-                        yield Command.Delete(c_path)
+                        yield Command.Delete(c_path, top=parent_top)
                 elif 'folder' == c_type:
-                    if not os.path.lexists(c_path):
-                        continue
+                    # A link at the configured path is deleted as itself,
+                    # not walked, regardless of who runs the cleaner.
                     # Like a shredded folder, a protected one is not walked
                     # pylint: disable-next=protected-access
-                    if not FileUtilities._is_system_critical_posix(c_path):
+                    protected = FileUtilities._is_system_critical_posix(c_path)
+                    top = None
+                    if not protected:
+                        if anchor is not None:
+                            top = FileUtilities.pin_home_top(c_path)
+                        else:
+                            top = FileUtilities.pin_top(c_path)
+                    if top is not None and anchor is not None:
+                        for path, _st in FileUtilities.children_below(
+                                c_path, True, top=anchor):
+                            yield Command.Delete(path, top=anchor)
+                    elif top is not None:
                         for path in children_in_directory(c_path, True):
-                            yield Command.Delete(path)
-                    yield Command.Delete(c_path)
+                            yield Command.Delete(path, top=top)
+                    if os.path.lexists(c_path):
+                        yield Command.Delete(c_path, top=parent_top)
                 else:
                     raise RuntimeError(
                         f'custom folder has invalid type {c_type}')
@@ -419,19 +445,24 @@ class System(Cleaner):
         if IS_POSIX and not IS_MAC and 'desktop_entry' == option_id:
             for path in MENU_DIRS:
                 dirname = os.path.expanduser(path)
+                top = FileUtilities.pin_home_top(dirname)
+                if top is None:
+                    logger.info('not walking a link: %s', dirname)
+                    continue
                 for filename in children_in_directory(dirname, False):
                     # pylint: disable-next=possibly-used-before-assignment
                     if filename.endswith('.desktop') and Unix.is_broken_xdg_desktop(filename):
-                        yield Command.Delete(filename)
+                        yield Command.Delete(filename, top=top)
 
         # unwanted locales
         if IS_POSIX and not IS_MAC and 'localizations' == option_id:
             for path in Unix.locales.localization_paths(locales_to_keep=options.get_languages()):
                 # A symlinked locale directory points at a locale that may be
                 # on the keep list, so delete the link without its contents.
-                if FileUtilities.is_normal_directory(path):
+                top = FileUtilities.pin_top(path)
+                if top is not None:
                     for f in FileUtilities.children_in_directory(path, True):
-                        yield Command.Delete(f)
+                        yield Command.Delete(f, top=top)
                 yield Command.Delete(path)
 
         # Windows logs
@@ -524,23 +555,32 @@ class System(Cleaner):
                 '~/snap/*/*/.local/share/recently-used.xbel']
             for path1 in xbel_pathnames:
                 for path2 in glob.iglob(os.path.expanduser(path1)):
-                    if os.path.lexists(path2):
-                        yield Command.Shred(path2)
+                    if not os.path.lexists(path2):
+                        continue
+                    top = FileUtilities.pin_home_top(os.path.dirname(path2))
+                    if top is None:
+                        logger.info('not shredding through a link: %s', path2)
+                        continue
+                    yield Command.Shred(path2, top=top)
             if gtk_may_be_available():
                 # Use the Function to skip when in preview mode
                 yield Command.Function(None, gtk_purge_items, _('Recent documents list'))
 
         if IS_POSIX and 'rotated_logs' == option_id:
-            for path in Unix.rotated_logs():
-                yield Command.Delete(path)
+            top = FileUtilities.pin_system_top('/var/log')
+            for path in Unix.rotated_logs() if top is not None else ():
+                yield Command.Delete(path, top=top)
 
         # temporary files
         if IS_POSIX and 'tmp' == option_id:
             dirnames = ['/tmp', '/var/tmp']
             for dirname in dirnames:
+                top = FileUtilities.pin_system_top(dirname)
+                if top is None:
+                    continue
                 # Others can swap in links, and mounts below are not tmp files
                 for path, st in FileUtilities.children_below(
-                        dirname, same_device=True):
+                        dirname, same_device=True, top=top):
                     # is_open() resolves the path and rescans /proc, so leave
                     # it until the cheaper tests have had a chance to reject.
                     ok = stat.S_ISREG(st.st_mode) and \
@@ -548,7 +588,7 @@ class System(Cleaner):
                         not self.whitelisted(path) and \
                         not FileUtilities.openfiles.is_open(path)
                     if ok:
-                        yield Command.Delete(path, top=dirname)
+                        yield Command.Delete(path, top=top)
 
         # temporary files
         if IS_WINDOWS and 'tmp' == option_id:
@@ -562,6 +602,11 @@ class System(Cleaner):
                                         re.IGNORECASE)
             gdbus_nonce_max_age_seconds = 7 * 24 * 60 * 60  # 7 days
             for dirname in dirnames:
+                # The user may have moved the folder behind a junction
+                top = FileUtilities.pin_home_top(dirname)
+                if top is None:
+                    logger.info('not walking a link: %s', dirname)
+                    continue
                 low = os.path.join(dirname, 'low')
                 for filename in children_in_directory(dirname, True):
                     if path_equal(low, filename, case_sensitive=False):
@@ -573,7 +618,7 @@ class System(Cleaner):
                             continue
                         if age < gdbus_nonce_max_age_seconds:
                             continue
-                    yield Command.Delete(filename)
+                    yield Command.Delete(filename, top=top)
 
         # trash
         if IS_POSIX and 'trash' == option_id:
@@ -846,11 +891,20 @@ class CustomFileAction(Action.ActionProvider):
                 yield Command.Shred(path)
                 continue
             # Like delete(), shred a link or junction, not its target
-            # pylint: disable-next=protected-access
-            if stat.S_ISDIR(FileUtilities._file_type(path) or 0):
+            anchor = FileUtilities.root_owned_anchor(path)
+            parent_top = anchor
+            if anchor is None and IS_WINDOWS:
+                parent_top = FileUtilities.pin_top(
+                    os.path.dirname(path), follow=True)
+            top = FileUtilities.pin_top(path)
+            if top is not None and anchor is not None:
+                for child, _st in FileUtilities.children_below(
+                        path, True, top=anchor):
+                    yield Command.Shred(child, top=anchor)
+            elif top is not None:
                 for child in children_in_directory(path, True):
-                    yield Command.Shred(child)
-            yield Command.Shred(path)
+                    yield Command.Shred(child, top=top)
+            yield Command.Shred(path, top=parent_top)
 
 
 def create_simple_cleaner(paths):

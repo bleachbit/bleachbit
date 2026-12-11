@@ -188,66 +188,124 @@ def fitrim(pathname):
 
 def sync():
     """Flush file system buffers. sync() is different than fsync()"""
-    if IS_LINUX:
-        rc = ctypes.cdll.LoadLibrary('libc.so.6').sync()
-        if 0 != rc:
-            logger.error('sync() returned code %d', rc)
-    elif IS_MAC:
-        # On macOS, sync() is in libSystem.B.dylib
-        libc = ctypes.cdll.LoadLibrary('libSystem.B.dylib')
-        libc.sync()
+    if IS_LINUX or IS_MAC:
+        # dlopen() of a bare name searches the working directory on macOS
+        os.sync()
     elif IS_WINDOWS:
         # pylint: disable=protected-access
         ctypes.cdll.LoadLibrary('msvcrt.dll')._flushall()
+
+
+def _make_writable(path, dir_fd, error):
+    """chmod a shred target through a descriptor, so a link swapped in
+    is not followed; error is what the open raised"""
+    try:
+        # O_NONBLOCK: a FIFO swapped in must not hang the open
+        chmod_fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW |
+                           getattr(os, 'O_NONBLOCK', 0), dir_fd=dir_fd)
+    except OSError:
+        # Not readable either: fchmodat() without following a link
+        try:
+            os.chmod(path, 0o200, dir_fd=dir_fd, follow_symlinks=False)
+        except (NotImplementedError, ValueError):
+            raise error from None
+        return
+    try:
+        st = os.fstat(chmod_fd)
+        # A link swapped in shares its inode with another name: refuse
+        # like wipe_write() does instead of stripping its read bits
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+            raise error
+        os.chmod(chmod_fd, 0o200)  # user write only
+    finally:
+        os.close(chmod_fd)
+
+
+def _data_extents(fd, st):
+    """Return the (start, end) ranges of a regular file that hold data
+
+    Zeros into the holes of a sparse file could fill the disk. Where the
+    file system cannot tell, or the data sits elsewhere (compressed on
+    macOS), the whole file counts.
+    """
+    size = st.st_size
+    if size == 0:
+        return []
+    if not hasattr(os, 'SEEK_DATA') or \
+            getattr(st, 'st_flags', 0) & getattr(stat, 'UF_COMPRESSED', 0):
+        return [(0, size)]
+    extents = []
+    offset = 0
+    try:
+        while offset < size:
+            try:
+                start = os.lseek(fd, offset, os.SEEK_DATA)
+            except OSError as e:
+                if e.errno == errno.ENXIO:
+                    # Only a hole up to the end
+                    break
+                raise
+            end = min(os.lseek(fd, start, os.SEEK_HOLE), size)
+            extents.append((start, end))
+            offset = end
+    except OSError:
+        # Not supported here, as on WSL 1
+        return [(0, size)]
+    return extents
 
 
 def wipe_write(path, dir_fd=None):
     """Overwrite a file's contents with zeros without truncating it.
 
     Return the open file handle; the caller must close it."""
-    from bleachbit.FileUtilities import getsize, _islink, _open_nofollow_fd
+    from bleachbit.FileUtilities import (
+        getsize, _islink, _open_nofollow_fd, _remove_windows_readonly)
     size = getsize(path, dir_fd)
-    # O_TRUNC would free the blocks before any zeros land on them
-    flags = os.O_WRONLY
+    # O_TRUNC would free the blocks before any zeros land on them, and
+    # O_NONBLOCK keeps a FIFO swapped in from hanging the open
+    flags = os.O_WRONLY | getattr(os, 'O_NONBLOCK', 0)
     try:
         fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
     except OSError as e:
-        # Only retry on a genuine permission error; a symlink also raises
-        # EACCES here, and chmod() on a symlink path follows it, which
-        # would mutate an attacker-controlled target's permissions.
-        if e.errno == errno.EACCES and not _islink(path, dir_fd):
-            if dir_fd is None:
-                os.chmod(path, 0o200)  # user write only
-            else:
-                # Through a descriptor, so a link swapped in is not followed
-                try:
-                    chmod_fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW,
-                                       dir_fd=dir_fd)
-                except OSError:
-                    # Not readable either: fchmodat() without following a link
-                    try:
-                        os.chmod(path, 0o200, dir_fd=dir_fd,
-                                 follow_symlinks=False)
-                    except (NotImplementedError, ValueError):
-                        raise e from None
-                else:
-                    try:
-                        os.chmod(chmod_fd, 0o200)  # user write only
-                    finally:
-                        os.close(chmod_fd)
-            fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
+        if IS_WINDOWS:
+            # A guard's refusal has no winerror. Only retry a Win32
+            # access denial, clearing read-only through a checked handle.
+            if getattr(e, 'winerror', None) != 5 or \
+                    not _remove_windows_readonly(path):
+                raise
         else:
-            raise
+            if e.errno != errno.EACCES or _islink(path, dir_fd):
+                raise
+            _make_writable(path, dir_fd, e)
+        fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
+    st = os.fstat(fd)
+    # Decide on what was opened, not on the name checked before
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISBLK(st.st_mode)) or \
+            stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+        os.close(fd)
+        raise OSError(errno.EACCES, 'refusing to overwrite', path)
+    extents = None
+    if stat.S_ISREG(st.st_mode):
+        size = st.st_size
+        extents = _data_extents(fd, st)
+    if IS_POSIX:
+        fcntl.fcntl(fd, fcntl.F_SETFL,
+                    fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
     f = os.fdopen(fd, 'wb')
     try:
-        if stat.S_ISBLK(os.fstat(fd).st_mode):
+        if stat.S_ISBLK(st.st_mode):
             # getsize() is 0 for a device node, such as a swap partition
             size = f.seek(0, os.SEEK_END)
             f.seek(0)
+        if extents is None:
+            extents = [(0, size)]
         blanks = memoryview(ZERO_FILL_BUFFER)
-        while size > 0:
-            f.write(blanks[:min(size, WRITE_BUF_SIZE)])
-            size -= WRITE_BUF_SIZE
+        for start, end in extents:
+            f.seek(start)
+            size = end - start
+            while size > 0:
+                f.write(blanks[:min(size, WRITE_BUF_SIZE)])
+                size -= WRITE_BUF_SIZE
         f.flush()  # flush to OS buffer
         os.fsync(f.fileno())  # force write to disk
     except BaseException:
@@ -274,7 +332,7 @@ def wipe_contents(path, dir_fd=None):
         from bleachbit.WindowsWipe import file_wipe, UnsupportedFileSystemError
         from bleachbit.FileUtilities import pywinerror
         try:
-            file_wipe(path)
+            file_wipe(path, truncate=True)
         except pywinerror as e:
             # 32=The process cannot access the file because it is being used by another process.
             # 33=The process cannot access the file because another process has
@@ -284,17 +342,8 @@ def wipe_contents(path, dir_fd=None):
                 raise
             # Try to truncate the file. This makes the behavior consistent
             # with Linux and with Windows when IsUserAdmin=False.
-            if os.path.islink(path):
-                logger.debug('refusing to truncate a link: %s', path)
-            else:
-                try:
-                    with open(path, 'wb') as f:
-                        truncate_f(f)
-                except IOError as e2:
-                    if errno.EACCES == e2.errno:
-                        # Common when the file is locked
-                        # Errno 13 Permission Denied
-                        pass
+            from bleachbit.FileUtilities import _truncate_locked_file
+            _truncate_locked_file(path)
             # translate exception to mark file to deletion in Command.py
             # WindowsError is a real builtin, reachable only under IS_WINDOWS.
             # pylint: disable-next=undefined-variable
@@ -304,16 +353,7 @@ def wipe_contents(path, dir_fd=None):
                 _('There was at least one file on a file system that does not support advanced overwriting.'), UserWarning)
             f = wipe_write(path)
         else:
-            # The wipe succeeded and already overwrote the file in place.
-            # Reopen with 'wb' to truncate it to zero. Re-check for a link:
-            # file_wipe() checked before the wipe, so one could have been
-            # planted since.
-            if os.path.islink(path):
-                raise OSError(
-                    errno.EACCES, 'refusing to truncate a link', path)
-            # f is closed by the try/finally below.
-            # pylint: disable-next=consider-using-with
-            f = open(path, 'wb')
+            return
     else:
         f = wipe_write(path, dir_fd)
     try:
@@ -351,8 +391,12 @@ def wipe_name(pathname1, dir_fd=None):
         if _lexists(pathname2, dir_fd):
             continue
         try:
-            os.rename(pathname1, pathname2,
-                      src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            if IS_WINDOWS:
+                # Through a handle checked against the parent lock
+                bleachbit.Windows.rename_in_place(pathname1, pathname2)
+            else:
+                os.rename(pathname1, pathname2,
+                          src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
             break
         except OSError as e:
             if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):

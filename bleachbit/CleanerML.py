@@ -12,6 +12,7 @@ Create cleaners from CleanerML (markup language)
 # standard library
 import logging
 import os
+import re
 import sys
 import time
 import xml.etree.ElementTree
@@ -20,7 +21,8 @@ import xml.etree.ElementTree
 import bleachbit
 from bleachbit import IS_POSIX, IS_WINDOWS
 from bleachbit.Action import ActionProvider
-from bleachbit.FileUtilities import expand_glob_join, listdir
+from bleachbit.FileUtilities import (
+    expand_glob_join, listdir, open_for_overwrite)
 from bleachbit.General import boolstr_to_bool
 from bleachbit.General import os_match as general_os_match
 from bleachbit.General import reject_xml_dtd
@@ -248,7 +250,7 @@ class CleanerML:
 
     def handle_cleaner(self, cleaner):
         """<cleaner> element"""
-        self.cleaner.id = cleaner.attrib.get('id', '')
+        self.cleaner.id = _checked_id(cleaner.attrib.get('id', ''))
         if not self.os_match(cleaner.attrib.get('os', '')):
             return
 
@@ -310,7 +312,7 @@ class CleanerML:
         """<option> element"""
         if not self.os_match(option.attrib.get('os', '')):
             return
-        self.option_id = option.attrib.get('id', '')
+        self.option_id = _checked_id(option.attrib.get('id', ''))
         self.option_description = None
         self.option_name = None
 
@@ -505,6 +507,16 @@ def is_trusted_cleaner(pathname):
     return False
 
 
+_ID_RE = re.compile(r'[A-Za-z0-9_.-]*')
+
+
+def _checked_id(value):
+    """Return a cleaner or option id, which becomes a configuration key"""
+    if not _ID_RE.fullmatch(value):
+        raise RuntimeError(f'invalid id: {value!r}')
+    return value
+
+
 def load_cleaners(cb_progress=lambda x: None, allow_local=True):
     """Scan for CleanerML and load them
 
@@ -559,8 +571,9 @@ def load_cleaners(cb_progress=lambda x: None, allow_local=True):
 def pot_fragment(msgid, pathname, translators=None):
     """Create a string fragment for generating .pot files"""
     msgid = msgid.replace('"', '\\"')  # escape quotation mark
+    msgid = msgid.replace('\n', '\\n')  # a raw newline would end the entry
     if translators:
-        translators = f"#. {translators}\n"
+        translators = f"#. {' '.join(translators.split())}\n"
     else:
         translators = ""
     pathname = pathname.replace('\\', '/')
@@ -579,8 +592,13 @@ def create_pot():
     Paths and newlines are normalized to Unix style.
     """
 
-    with open('../po/cleanerml.pot', 'w', encoding='utf-8', newline='\n') as f:
-        for pathname in listdir('../cleaners'):
+    if hasattr(os, 'geteuid') and os.geteuid() == 0:
+        raise RuntimeError('--pot is a developer option, not for root')
+    # Relative to the source tree, not to the working directory
+    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    pot = os.path.join(base, 'po', 'cleanerml.pot')
+    with open_for_overwrite(pot, encoding='utf-8', newline='\n') as f:
+        for pathname in listdir(os.path.join(base, 'cleaners')):
             if not pathname.lower().endswith(".xml"):
                 continue
             strings = []
@@ -591,5 +609,7 @@ def create_pot():
             except Exception:
                 logger.exception(_("Error reading cleaner: %s"), pathname)
                 continue
+            # As the .po files reference it, not by this checkout's path
+            ref = '../cleaners/' + os.path.basename(pathname)
             for (string, translators) in strings:
-                f.write(pot_fragment(string, pathname, translators))
+                f.write(pot_fragment(string, ref, translators))

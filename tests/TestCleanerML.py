@@ -130,23 +130,43 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                  if option_id == 'memory' for path in action.get_paths()]
         self.assertEqual([memory, os.path.dirname(memory)], paths)
 
+    def test_pot_fragment_one_line(self):
+        """A newline in a string or a translator note cannot add a .pot line"""
+        fragment = pot_fragment('a\nb "c"', 'x.xml', 'note\nmore')
+        self.assertEqual(fragment,
+                         '#. note more\n#: x.xml\nmsgid "a\\nb \\"c\\""\n'
+                         'msgstr ""\n\n')
+
+    @common.skipIfWindows
+    def test_create_pot_refuses_root(self):
+        """create_pot() is a developer option, not for root"""
+        with mock.patch('os.geteuid', return_value=0):
+            with self.assertRaises(RuntimeError):
+                create_pot()
+
     def test_create_pot(self):
         """Unit test for create_pot()"""
         os.chdir('po')
         try:
             create_pot()
+            with open('cleanerml.pot', encoding='utf-8') as f:
+                refs = [line for line in f if line.startswith('#: ')]
         finally:
             os.chdir('..')
+        self.assertTrue(refs)
+        for ref in refs:
+            self.assertTrue(ref.startswith('#: ../cleaners/'), ref)
 
     def test_default_vars_windows_system(self):
         """Unit test WindowsSystem in default_vars()"""
         env = {
-            'WinDir': r'C:\Windows',
             'ProgramFiles': r'C:\Program Files (x86)',
             'ProgramW6432': r'C:\Program Files',
         }
         with mock.patch('bleachbit.CleanerML.IS_WINDOWS', True), \
                 mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch('bleachbit.Windows.get_system_windows_directory',
+                           return_value=r'C:\Windows'), \
                 mock.patch('bleachbit.Windows.ARCH_BITS', 32):
             variables = default_vars()
         self.assertEqual(
@@ -255,6 +275,28 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     list(load_cleaners())
                 self.assertEqual(
                     'system', Cleaner.backends['test_same_id'].name)
+
+    def test_load_cleaners_bad_id(self):
+        """A cleaner whose id cannot be a configuration key is skipped"""
+        xml_str = ('<cleaner id="{cid}"><label>L</label>'
+                   '<option id="o"><label>O</label><description>D</description>'
+                   '<action command="delete" search="file" path="{base}/none"/>'
+                   '</option></cleaner>')
+        self.addCleanup(Cleaner.backends.pop, 'test_good_id', None)
+        base = self.mkdtemp(prefix='bleachbit-cleanerml-bad-id')
+        personal = self.mkdir(os.path.join(base, 'personal'))
+        os.chmod(personal, 0o700)
+        for name, cid in (('bad.xml', 'a=b'), ('good.xml', 'test_good_id')):
+            fn = os.path.join(personal, name)
+            self.write_file(fn, text=xml_str.format(cid=cid, base=base))
+            os.chmod(fn, 0o600)
+        with mock.patch.multiple(bleachbit, personal_cleaners_dir=personal,
+                                 system_cleaners_dir=os.path.join(base, 'x'),
+                                 local_cleaners_dir=None), \
+                self.assertLogs('bleachbit.CleanerML', level='ERROR'):
+            list(load_cleaners())
+        self.assertIn('test_good_id', Cleaner.backends)
+        self.assertNotIn('a=b', Cleaner.backends)
 
     def test_load_cleaners_invalid_utf8(self):
         """Unit test for load_cleaners() with invalid UTF-8 encoding"""

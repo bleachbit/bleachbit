@@ -14,12 +14,13 @@ import os
 import subprocess
 import sys
 import unittest
+from types import ModuleType
 from unittest import mock
 
 from tests.common import pytest
 
 from tests import common
-from bleachbit import IS_WINDOWS
+from bleachbit import IS_BSD, IS_LINUX, IS_WINDOWS
 from bleachbit.General import get_executable
 from bleachbit.GtkShim import (
     _build_error_html,
@@ -304,6 +305,43 @@ print('OK')
 
 class GtkAvailabilityTestCase(unittest.TestCase):
     """Test actual and preflight GTK availability states."""
+
+    @unittest.skipUnless(IS_LINUX or IS_BSD, 'requires Linux or BSD')
+    def test_session_bus_address_at_gtk_import(self):
+        """Root on Linux and BSD must ignore the session bus before GTK initializes."""
+        import bleachbit.GtkShim as shim
+
+        def get_library(name):
+            if name == 'Gtk':
+                # Record the address at the point GTK would initialize.
+                return os.environ.get('DBUS_SESSION_BUS_ADDRESS')
+            raise AttributeError(name)
+
+        repository = ModuleType('gi.repository')
+        repository.__getattr__ = get_library
+        for library in ('Gdk', 'Gio', 'GLib', 'GObject'):
+            setattr(repository, library, mock.Mock())
+        address = 'unix:path=/run/user/1000/bus'
+        for euid, inherited, expected in (
+            (0, address, 'disabled:'),
+            (0, None, 'disabled:'),
+            (1000, address, address),
+        ):
+            with self.subTest(euid=euid, inherited=inherited):
+                gtk_modules = {}
+                with mock.patch.object(os, 'geteuid', return_value=euid), \
+                        mock.patch.dict(os.environ), \
+                        mock.patch.dict(sys.modules, {'gi.repository': repository}), \
+                        mock.patch.multiple(shim, gi=mock.Mock(),
+                                            _gtk_preconditions_met=True, _gtk_modules=gtk_modules):
+                    if inherited is None:
+                        os.environ.pop('DBUS_SESSION_BUS_ADDRESS', None)
+                    else:
+                        os.environ['DBUS_SESSION_BUS_ADDRESS'] = inherited
+                    # pylint: disable-next=protected-access
+                    imported = shim._import_gtk_libraries()
+                    self.assertEqual(imported, (True, None))
+                self.assertEqual(gtk_modules['Gtk'], expected)
 
     def test_require_gtk_reports_deferred_import_failure(self):
         """A deferred import failure raises RuntimeError and reports the reason."""

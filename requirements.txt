@@ -1,7 +1,9 @@
 # These are universal dependencies.
 
-# On Windows with 32-bit Python if you do not wish to build from source,
-# then use psutils==7.1.1.
+# psutil 7.1.2 stopped publishing 32-bit Windows wheels. On Windows the
+# 32-bit GTK build installs a reproducibly built wheel instead of compiling
+# from source: windows/python-gtk3-install.ps1 enforces that this pin
+# matches the wheel version.
 psutil==7.2.2 # avoid cleaning application that is running
 # Use requests to check for application updates and download winapp2.ini
 # requests 2.33.0 requires Python >=3.10

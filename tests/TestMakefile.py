@@ -174,7 +174,9 @@ class MakefileTestCase(common.BleachbitTestCase):
         with open(launcher_fn, encoding='utf-8') as f:
             shebang = f.readline().rstrip('\n')
         self.assertTrue(shebang.startswith('#!/'), shebang)
-        interpreter = shebang[2:]
+        # -s keeps root from loading the user site-packages under sudo
+        self.assertTrue(shebang.endswith(' -s'), shebang)
+        interpreter = shebang[2:-3]
         self.assertNotEqual(os.path.basename(interpreter), 'env', shebang)
         self.assertTrue(os.path.isfile(interpreter), shebang)
         with open(launcher_fn, encoding='utf-8') as f:
@@ -210,7 +212,8 @@ class MakefileTestCase(common.BleachbitTestCase):
                   encoding='utf-8') as f:
             shebang = f.readline().rstrip('\n')
         self.assertTrue(shebang.startswith('#!/'), shebang)
-        self.assertTrue(os.path.isfile(shebang[2:]), shebang)
+        self.assertTrue(shebang.endswith(' -s'), shebang)
+        self.assertTrue(os.path.isfile(shebang[2:-3]), shebang)
 
         # written as given: no sed replacement, and no shell expansion.
         # make expands a command-line value, so a literal $ takes $$ there
@@ -225,7 +228,7 @@ class MakefileTestCase(common.BleachbitTestCase):
             self.assertEqual(rc, 0, stderr)
             with open(os.path.join(odd_tgt_dir, 'usr/local/bin/bleachbit'),
                       encoding='utf-8') as f:
-                self.assertEqual(f.readline(), f'#!{odd_python}\n')
+                self.assertEqual(f.readline(), f'#!{odd_python} -s\n')
 
         # the launcher is staged in bindir, never in TMPDIR, and cleaned up
         stage_tgt_dir = os.path.join(self.tempdir, 'install-stage')

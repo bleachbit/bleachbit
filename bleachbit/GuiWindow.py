@@ -483,7 +483,127 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         """Return True unless expert mode turned the confirmation off"""
         return options.get("delete_confirmation") or not options.get('expert_mode')
 
+    # Application-defined Gtk.Dialog response IDs for the dialog shown
+    # when the settings could not be read.
+    _RESPONSE_RESET_SETTINGS = 1
+    _RESPONSE_CLEAN_FOR_NOW = 2
+
+    def _build_read_error_dialog(self):
+        """Build the modal dialog shown when settings could not be read"""
+        dialog = Gtk.Dialog(
+            # TRANSLATORS: Title of the dialog shown when the settings
+            # file could not be read and the user tries to clean.
+            title=_("Settings could not be read"),
+            transient_for=self,
+            modal=True,
+            destroy_with_parent=True)
+        dialog.set_default_size(420, -1)
+
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                       homogeneous=False, spacing=10)
+        vbox.set_border_width(12)
+
+        notice = Gtk.Label(
+            # TRANSLATORS: "Keep list" is the Preferences page for files and
+            # folders to preserve. Use the translations of "_Reset settings"
+            # and "_Clean for now", but leave out their shortcut underscores.
+            label=_("BleachBit could not read the settings file, so cleaning "
+                    "is paused.\n\n"
+                    "If you added files or folders to your keep list (items "
+                    "to never delete), cleaning now may delete them. If you "
+                    "never set up a keep list, this warning does not apply "
+                    "to you.\n\n"
+                    'Click the "Reset settings" button to rename the current '
+                    "settings file and restore the defaults. This does not "
+                    "start cleaning.\n\n"
+                    'Click the "Clean for now" button to allow cleaning for '
+                    "this session without resetting your settings. Defaults "
+                    "apply to settings that could not be read. If the "
+                    "file is still unreadable after you restart BleachBit, "
+                    "this warning will appear the next time you try to clean.\n\n"
+                    "If you repair the settings file yourself, restart "
+                    "BleachBit to load it."))
+        notice.set_line_wrap(True)
+        vbox.pack_start(notice, False, True, 0)
+
+        detail = Gtk.Label(
+            label="%s: %s" % (bleachbit.options_file, options.read_error))
+        detail.set_line_wrap(True)
+        detail.set_selectable(True)
+        vbox.pack_start(detail, False, True, 0)
+
+        dialog.get_content_area().pack_start(vbox, False, True, 0)
+        dialog.get_content_area().set_spacing(10)
+
+        dialog.add_button(GuiBasic.CANCEL_BUTTON_LABEL,
+                          Gtk.ResponseType.CANCEL)
+        dialog.add_button(
+            # TRANSLATORS: Button that restores defaults and keeps the old
+            # settings file under a new name. The underscore marks a shortcut key.
+            _("_Reset settings"), self._RESPONSE_RESET_SETTINGS)
+        dialog.add_button(
+            # TRANSLATORS: Button that allows cleaning for the current session
+            # without resetting settings. The underscore marks a shortcut key.
+            _("_Clean for now"), self._RESPONSE_CLEAN_FOR_NOW)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        dialog.show_all()
+        return dialog
+
+    def _reset_settings_after_read_error(self):
+        """Move the unreadable settings aside and report the outcome"""
+        try:
+            bad_file = options.reset()
+        except OSError as e:
+            logger.exception('Error resetting settings')
+            self.show_infobar(
+                # TRANSLATORS: %s is the error that prevented the reset.
+                _("Could not reset the settings: %s") % e,
+                Gtk.MessageType.ERROR)
+            return
+        if options.read_error:
+            self.show_infobar(
+                # TRANSLATORS: %s is the error from reading the settings
+                # after attempting a reset.
+                _("Could not read the settings file after the reset: %s")
+                % options.read_error,
+                Gtk.MessageType.ERROR)
+            return
+        if bad_file:
+            self.show_infobar(
+                # TRANSLATORS: %s is the new path of the previous settings file.
+                _("Settings were reset to the default values. The previous "
+                  "settings file was renamed to:\n%s") % bad_file,
+                Gtk.MessageType.INFO)
+        else:
+            self.show_infobar(
+                # TRANSLATORS: Reset confirmation when there was no previous
+                # settings file to rename.
+                _("Settings were reset to the default values."),
+                Gtk.MessageType.INFO)
+
+    def _resolve_settings_read_error(self):
+        """Ask how to proceed when the settings could not be read.
+
+        Returns True only when cleaning may proceed now.
+        """
+        if not options.read_error:
+            return True
+        dialog = self._build_read_error_dialog()
+        response = dialog.run()
+        dialog.destroy()
+        if response == self._RESPONSE_CLEAN_FOR_NOW:
+            # Session-only: the question comes back on the next start.
+            options.read_error = None
+            return True
+        if response == self._RESPONSE_RESET_SETTINGS:
+            # Unblocks future cleans, but does not start this one.
+            self._reset_settings_after_read_error()
+        return False
+
     def _confirm_delete(self, mention_preview, shred_settings=False):
+        if not self._resolve_settings_read_error():
+            return False
         if self._delete_confirmation_required():
             return GuiBasic.delete_confirmation_dialog(self, mention_preview, shred_settings=shred_settings)
         return True
@@ -523,12 +643,16 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         5. Shred application settings and quit.
         6. Integration with the Windows Explorer context menu.
 
-        When shred_settings=True, the caller checks if the user confirmed to delete,
-        so return True or False, depending on the user's confirmation.
+        When shred_settings=True, return whether the deletion worker was queued.
 
         Otherwise, return False to remove from idle queue.
         """
         if self.refuse_if_busy():
+            return False
+        # Resolve the read error before registering a temporary cleaner:
+        # the dialog runs a nested GTK main loop.
+        if options.read_error and (
+                not self._resolve_settings_read_error() or self.refuse_if_busy()):
             return False
         # create a temporary cleaner object
         backends['_gui'] = Cleaner.create_simple_cleaner(paths)
@@ -537,7 +661,9 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         # If no confirmation is requested, skip the preview.
         if self._delete_confirmation_required():
-            self.preview_or_run_operations(False, operations)
+            if not self.preview_or_run_operations(False, operations):
+                backends.pop('_gui', None)
+                return False
             preview = self.worker
             # Set the pending flag before the confirmation dialog because
             # the dialog runs a nested GTK main loop in which the preview
@@ -566,7 +692,11 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         # Either confirmation was not required or user approved, so
         # continue with deletion.
-        self.preview_or_run_operations(True, operations)
+        if not self.preview_or_run_operations(True, operations):
+            # Clearing the clipboard can dispatch events that start a worker.
+            if self._worker_source is None:
+                backends.pop('_gui', None)
+            return False
         if shred_settings:
             # Exiting in worker_done() would skip the caller's config rebuild
             self._quit_after_worker = True
@@ -749,12 +879,12 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         return filtered
 
     def preview_or_run_operations(self, really_delete, operations=None):
-        """Preview operations or run operations (delete files)"""
+        """Queue a preview or deletion worker, returning whether it was queued"""
 
         assert isinstance(really_delete, bool)
         if self._worker_source is not None:
             self.refuse_if_busy()
-            return
+            return False
         from bleachbit import Worker
         self.start_time = None
         if not operations:
@@ -769,7 +899,12 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                 # the preview or clean button without selecting any cleaner options.
                 _("You must select an operation"),
                 Gtk.MessageType.ERROR)
-            return
+            return False
+        if really_delete and options.read_error:
+            # Backstop for destructive operations that skip the
+            # confirmation dialog, such as wiping empty space.
+            if not self._resolve_settings_read_error():
+                return False
         try:
             self.set_sensitive(False)
             self.textbuffer.set_text("")
@@ -779,17 +914,18 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             if not operations:
                 self.set_sensitive(True)
                 self.progressbar.hide()
-                return
+                return False
             self.worker = Worker.Worker(self, really_delete, operations)
         except Exception:
             logger.exception('Error in Worker()')
             self.set_sensitive(True)
             self.progressbar.hide()
-        else:
-            self.start_time = time.time()
-            self._worker_run = self.worker.run()
-            self._worker_source = GLib.idle_add(self._step_worker,
-                                                self._worker_run)
+            return False
+        self.start_time = time.time()
+        self._worker_run = self.worker.run()
+        self._worker_source = GLib.idle_add(self._step_worker,
+                                            self._worker_run)
+        return True
 
     def _step_worker(self, worker_run):
         """Run the worker up to its next yield"""

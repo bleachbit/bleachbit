@@ -92,6 +92,28 @@ class UpdateTestCase(common.BleachbitTestCase):
             mock_fetch.return_value = resp
             self.assertIsNone(check_updates(True, False, None, None))
 
+    def test_check_updates_winapp2_requires_hash(self):
+        """A winapp2 update without a full SHA-512 hash is ignored"""
+        good = 'a' * 128
+        for sha512, expected in (('', False), ('abc', False),
+                                 ('g' * 128, False), (good, True)):
+            xml_text = (f'<updates><winapp2 url="https://x/winapp2.ini" '
+                        f'sha512="{sha512}"/></updates>')
+            with self.subTest(sha512=sha512), \
+                    patch('bleachbit.Update.fetch_url') as mock_fetch, \
+                    patch('bleachbit.Update.update_winapp2') as mock_update:
+                resp = Mock()
+                resp.status_code = 200
+                resp.text = xml_text
+                resp.content = xml_text.encode()
+                mock_fetch.return_value = resp
+                self.assertEqual(check_updates(False, True, None, None), [])
+                if expected:
+                    mock_update.assert_called_once_with(
+                        'https://x/winapp2.ini', good, None, None)
+                else:
+                    mock_update.assert_not_called()
+
     def test_check_updates_encoding_declaration(self):
         """Update XML with an encoding declaration still parses"""
         xml_text = ('<?xml version="1.0" encoding="UTF-8"?>'

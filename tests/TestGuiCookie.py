@@ -77,7 +77,9 @@ class GuiCookieTestCase(common.BleachbitTestCase):
         with mock.patch('bleachbit.General.sudo_mode', return_value=True), \
                 mock.patch('bleachbit.General.chownself') as mock_chown:
             self.assertTrue(CookieManagerPane.save_changes(pane))
-            mock_chown.assert_called_once_with(filename, mock.ANY)
+            mock_chown.assert_called_once()
+            self.assertEqual(mock_chown.call_args[0][0], filename)
+            # Through the descriptor, not the name
             self.assertIsInstance(mock_chown.call_args[0][1], int)
             mock_chown.reset_mock()
             # Overwriting an existing file should not chown again
@@ -85,6 +87,20 @@ class GuiCookieTestCase(common.BleachbitTestCase):
             mock_chown.assert_not_called()
 
     @common.skipIfWindows
+    def test_save_changes_refuses_hard_link_as_root(self):
+        """save_changes() leaves a hard link at the keep list alone as root"""
+        target = self.write_file(
+            'cookie_keep_list_hard_target.json', text='["keepme.example"]')
+        linked = os.path.join(self.mkdtemp(), 'cookie_keep_list.json')
+        os.link(target, linked)
+        pane = self._fake_pane(linked, ['evil.example'])
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Options.root_owned_anchor',
+                           return_value=None):
+            self.assertFalse(CookieManagerPane.save_changes(pane))
+        with open(target, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), ['keepme.example'])
+
     def test_save_changes_refuses_raced_in_file(self):
         """A keep list that appears after the existence check is left alone"""
         dirname = self.mkdtemp()

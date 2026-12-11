@@ -17,6 +17,7 @@ import time
 import bleachbit
 from bleachbit import FileUtilities, IS_MAC
 from bleachbit.FileUtilities import SQLITE_BUSY_TIMEOUT
+from bleachbit.Options import _open_config_read
 from bleachbit.Special import (
     _sqlite_connect_readonly, _sqlite_uri, sqlite_table_exists)
 
@@ -181,8 +182,7 @@ def load_keep_list():
     path = os.path.join(bleachbit.options_dir, COOKIE_KEEP_LIST_FILENAME)
     domains = set()
     try:
-        # utf-8-sig accepts a BOM added by an editor
-        with open(path, 'r', encoding='utf-8-sig') as f:
+        with _open_config_read(path, errors=None) as f:
             data = json.load(f)
     except FileNotFoundError:
         return domains

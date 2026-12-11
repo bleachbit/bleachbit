@@ -320,6 +320,34 @@ class WorkerTestCase(common.BleachbitTestCase):
                 self.assertNotIn('Traceback', output)
                 self.assertEqual(worker.total_errors, 1)
 
+    @common.skipUnlessWindows
+    def test_directory_link_refusal_explains_why_file_was_skipped(self):
+        """A refused Windows junction is not reported as generic access denied"""
+        import _winapi
+
+        target = self.mkdtemp()
+        subdir = self.mkdir(os.path.join(target, 'subdir'))
+        junction = os.path.join(self.tempdir, 'junction')
+        _winapi.CreateJunction(target, junction)
+        for folder in (target, subdir):
+            with self.subTest(folder=folder):
+                file = self.write_file(os.path.join(folder, 'file'))
+                path = os.path.join(junction, os.path.relpath(file, target))
+                worker = Worker(CLI.CliCallback(), True, {'test': ['option1']})
+                with mock.patch('bleachbit.Windows._delete_parent_lock_needed',
+                                return_value=True), \
+                        self.assertLogs('bleachbit.Worker', 'ERROR') as cm:
+                    list(worker.execute(Command.Delete(path), 'test.option1'))
+                self.assertEqual(1, len(cm.records))
+                message = cm.records[0].getMessage()
+                self.assertIn(f'Skipped deleting {path}', message)
+                self.assertIn(
+                    "use the item's path in the target folder", message)
+                self.assertIsNone(cm.records[0].exc_info)
+                self.assertEqual(worker.total_errors, 1)
+                self.assertEqual(worker.total_deleted, 0)
+                self.assertExists(file)
+
     def test_DoesNotExist(self):
         """Test Worker using Action.DoesNotExistAction"""
         with self.assertLogs(level='ERROR') as log_context:
@@ -381,7 +409,15 @@ class WorkerTestCase(common.BleachbitTestCase):
     def test_Locked(self):
         """Test Worker using Action.LockedAction"""
         from win32com.shell import shell
-        if shell.IsUserAnAdmin():
+        from bleachbit import Windows
+        if not Windows.reboot_delete_allowed(self.tempdir):
+            # Under LocalLow, as in the low integrity CI job, the first
+            # attempt (locked) truncates and is skipped instead of being
+            # marked for deletion at reboot.
+            errors_expected = 0
+            bytes_expected = 0
+            total_deleted = 1
+        elif shell.IsUserAnAdmin():
             # If an admin, the first attempt, with locking, will mark for
             # delete (3 bytes), and the second attempt will actually delete
             # it (0 bytes, already truncated).
@@ -426,6 +462,14 @@ class WorkerTestCase(common.BleachbitTestCase):
         """Test Worker using Action.TruncateTestAction
         """
         self.action_test_helper('truncate.test', 0, 0, 4096, 2, 3, 2)
+
+    def test_refuses_to_clean_without_settings(self):
+        """A configuration that could not be read stops cleaning, not preview"""
+        from bleachbit.Options import options
+        with mock.patch.object(options, 'read_error', 'refusing to open'):
+            Worker(CLI.CliCallback(), False, {'test': ['option1']})
+            with self.assertRaisesRegex(RuntimeError, 'refusing to open'):
+                Worker(CLI.CliCallback(), True, {'test': ['option1']})
 
     def test_deep_scan(self):
         """Test for deep scan"""

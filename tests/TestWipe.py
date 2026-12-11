@@ -22,7 +22,7 @@ import psutil
 import bleachbit
 from bleachbit.FileUtilities import FilesystemInfo, get_filesystem_type
 from bleachbit.Options import options
-from bleachbit import IS_MAC, Wipe
+from bleachbit import IS_MAC, IS_WINDOWS, Wipe
 from bleachbit.Wipe import (
     detect_orphaned_wipe_files,
     sync,
@@ -171,6 +171,98 @@ class WipeTestCase(common.BleachbitTestCase):
         with open(target, 'rb') as f:
             self.assertEqual(f.read(), b'keepme' * 100)
 
+    def test_wipe_write_refuses_hard_link(self):
+        """wipe_write() judges the opened file, so a hard link is refused"""
+        target = self.write_file('wipe_hard_target', b'keepme' * 100)
+        link = os.path.join(self.tempdir, 'wipe_hard_link')
+        os.link(target, link)
+        with self.assertRaises(OSError):
+            wipe_write(link)
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme' * 100)
+
+    @common.skipIfWindows
+    def test_wipe_write_chmod_refuses_hard_link(self):
+        """The chmod retry must not strip a hard-linked file's mode bits"""
+        target = self.write_file('wipe_chmod_target', b'keepme' * 100)
+        link = os.path.join(self.tempdir, 'wipe_chmod_link')
+        os.link(target, link)
+        # Unwritable forces the _make_writable() path, which would chmod
+        # the inode shared with target
+        os.chmod(link, 0o400)
+        with self.assertRaises(OSError):
+            wipe_write(link)
+        self.assertEqual(os.stat(target).st_mode & 0o777, 0o400)
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme' * 100)
+
+    @common.skipIfWindows
+    def test_wipe_write_refuses_fifo(self):
+        """wipe_write() does not block on a FIFO swapped in"""
+        fifo = os.path.join(self.tempdir, 'wipe_fifo')
+        os.mkfifo(fifo)
+        with self.assertRaises(OSError):
+            wipe_write(fifo)
+
+    @common.skipIfWindows
+    def test_wipe_write_unwritable_fifo(self):
+        """wipe_write() does not block on an unwritable FIFO either"""
+        fifo = os.path.join(self.tempdir, 'wipe_fifo_ro')
+        os.mkfifo(fifo, 0o444)
+        with self.assertRaises(OSError):
+            wipe_write(fifo)
+
+    @common.skipIfWindows
+    def test_wipe_write_sparse(self):
+        """wipe_write() does not allocate the holes of a sparse file"""
+        filename = os.path.join(self.tempdir, 'wipe_sparse')
+        with open(filename, 'wb') as f:
+            f.truncate(64 * 1024 * 1024)
+        if os.stat(filename).st_blocks * 512 >= 64 * 1024 * 1024:
+            self.skipTest('no sparse files on this file system')
+        self._skip_without_seek_data(filename)
+        wipe_write(filename).close()
+        st = os.stat(filename)
+        self.assertEqual(st.st_size, 64 * 1024 * 1024)
+        self.assertLess(st.st_blocks * 512, 1024 * 1024)
+
+    def _skip_without_seek_data(self, filename):
+        """Skip where lseek() cannot find the data in a file"""
+        fd = os.open(filename, os.O_RDONLY)
+        try:
+            os.lseek(fd, 0, os.SEEK_HOLE)
+        except (AttributeError, OSError):
+            self.skipTest('no SEEK_HOLE on this file system')
+        finally:
+            os.close(fd)
+
+    @common.skipIfWindows
+    def test_wipe_write_data_after_hole(self):
+        """wipe_write() overwrites data that sits past a hole"""
+        filename = os.path.join(self.tempdir, 'wipe_hole_data')
+        with open(filename, 'wb') as f:
+            f.seek(4 * 1024 * 1024)
+            f.write(b'SECRET' * 100)
+        wipe_write(filename).close()
+        with open(filename, 'rb') as f:
+            f.seek(4 * 1024 * 1024)
+            self.assertEqual(f.read(), b'\x00' * 600)
+        self.assertEqual(os.path.getsize(filename), 4 * 1024 * 1024 + 600)
+
+    @common.skipUnlessWindows
+    def test_wipe_write_read_only_windows(self):
+        """wipe_write() clears the read-only attribute and overwrites"""
+        filename = self.write_file('wipe_write_read_only_win',
+                                   b'abcdefghij' * 100)
+        os.chmod(filename, stat.S_IREAD)
+        try:
+            wipe_write(filename).close()
+        finally:
+            os.chmod(filename, stat.S_IREAD | stat.S_IWRITE)
+        with open(filename, 'rb') as f:
+            contents = f.read()
+        self.assertEqual(contents, b'\x00' * 1000)
+
     @common.skipIfWindows
     def test_wipe_write_dir_fd_read_only(self):
         """wipe_write() with dir_fd changes the mode through a descriptor"""
@@ -238,20 +330,17 @@ class WipeTestCase(common.BleachbitTestCase):
         self.assertEqual(os.path.getsize(filename), 0)
 
     @common.skipUnlessWindows
-    def test_wipe_contents_windows_admin_reopen_refuses_symlink(self):
-        """wipe_contents() must not reopen a symlink after a successful wipe
-
-        On Windows when running as admin, a successful WindowsWipe.file_wipe()
-        is followed by a plain reopen to truncate the file to zero. That
-        reopen must not follow a symlink planted at the path in the meantime.
-        """
-        filename = self.write_file('wipe_contents_reopen', b'abc')
+    def test_wipe_contents_windows_admin_truncates_on_checked_handle(self):
+        """The advanced wipe truncates without reopening the file afterward."""
+        filename = self.write_file('wipe_contents_checked_handle', b'abc')
+        # The tiny file needs no extent movement. Do not open a raw volume.
         with mock.patch('bleachbit.Wipe.IsUserAnAdmin', return_value=True), \
-                mock.patch('bleachbit.WindowsWipe.file_wipe'), \
-                mock.patch('bleachbit.Wipe.os.path.islink',
-                           side_effect=lambda p: p == filename):
-            with self.assertRaises(OSError):
-                wipe_contents(filename)
+                mock.patch('bleachbit.WindowsWipe.obtain_readwrite',
+                           return_value=None), \
+                mock.patch('bleachbit.FileUtilities._open_nofollow_fd') as reopen:
+            wipe_contents(filename)
+        reopen.assert_not_called()
+        self.assertEqual(os.path.getsize(filename), 0)
 
     @common.skipUnlessWindows
     def test_wipe_contents_windows_admin_locked_fallback_refuses_symlink(self):
@@ -268,12 +357,11 @@ class WipeTestCase(common.BleachbitTestCase):
                 mock.patch('bleachbit.WindowsWipe.file_wipe',
                            side_effect=locked_error), \
                 mock.patch('bleachbit.Wipe.os.path.islink',
-                           side_effect=lambda p: p == filename), \
-                mock.patch('bleachbit.FileUtilities.truncate_f') as mock_truncate_f:
+                           side_effect=lambda p: p == filename):
             # pylint: disable-next=possibly-used-before-assignment
             with self.assertRaises(WindowsError):
                 wipe_contents(filename)
-        mock_truncate_f.assert_not_called()
+        self.assertEqual(os.path.getsize(filename), 3)
 
     @common.skipUnlessWindows
     def test_wipe_contents_windows_admin_locked_fallback_still_works(self):
@@ -391,11 +479,15 @@ class WipeTestCase(common.BleachbitTestCase):
         expected = os.path.join(self.tempdir, 'good')
 
         bad_list = ['bad.', 'bad ', 'COM1', 'bad?']
-        with mock.patch.object(Wipe, 'IS_WINDOWS', True), \
-                mock.patch.object(
-                    Wipe,
-                    '__random_string',
-                    side_effect=bad_list + ['good']):
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.object(Wipe, 'IS_WINDOWS', True))
+            stack.enter_context(mock.patch.object(
+                Wipe, '__random_string', side_effect=bad_list + ['good']))
+            if not IS_WINDOWS:
+                # The Windows rename goes through a handle
+                stack.enter_context(mock.patch(
+                    'bleachbit.Windows.rename_in_place',
+                    side_effect=os.rename))
             newname = wipe_name(filename)
 
         self.assertEqual(expected, newname)
@@ -424,14 +516,19 @@ class WipeTestCase(common.BleachbitTestCase):
                 filename = self.write_file(f'orig{errnum}')
                 expected = os.path.join(self.tempdir, f'fail{errnum}')
                 rename_error = OSError(errnum, os.strerror(errnum))
+                if IS_WINDOWS:
+                    rename_patch = mock.patch(
+                        'bleachbit.Windows.rename_in_place',
+                        side_effect=rename_error)
+                else:
+                    rename_patch = mock.patch.object(
+                        Wipe.os, 'rename', side_effect=rename_error)
 
                 self.assertNotExists(expected)
                 with mock.patch.object(
                         Wipe, '__random_string',
                         return_value=f'fail{errnum}'), \
-                        mock.patch.object(
-                            Wipe.os, 'rename',
-                            side_effect=rename_error) as rename_mock:
+                        rename_patch as rename_mock:
                     newname = wipe_name(filename)
 
                 self.assertEqual(filename, newname)

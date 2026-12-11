@@ -65,8 +65,6 @@ def _bootstrap_posix():
     # and the user has no passwd entry (e.g., Docker containers).
     from bleachbit import _home_dir
     home_dir = _home_dir()
-    if not os.getenv('HOME') and home_dir == '/tmp':
-        logger.warning('HOME not set and no passwd entry; using %s', home_dir)
 
     # Set fallbacks for environment variables.
     envs = {

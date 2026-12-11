@@ -142,8 +142,7 @@ class CommonTestCase(common.BleachbitTestCase):
         temp_dir = tempfile.gettempdir()
         self.assertExists(temp_dir)
         self.assertTrue(os.path.samefile(options_dir, temp_dir))
-        # setUpClass creates self.tempdir via tempfile.mkdtemp(); with
-        # tempfile.tempdir pointed at the worker dir it must live inside it.
+        # The class sandbox must live inside the worker's temp directory.
         # samefile (not string equality) is used so path case or symlinks
         # do not cause spurious failures.
         self.assertExists(self.tempdir)

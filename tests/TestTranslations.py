@@ -123,6 +123,22 @@ class TestTranslations(unittest.TestCase):
                          "NSIS placeholder mismatch in translations:\n" +
                          "\n".join(failures))
 
+    def test_nsis_shortcut_names_are_plain(self):
+        """Shortcut translations become .lnk names, so no path separators"""
+        reject = re.compile(r'[\\/$\x00-\x1f]')
+        keys = ('nsis:SHORTCUT_NO_UAC', 'nsis:SHORTCUT_DEBUGGING_TERMINAL')
+        failures = []
+        for po_path in self._po_files():
+            for msgctxt, _msgid, msgstr in self._po_entries(po_path, failures):
+                if msgctxt not in keys:
+                    continue
+                if reject.search(_NSIS_PLACEHOLDER.sub('', msgstr)):
+                    failures.append(
+                        f"{os.path.basename(po_path)}: {msgctxt} {msgstr!r}")
+        self.assertEqual([], failures,
+                         "NSIS shortcut name with path syntax:\n" +
+                         "\n".join(failures))
+
     def test_no_excess_backslash_escapes(self):
         """Translations must not contain excess backslash escapes.
 

@@ -39,7 +39,9 @@ import threading
 # local application imports
 import bleachbit
 from bleachbit import General, IS_POSIX, IS_WINDOWS
-from bleachbit.FileUtilities import _open_nofollow_fd, open_for_overwrite
+from bleachbit.FileUtilities import (_open_nofollow_fd, check_below,
+                                     open_for_overwrite,
+                                     root_owned_anchor)
 from bleachbit.Language import get_text as _
 
 # third-party imports
@@ -127,6 +129,28 @@ def _option_sort_key(option_name):
     return (1, 0, option_name.lower(), option_name)
 
 
+# A leading space continues the previous value, ; and # comment out
+_INVALID_KEY = re.compile(r'[\r\n=]|^[\s;#\[]|\s$|^$')
+
+
+def _check_key(key):
+    """Refuse a key that would be read back as another line or option"""
+    if _INVALID_KEY.search(key):
+        raise ValueError(f'invalid option key: {key!r}')
+
+
+def _warning_key(key):
+    """Encode a warning key, which may carry a path, so that it is read
+    back as the one option it was written as"""
+    key = key.replace('=', '%3D').replace('\r', '%0D').replace('\n', '%0A')
+    if key.startswith('['):
+        key = '%5B' + key[1:]
+    if _INVALID_KEY.search(key):
+        # A leading space or comment mark, a trailing space, or empty
+        key = ''.join(f'%{ord(c):02X}' for c in key) or '%00'
+    return key
+
+
 def path_to_option(pathname):
     """Change a pathname to a .ini option name (a key)"""
     # On Windows change to lowercase and use backwards slashes.
@@ -139,6 +163,65 @@ def path_to_option(pathname):
         # ConfigParser treats colons in a special way
         pathname = pathname[0] + pathname[2:]
     return pathname
+
+
+def _check_config_path(path):
+    """Refuse a link on the way to the configuration as root, whose home
+    may be a user's: ~/.config linked to /etc would put the file there"""
+    if not (IS_POSIX and os.geteuid() == 0):
+        return
+    anchor = root_owned_anchor(path)
+    if anchor is not None:
+        check_below(anchor, path)
+
+
+def _check_config_fd(fd, path, *, reject_hardlinks=True):
+    """Close and refuse a special file, or a hard link when running as root."""
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (reject_hardlinks and st.st_nlink > 1):
+            raise OSError(errno.EACCES, 'refusing a hard link or special file',
+                          path)
+    except OSError:
+        os.close(fd)
+        raise
+
+
+def _open_config_read(path, *, binary=False, errors='surrogateescape'):
+    """Read settings without blocking on a FIFO or following links as root."""
+    def opener(filename, flags):
+        root = os.geteuid() == 0
+        if root:
+            _check_config_path(filename)
+            fd = _open_nofollow_fd(filename, flags)
+        else:
+            # Preserve ordinary users' symlinked settings, but don't block
+            # before fstat() can reject a non-regular file.
+            fd = os.open(filename, flags | os.O_NONBLOCK)
+        _check_config_fd(fd, filename, reject_hardlinks=root)
+        return fd
+
+    config_opener = opener if IS_POSIX else None
+    if binary:
+        return open(path, 'rb', opener=config_opener)
+    return open(path, 'r', encoding='utf-8-sig', errors=errors,
+                opener=config_opener)
+
+
+def _open_config_write(path, encoding='utf-8-sig', errors='surrogateescape'):
+    """Open a configuration file for writing, following no link as root"""
+    _check_config_path(path)
+    if not (IS_POSIX and os.geteuid() == 0):
+        return open_for_overwrite(path, encoding=encoding, errors=errors)
+    # Truncate only what passed the check
+    fd = _open_nofollow_fd(path, os.O_WRONLY | os.O_CREAT)
+    _check_config_fd(fd, path)
+    try:
+        os.ftruncate(fd, 0)
+        return open(fd, 'w', encoding=encoding, errors=errors)
+    except Exception:
+        os.close(fd)
+        raise
 
 
 def _quote_path(path):
@@ -181,12 +264,6 @@ def _free_bad_path(path):
         counter += 1
         bad_file = f'{path}.bad.{counter}'
     return bad_file
-
-
-def _open_config_write(path):
-    """Open the config file for writing without following a final symlink."""
-    return open_for_overwrite(
-        path, encoding='utf-8-sig', errors='surrogateescape')
 
 
 def _replace_config_file(config, path, exists):
@@ -241,6 +318,7 @@ def _write_config_file(config, path):
     Via a temporary file, so a failed write leaves the old file whole. An
     existing file on Windows is then written in place, which keeps its owner.
     """
+    _check_config_path(path)
     if os.path.islink(path):
         raise OSError(errno.EACCES, 'refusing to replace a link', path)
     exists = os.path.exists(path)
@@ -263,11 +341,14 @@ def _write_config_file(config, path):
 def init_configuration(*, log=True):
     """Initialize an empty configuration, if necessary"""
     if not os.path.exists(bleachbit.options_dir):
+        _check_config_path(bleachbit.options_dir)
         General.makedirs(bleachbit.options_dir)
+    _check_config_path(bleachbit.options_file)
     if os.path.lexists(bleachbit.options_file):
         if log:
             logger.debug('Deleting configuration: %s', bleachbit.options_file)
         os.remove(bleachbit.options_file)
+    _check_config_path(bleachbit.options_file)
     # Exclusive: whatever took the name since the remove is refused, not
     # truncated and given to the user
     with open(bleachbit.options_file, 'x', encoding='utf-8-sig',
@@ -301,6 +382,7 @@ class Options:
         # Invalid values already logged, as some are read once per file
         self._invalid_logged = set()
         self.old_version = None  # Store previous version in memory
+        self.read_error = None  # why the file could not be read
         self._dirty = False
         self._keep_file = False
         self._closed = False
@@ -361,7 +443,7 @@ class Options:
         if not force and not self._dirty:
             return
         if self._keep_file:
-            # restore() could not move an unreadable file out of the way
+            # restore() could not read or back up the existing settings.
             return
         if not self.purged:
             self.__purge()
@@ -369,6 +451,7 @@ class Options:
 
         try:
             if not os.path.exists(bleachbit.options_dir):
+                _check_config_path(bleachbit.options_dir)
                 General.makedirs(bleachbit.options_dir)
             _write_config_file(self.config, bleachbit.options_file)
         except (OSError, IOError, PermissionError) as e:
@@ -624,6 +707,7 @@ class Options:
     def get_warning_preference(self, key):
         """Return whether a specific warning is already confirmed."""
         section = "warnings"
+        key = _warning_key(key)
         if not self.config.has_section(section):
             return False
         if not self.config.has_option(section, key):
@@ -637,6 +721,7 @@ class Options:
     def remember_warning_preference(self, key):
         """Persist that a specific warning was confirmed once."""
         section = "warnings"
+        key = _warning_key(key)
         with self._flush_lock:
             if not self.config.has_section(section):
                 self.config.add_section(section)
@@ -709,6 +794,24 @@ class Options:
         """Clear all overrides"""
         self.overrides.clear()
 
+    def reset(self):
+        """Move an unreadable configuration aside and restore defaults
+
+        The old file is renamed rather than deleted, so its contents can
+        be recovered manually. A missing file needs no move. Raises
+        OSError when the path is unsafe or the file cannot be moved aside.
+
+        Returns the backup path, or None when there was nothing to move.
+        """
+        _check_config_path(bleachbit.options_file)
+        bad_file = None
+        if os.path.lexists(bleachbit.options_file):
+            bad_file = _free_bad_path(bleachbit.options_file)
+            os.replace(bleachbit.options_file, bad_file)
+            logger.info('Moved configuration file to %s', bad_file)
+        self.restore()
+        return bad_file
+
     def restore(self):
         """Restore saved options from disk
 
@@ -724,26 +827,20 @@ class Options:
             # so clear it first.
             for section in self.config.sections():
                 self.config.remove_section(section)
+            self.read_error = None
             try:
-                with open(bleachbit.options_file, 'r', encoding='utf-8-sig', errors='surrogateescape') as _file:
+                with _open_config_read(bleachbit.options_file) as _file:
                     self.config.read_file(_file, bleachbit.options_file)
             except FileNotFoundError:
                 if not bleachbit.options_file.startswith('/tmp'):
                     logger.debug("Configuration file does not exist yet: %s",
                                  bleachbit.options_file)
-            except configparser.MissingSectionHeaderError:
-                # Nothing was read, so keep the next write from replacing it
-                bad_file = _free_bad_path(bleachbit.options_file)
-                logger.exception("Error reading application's configuration, "
-                                 "moving it to %s", bad_file)
-                try:
-                    os.replace(bleachbit.options_file, bad_file)
-                except OSError:
-                    logger.exception(
-                        "Error moving configuration to %s, not saving changes",
-                        bad_file)
-                    self._keep_file = True
-            except Exception:
+            except Exception as e:
+                # Cleaning with the defaults would ignore the keep list.
+                # The unreadable file stays in place, so each start fails
+                # closed again instead of silently resetting the settings.
+                self.read_error = str(e)
+                self._keep_file = True
                 logger.exception("Error reading application's configuration")
             if not self.config.has_section("bleachbit"):
                 self.config.add_section("bleachbit")
@@ -772,6 +869,7 @@ class Options:
         """Set a general option"""
         assert isinstance(key, str), f"key must be a string: {key}"
         assert isinstance(section, str), f"section must be a string: {section}"
+        _check_key(key)
         override_key = (section, key)
         if override_key not in self.overrides:
             value = str(value)
@@ -811,9 +909,9 @@ class Options:
     def set_hashpath(self, pathname, hashvalue):
         """Remember the hash of a path"""
         option = path_to_option(pathname)
-        if ('=' in option or '\n' in option or '\r' in option
-                or option != option.strip()):
-            # ConfigParser cannot read such a key back unchanged
+        if _INVALID_KEY.search(option):
+            # ConfigParser cannot read such a key back unchanged, and one
+            # odd file name must not stop the other cleaners from loading
             logger.warning("Cannot remember the hash of this path: %r",
                            pathname)
             return
@@ -864,6 +962,9 @@ class Options:
 
     def set_language(self, langid, value):
         """Set the value for a locale (whether to preserve it)"""
+        if _INVALID_KEY.search(langid):
+            logger.warning("Cannot remember the language: %r", langid)
+            return
         with self._flush_lock:
             if not self.config.has_section('preserve_languages'):
                 self.config.add_section('preserve_languages')
@@ -881,6 +982,7 @@ class Options:
             option = parent
             if child is not None:
                 option = option + "." + child
+            _check_key(option)
             if self.config.has_option('tree', option) and not value:
                 self.config.remove_option('tree', option)
             else:

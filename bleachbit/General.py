@@ -40,21 +40,68 @@ from bleachbit.PathUtils import path_startswith
 logger = logging.getLogger(__name__)
 
 
-def _path_dir_is_root_safe(dirpath):
-    """Return True if dirpath is absolute, root-owned, and not writable by others."""
-    if not os.path.isabs(dirpath):
+def _root_owned_dir_is_safe(st, sticky_ok=False):
+    """Check the owner and mode of a directory without following links.
+
+    With sticky_ok a sticky directory passes, since others can add entries
+    there but not replace root's: /tmp or the Nix store above a PATH entry.
+    """
+    if st.st_uid != 0 or not stat.S_ISDIR(st.st_mode):
         return False
+    if sticky_ok and st.st_mode & stat.S_ISVTX:
+        return True
+    return _mode_disallows_unprivileged_write(st)
+
+
+def _mode_disallows_unprivileged_write(st):
+    return not (st.st_mode & stat.S_IWOTH
+                or st.st_mode & stat.S_IWGRP and st.st_gid != 0)
+
+
+def _path_dir_is_root_safe(dirpath):
+    """Check each directory and link in an absolute path before following it."""
+    return _path_is_root_safe(dirpath)
+
+
+def _path_is_root_safe(pathname, *, regular_file=False):
+    """Check ownership and write permissions along an absolute path."""
+    if not os.path.isabs(pathname):
+        return False
+    # Expanding links in place keeps the components that normpath and
+    # realpath discard, including those walked before a '..'.
+    parts = list(reversed(pathname.split('/')))
+    path = '/'
+    links_left = 40
     try:
-        st = os.stat(dirpath)
+        if not _root_owned_dir_is_safe(os.lstat(path), sticky_ok=True):
+            return False
+        while parts:
+            part = parts.pop()
+            if part in ('', '.'):
+                continue
+            if part == '..':
+                path = os.path.dirname(path)
+                continue
+            component = os.path.join(path, part)
+            st = os.lstat(component)
+            if stat.S_ISLNK(st.st_mode):
+                if st.st_uid != 0 or not links_left:
+                    return False
+                links_left -= 1
+                target = os.readlink(component)
+                if target.startswith('/'):
+                    path = '/'
+                parts.extend(reversed(target.split('/')))
+            elif regular_file and not parts:
+                return (stat.S_ISREG(st.st_mode) and st.st_uid == 0
+                        and _mode_disallows_unprivileged_write(st))
+            elif _root_owned_dir_is_safe(st, sticky_ok=True):
+                path = component
+            else:
+                return False
+        return not regular_file and _root_owned_dir_is_safe(os.lstat(path))
     except OSError:
         return False
-    if st.st_uid != 0:
-        return False
-    if st.st_mode & stat.S_IWOTH:
-        return False
-    if (st.st_mode & stat.S_IWGRP) and st.st_gid != 0:
-        return False
-    return True
 
 
 # Environment variables that make a child load code from a location the
@@ -66,8 +113,23 @@ _UNSAFE_ROOT_ENV_PREFIXES = ('LD_', 'DYLD_')
 _UNSAFE_ROOT_ENV_VARS = (
     'GCONV_PATH', 'LOCPATH', 'NLSPATH', 'HOSTALIASES',
     'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONEXECUTABLE',
+    'PYTHONUSERBASE', 'PYTHONPYCACHEPREFIX',
+    'PYTHONINSPECT', 'PYTHONBREAKPOINT', 'PYTHONPLATLIBDIR',
+    # Warning filters can import a dotted warning category at startup.
+    'PYTHONWARNINGS',
     'BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'IFS',
-    'PERL5LIB', 'PERL5OPT', 'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS')
+    'PERL5LIB', 'PERLLIB', 'PERL5OPT', 'PERL5DB', 'PERLDB_OPTS',
+    'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS',
+    # A libcrypto-initializing child (dnf imports ssl) loads the modules
+    # its configuration names; RANDFILE picks the file a seed write lands in
+    'OPENSSL_CONF', 'OPENSSL_MODULES', 'RANDFILE',
+    # The GTK equivalent of LD_PRELOAD for a restarted GTK child and
+    # anything else that initializes GTK, GIO, GI, or fontconfig
+    'GTK_MODULES', 'GTK_PATH', 'GTK_IM_MODULE', 'GTK_IM_MODULE_FILE',
+    'GDK_PIXBUF_MODULE_FILE', 'GIO_EXTRA_MODULES', 'GI_TYPELIB_PATH',
+    'FONTCONFIG_FILE', 'FONTCONFIG_PATH',
+    # systemd-run asks this bus to create the scope the memory child runs in
+    'DBUS_SYSTEM_BUS_ADDRESS')
 
 
 def sanitize_root_env(env):
@@ -82,10 +144,15 @@ def sanitize_root_env(env):
     env = {key: value for key, value in env.items()
            if key not in _UNSAFE_ROOT_ENV_VARS
            and not key.startswith(_UNSAFE_ROOT_ENV_PREFIXES)}
+    # With HOME kept the user's, site would import ~/.local/lib/python*/
+    # site-packages into a Python child, since sudo sets both uids
+    env['PYTHONNOUSERSITE'] = '1'
     path = env.get('PATH')
-    if path:
+    if path is not None:
+        # Empty, a bare name would run from the working directory
         env['PATH'] = os.pathsep.join(
-            d for d in path.split(os.pathsep) if _path_dir_is_root_safe(d))
+            d for d in path.split(os.pathsep)
+            if _path_dir_is_root_safe(d)) or os.defpath
     return env
 
 
@@ -117,7 +184,7 @@ def resolve_exe(name, *candidates):
     if hasattr(os, 'geteuid') and 0 == os.geteuid():
         search_path = os.pathsep.join(
             d for d in search_path.split(os.pathsep)
-            if _path_dir_is_root_safe(d))
+            if _path_dir_is_root_safe(d)) or os.defpath
     return shutil.which(name, path=search_path) or name
 
 

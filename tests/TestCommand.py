@@ -30,7 +30,7 @@ from unittest import mock
 
 from tests import common
 import bleachbit.Command
-from bleachbit import FileUtilities, IS_WINDOWS
+from bleachbit import FileUtilities, IS_LINUX, IS_WINDOWS
 from bleachbit.Command import Delete, DeleteRecycleBinMetadata, Fail, Function, Shred, Truncate
 from bleachbit.Language import get_text as _
 from bleachbit.Options import options
@@ -164,7 +164,13 @@ class CommandTestCase(common.BleachbitTestCase):
         """Delete raises for a directory it could not rename back"""
         dirname = self.mkdir('renamed_dir')
         self.write_file(os.path.join(dirname, 'a_file'), b'content')
-        real_rename = os.rename
+        if IS_WINDOWS:
+            # Windows renames a directory through a checked handle
+            rename_target = 'bleachbit.Windows.rename_in_place'
+            real_rename = bleachbit.Windows.rename_in_place
+        else:
+            rename_target = 'os.rename'
+            real_rename = os.rename
 
         def rename(src, dst, **kwargs):
             if os.path.basename(dst) == 'renamed_dir':
@@ -175,7 +181,7 @@ class CommandTestCase(common.BleachbitTestCase):
         cmd = Delete(dirname, shred=True)
         with mock.patch('bleachbit.FileUtilities.is_dir_empty',
                         return_value=True), \
-                mock.patch('os.rename', side_effect=rename):
+                mock.patch(rename_target, side_effect=rename):
             with self.assertRaises(OSError) as cm:
                 next(cmd.execute(really_delete=True))
         self.assertExists(os.path.join(cm.exception.filename, 'a_file'))
@@ -225,6 +231,29 @@ class CommandTestCase(common.BleachbitTestCase):
         self.assertEqual(ret['label'], _('Mark for deletion'))
         self.assertNotIn(UserWarning, [w.category for w in caught])
 
+    def test_Delete_locked_outside_profile(self):
+        """No reboot deletion for a locked file outside the user profile"""
+        path = self.write_file('test_Delete_locked_outside', b'foo')
+        if IS_WINDOWS:
+            locked = PermissionError(errno.EACCES, 'locked', path)
+            locked.winerror = 32
+        else:
+            locked = WindowsError(32, 'locked')
+        with mock.patch('bleachbit.FileUtilities.delete', side_effect=locked), \
+                mock.patch.object(bleachbit.Command, 'bleachbit', mock.Mock(),
+                                  create=True) as fake_bleachbit, \
+                self.assertLogs('bleachbit.Command', level='WARNING') as cm:
+            fake_bleachbit.Windows.reboot_delete_allowed.return_value = False
+            ret = next(Delete(path).execute(really_delete=True))
+        fake_bleachbit.Windows.reboot_delete_allowed.assert_called_once_with(
+            path)
+        fake_bleachbit.Windows.delete_locked_file.assert_not_called()
+        self.assertEqual(ret['label'], _('Skip'))
+        self.assertEqual(ret['n_deleted'], 0)
+        self.assertEqual(ret['size'], 0)
+        self.assertIn('not marked for deletion at reboot', cm.output[0])
+        self.assertExists(path)
+
     def test_Delete_locked_extended_path(self):
         """A locked file is flagged for deletion by the same extended
         path that delete() uses, so a long path is found"""
@@ -261,6 +290,41 @@ class CommandTestCase(common.BleachbitTestCase):
         self.assertGreater(ret['size'], 0)
         self.assertEqual(ret['path'], path)
         self.assertNotExists(path)
+
+    def test_Function_top_refuses_link(self):
+        """A by-name command with a top refuses a link below it"""
+        top = self.mkdtemp(prefix='bleachbit-function-top')
+        outside = self.mkdtemp(prefix='bleachbit-function-outside')
+        secret = self.write_file(os.path.join(outside, 'secret.db'), b'db')
+        link = os.path.join(top, 'link')
+        if IS_WINDOWS:
+            import _winapi
+            _winapi.CreateJunction(outside, link)
+        else:
+            os.symlink(outside, link)
+        pinned = FileUtilities.pin_top(top)
+        through = os.path.join(link, 'secret.db')
+        touched = []
+
+        def func(path):
+            touched.append((path, os.stat(path).st_ino))
+        for cmd in (Function(through, func, 'test', top=pinned),
+                    bleachbit.Command.Ini(through, 's', 'p', top=pinned),
+                    bleachbit.Command.Json(through, 'a', top=pinned),
+                    Truncate(through, top=pinned)):
+            with self.subTest(cmd=str(cmd)):
+                with self.assertRaises(OSError):
+                    list(cmd.execute(True))
+        self.assertEqual(touched, [])
+        with open(secret, 'rb') as f:
+            self.assertEqual(f.read(), b'db')
+        inside = self.write_file(os.path.join(top, 'inside.db'), b'db')
+        list(Function(inside, func, 'test', top=pinned).execute(True))
+        self.assertEqual([ino for _p, ino in touched],
+                         [os.stat(inside).st_ino])
+        if IS_LINUX:
+            # Through a descriptor of the directory
+            self.assertTrue(touched[0][0].startswith('/proc/self/fd/'))
 
     def test_Function_no_collation(self):
         """Unit test for Function with no collation
@@ -305,6 +369,7 @@ class CommandTestCase(common.BleachbitTestCase):
     def test_Shred(self):
         """Unit test for Shred"""
         self.test_Delete(Shred)
+        self.assertEqual(Shred('/a/b', top='/a').top, '/a')
 
     def test_Truncate(self):
         """Unit test for Truncate"""

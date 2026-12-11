@@ -26,6 +26,7 @@ Check for updates via the Internet
 import hashlib
 import logging
 import os
+import re
 import sys
 import xml.dom.minidom
 
@@ -119,7 +120,7 @@ def check_updates(check_beta, check_winapp2, append_text, cb_success):
                              headers=get_update_request_headers())
     except (RequestException, OSError) as e:
         logger.error(
-            _('Error when opening a network connection to check for updates. Please verify the network is working and that a firewall is not blocking this application. Error message: {}').format(e))
+            _('Error when opening a network connection to check for updates. Please verify the network is working and that a firewall is not blocking this application. Error message: {}').format(str(e)))
         logger.debug('URL %s has IP address %s', url, get_ip_for_url(url))
         if HAVE_REQUESTS and hasattr(e, 'response') and e.response is not None:
             logger.debug(e.response.headers)
@@ -154,10 +155,14 @@ def check_updates(check_beta, check_winapp2, append_text, cb_success):
     if check_winapp2 and wa_element:
         wa_sha512 = wa_element[0].getAttribute('sha512')
         wa_url = wa_element[0].getAttribute('url')
-        try:
-            update_winapp2(wa_url, wa_sha512, append_text, cb_success)
-        except Exception as e:
-            logger.error('Failed to update winapp2.ini: %s', e)
+        if re.fullmatch(r'[0-9a-fA-F]{128}', wa_sha512):
+            try:
+                update_winapp2(wa_url, wa_sha512, append_text, cb_success)
+            except Exception as e:
+                logger.error('Failed to update winapp2.ini: %s', e)
+        else:
+            logger.warning(
+                'ignoring winapp2 update without a SHA-512 hash: %s', wa_url)
 
     dom.unlink()
 

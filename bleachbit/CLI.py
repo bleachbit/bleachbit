@@ -112,8 +112,8 @@ def list_cleaners():
 def preview_or_clean(operations, really_clean, quiet=False):
     """Preview deletes and other changes, and return False on failure"""
     cb = CliCallback(quiet)
-    worker = Worker.Worker(cb, really_clean, operations).run()
     try:
+        worker = Worker.Worker(cb, really_clean, operations).run()
         with _interrupt_on_termination():
             for ret in worker:
                 if not ret:
@@ -352,6 +352,9 @@ def parse_cmd_line(argv=None):
         parser.add_option("--update-winapp2", action="store_true",
                           # TRANSLATORS: Help for --update-winapp2 command on the CLI.
                           help=_("update winapp2.ini, if a new version is available"))
+        # Build-time smoke test for the bundled native extension.
+        parser.add_option('--psutil-check', action='store_true',
+                          help=optparse.SUPPRESS_HELP)
 
     # added for testing py2exe build
     # https://github.com/bleachbit/bleachbit/commit/befe244efee9b2d4859c6b6c31f8bedfd4d85aad#diff-b578cd35e15095f69822ebe497bf8691da1b587d6cc5f5ec252ff4f186dbed56
@@ -429,6 +432,10 @@ There is NO WARRANTY, to the extent permitted by law.
     if options.comms_check:
         from bleachbit import Network
         sys.exit(Network.comms_check())
+    if IS_WINDOWS and options.psutil_check:
+        import psutil
+        print(f"psutil imported: {psutil.__version__}")
+        sys.exit(0)
     update_check_succeeded = False
     if IS_WINDOWS and options.update_winapp2:
         from bleachbit import Update
@@ -450,7 +457,11 @@ There is NO WARRANTY, to the extent permitted by law.
         sys.exit(0)
     if options.pot:
         from bleachbit.CleanerML import create_pot
-        create_pot()
+        try:
+            create_pot()
+        except RuntimeError as e:
+            logger.error(str(e))
+            sys.exit(1)
         sys.exit(0)
     if options.wipe_empty_space:
         if len(args) < 1:

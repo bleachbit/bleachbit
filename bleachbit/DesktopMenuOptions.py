@@ -4,7 +4,8 @@ import logging
 import os
 from pathlib import Path
 
-from bleachbit.FileUtilities import open_for_overwrite
+from bleachbit import IS_POSIX
+from bleachbit.FileUtilities import is_privileged, open_for_overwrite
 from bleachbit.Options import options
 
 logger = logging.getLogger(__name__)
@@ -12,6 +13,9 @@ logger = logging.getLogger(__name__)
 
 def install_kde_service_menu_file():
     """Create or remove the KDE service menu entry for shredding."""
+    if not IS_POSIX or is_privileged():
+        logger.warning('KDE service menu changes require an unprivileged user')
+        return
     try:
         # Honor the XDG Base Directory Specification first
         # and check if $XDG_DATA_HOME has already been defined.

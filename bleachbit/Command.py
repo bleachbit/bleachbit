@@ -112,8 +112,20 @@ class Delete:
                 if not e.winerror == 32:
                     raise
 
-                # Like delete(), use the \\?\ path so long paths work
                 # pylint: disable-next=possibly-used-before-assignment
+                if not bleachbit.Windows.reboot_delete_allowed(self.path):
+                    # Another user could redirect the path with a junction
+                    # before SYSTEM deletes it at boot
+                    logger.warning(
+                        'Locked file in a folder others can write to was not '
+                        'marked for deletion at reboot: %s', self.path)
+                    ret['label'] = _('Skip')
+                    ret['n_deleted'] = 0
+                    ret['size'] = 0
+                    yield ret
+                    return
+
+                # Like delete(), use the \\?\ path so long paths work
                 bleachbit.Windows.delete_locked_file(
                     FileUtilities.extended_path(self.path))
 
@@ -185,7 +197,7 @@ class Function:
 
     """Execute a simple Python function"""
 
-    def __init__(self, path, func, label, preview_func=None):
+    def __init__(self, path, func, label, preview_func=None, top=None):
         """Initialize a Function command
 
         Parameters:
@@ -199,6 +211,7 @@ class Function:
         """
         self.path = path
         self.func = func
+        self.top = top
         self.label = label
         self.preview_func = preview_func
         assert isinstance(path, (str, type(None)))
@@ -260,9 +273,13 @@ class Function:
                         f'Attempting to run file function {self.func.__name__} on directory {self.path}')
                 # Function takes a path.  We check the size.
                 oldsize = FileUtilities.getsize(self.path)
-
+                if self.top is not None:
+                    # func opens the path by name
+                    FileUtilities.check_below(self.top, self.path)
+                path, dir_fd = FileUtilities.stable_path_below(
+                    self.top, self.path)
                 try:
-                    self.func(self.path)
+                    self.func(path)
                 except sqlite3.DatabaseError as e:
                     # Firefox version 140 added a collation sequence that
                     # cannot be vacuumed.
@@ -271,6 +288,9 @@ class Function:
                         logger.debug(str(e))
                         return
                     raise
+                finally:
+                    if dir_fd is not None:
+                        os.close(dir_fd)
                 try:
                     newsize = FileUtilities.getsize(self.path)
                 except OSError as e:
@@ -287,7 +307,7 @@ class ConfigFile:
 
     """Base for commands that shrink a configuration file in place"""
 
-    def _clean(self):
+    def _clean(self, path):
         """Rewrite the file without the targeted content"""
         raise NotImplementedError
 
@@ -306,7 +326,16 @@ class ConfigFile:
             'size': None}
         if really_delete:
             oldsize = FileUtilities.getsize(self.path)
-            self._clean()
+            if self.top is not None:
+                # _clean() opens the path by name
+                FileUtilities.check_below(self.top, self.path)
+            path, dir_fd = FileUtilities.stable_path_below(
+                self.top, self.path)
+            try:
+                self._clean(path)
+            finally:
+                if dir_fd is not None:
+                    os.close(dir_fd)
             newsize = FileUtilities.getsize(self.path)
             ret['size'] = oldsize - newsize
         yield ret
@@ -316,42 +345,44 @@ class Ini(ConfigFile):
 
     """Remove sections or parameters from a .ini file"""
 
-    def __init__(self, path, section, parameter):
+    def __init__(self, path, section, parameter, top=None):
         """Create the instance"""
         self.path = path
         self.section = section
         self.parameter = parameter
+        self.top = top
 
     def __str__(self):
         return f'Command to clean .ini path={self.path}, section={self.section}, parameter={self.parameter} '
 
-    def _clean(self):
-        FileUtilities.clean_ini(self.path, self.section, self.parameter)
+    def _clean(self, path):
+        FileUtilities.clean_ini(path, self.section, self.parameter)
 
 
 class Json(ConfigFile):
 
     """Remove a key from a JSON configuration file"""
 
-    def __init__(self, path, address):
+    def __init__(self, path, address, top=None):
         """Create the instance"""
         self.path = path
         self.address = address
+        self.top = top
 
     def __str__(self):
         return f'Command to clean JSON file, path={self.path}, address={self.address} '
 
-    def _clean(self):
-        FileUtilities.clean_json(self.path, self.address)
+    def _clean(self, path):
+        FileUtilities.clean_json(path, self.address)
 
 
 class Shred(Delete):
 
     """Shred a single file"""
 
-    def __init__(self, path):
+    def __init__(self, path, top=None):
         """Create an instance to shred 'path'"""
-        Delete.__init__(self, path, shred=True)
+        Delete.__init__(self, path, shred=True, top=top)
 
     def __str__(self):
         return f'Command to shred {self.path}'
@@ -379,7 +410,7 @@ class Truncate(Delete):
             'path': self.path,
             'size': FileUtilities.getsize(self.path)}
         if really_delete:
-            FileUtilities.truncate_file(self.path)
+            FileUtilities.truncate_file(self.path, top=self.top)
         yield ret
 
 

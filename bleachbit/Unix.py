@@ -22,7 +22,7 @@ import subprocess
 
 import bleachbit
 from bleachbit import FileUtilities, General, IS_MAC, IS_POSIX
-from bleachbit.FileUtilities import children_below, children_in_directory, exe_exists
+from bleachbit.FileUtilities import children_below, exe_exists
 from bleachbit.Language import get_text as _, native_locale_names, \
     LocaleCode
 from bleachbit.VFS import RealVFS
@@ -476,8 +476,13 @@ def get_trash_paths():
     # deleted; with False, only files inside it are yielded and the now-
     # empty folder is left behind forever.
     dirname = os.path.expanduser("~/.Trash")
-    for filename in children_in_directory(dirname, True):
-        yield Command.Delete(filename)
+    top = bleachbit.FileUtilities.pin_home_top(dirname)
+    if top is None:
+        logger.info('not walking a link: %s', dirname)
+    else:
+        for filename, _st in children_below(dirname, list_directories=True,
+                                            top=top):
+            yield Command.Delete(filename, top=top)
     # Freedesktop trash spec directories
     # https://specifications.freedesktop.org/trash-spec/trashspec-1.0.html
     home_trash = os.path.join(
@@ -512,11 +517,25 @@ def get_trash_paths():
     seen = set()
     for trash_dir, top in trash_dirs:
         if top is None:
-            # A trash dir the user made a link is still followed
-            top = trash_dir
+            # The user's own link is followed, root follows none
+            top = bleachbit.FileUtilities.pin_home_top(trash_dir)
+            if top is None:
+                logger.info('not walking a link: %s', trash_dir)
+                continue
         elif not _is_own_dir(trash_dir, uid):
             # A snap, another user or a removable disk may control it
             continue
+        elif top == snap_dir:
+            # The user's own link at ~/snap is followed, root follows none
+            top = bleachbit.FileUtilities.pin_home_top(top)
+            if top is None:
+                logger.info('not walking a link: %s', snap_dir)
+                continue
+        else:
+            # Others write below the mount point, so keep its identity
+            top = bleachbit.FileUtilities.pin_top(top)
+            if top is None:
+                continue
         real_path = os.path.realpath(trash_dir)
         if real_path in seen:
             continue
@@ -612,8 +631,12 @@ def rotated_logs():
     positive_re = re.compile(
         r'(\.(\d+|bz2|gz|lz4|xz|zst|old)|-\d{8}(\d{2})?)$')
 
-    for path in bleachbit.FileUtilities.children_in_directory('/var/log'):
-        if bleachbit.FileUtilities.whitelisted(path):
+    # Daemons own their own /var/log subdirectories, so walk and delete
+    # through descriptors like the tmp cleaner: see Cleaner.System
+    for path, st in bleachbit.FileUtilities.children_below('/var/log'):
+        # A link named like a rotated log may lead to a live directory
+        if stat.S_ISLNK(st.st_mode) or \
+                bleachbit.FileUtilities.whitelisted(path):
             continue
 
         # On macOS, skip a path only if its parent dir exists and we
@@ -629,8 +652,38 @@ def rotated_logs():
             yield path
 
 
-def orphaned_framework_versions(versions_dir):
-    """Yield paths of files (and, once emptied, the folder itself)
+def _orphaned_framework_version_names(versions_fd, versions_dir):
+    """Find sibling directories other than the one named by Current."""
+    try:
+        target = os.readlink('Current', dir_fd=versions_fd).rstrip(os.sep)
+        parent, current_name = os.path.split(target)
+        # Chromium normally uses a relative name. Accept an absolute
+        # path only if it explicitly names a child of this directory.
+        if parent not in ('', os.curdir, os.path.abspath(versions_dir)) or \
+                current_name in ('', os.curdir, os.pardir):
+            return
+        current = os.stat(current_name, dir_fd=versions_fd,
+                          follow_symlinks=False)
+        if not stat.S_ISDIR(current.st_mode):
+            return
+        entries = os.listdir(versions_fd)
+    except OSError:
+        return
+    for name in entries:
+        if name in ('Current', current_name):
+            continue
+        try:
+            entry = os.stat(name, dir_fd=versions_fd, follow_symlinks=False)
+        except OSError:
+            continue
+        # Compare identity so alternate spellings of the current version
+        # on a case-insensitive filesystem are still kept.
+        if stat.S_ISDIR(entry.st_mode) and not os.path.samestat(entry, current):
+            yield name
+
+
+def orphaned_framework_versions(versions_dir, search_top=None):
+    """Yield (path, pinned Versions directory) for files and folders
     inside each orphaned version folder under a macOS .app's
     Contents/Frameworks/*.framework/Versions/ directory.
 
@@ -656,43 +709,28 @@ def orphaned_framework_versions(versions_dir):
     the side of not deleting anything rather than guessing which
     version is safe to remove.
     """
-    current_link = os.path.join(versions_dir, 'Current')
-    if not os.path.islink(current_link):
-        return
+    versions_dir = FileUtilities.strip_trailing_sep(versions_dir)
     try:
-        current_target = os.readlink(current_link)
+        if search_top is None:
+            fd = os.open(versions_dir, os.O_RDONLY | os.O_DIRECTORY |
+                         os.O_NOFOLLOW)
+        else:
+            # pylint: disable-next=protected-access
+            fd = FileUtilities._open_dir_to_list(search_top, versions_dir)
     except OSError:
         return
-    # The symlink is typically relative (e.g. '152.0.7977.83'), but
-    # tolerate an absolute target too.
-    current_name = os.path.basename(current_target.rstrip('/'))
-    current_real = os.path.realpath(current_link)
-    if not os.path.isdir(current_real):
-        # 'Current' points at something that doesn't exist -- do not
-        # guess which folder is safe to remove.
-        return
     try:
-        entries = os.listdir(versions_dir)
-    except OSError:
-        return
-    for name in entries:
-        if name in ('Current', current_name):
-            continue
-        full_path = os.path.join(versions_dir, name)
-        if not os.path.isdir(full_path) or os.path.islink(full_path):
-            continue
-        # Yield each file individually (rather than the folder as one
-        # unit) so Command.Delete reports the real disk space freed --
-        # it sizes a directory via a single lstat(), which reflects
-        # only the directory inode itself (near 0 bytes), not its
-        # recursive content. children_in_directory() only yields items
-        # found INSIDE full_path (with list_directories=True also
-        # yielding any nested subdirectories, once emptied) -- it never
-        # yields full_path itself, so that is yielded explicitly last,
-        # once its own contents have all been accounted for above.
-        yield from bleachbit.FileUtilities.children_in_directory(
-            full_path, list_directories=True)
-        yield full_path
+        opened = os.fstat(fd)
+        top = FileUtilities.WalkTop(versions_dir)
+        top.ident = (opened.st_dev, opened.st_ino)
+        names = list(_orphaned_framework_version_names(fd, versions_dir))
+    finally:
+        os.close(fd)
+    for name in names:
+        full_path = os.path.join(top, name)
+        for path, _st in children_below(full_path, list_directories=True, top=top):
+            yield path, top
+        yield full_path, top
 
 
 def wine_to_linux_path(wineprefix, windows_pathname):
@@ -748,7 +786,8 @@ def apt_autoremove():
     args = ['--yes', 'autoremove']
     # After this operation, 74.7MB disk space will be freed.
     # After this operation, 44.0 kB disk space will be freed.
-    freed_space_regex = r'.*, ([\d.]+ ?[a-zA-Z]{2}) disk space will be freed.'
+    # After this operation, 1234 B disk space will be freed.
+    freed_space_regex = r'.*, (\d+(?:\.\d+)? ?[kMGTPE]?B) disk space will be freed.'
     try:
         return run_cleaner_cmd(General.resolve_exe('apt-get'), args, freed_space_regex, ['^E: '])
     except subprocess.CalledProcessError as e:
@@ -759,7 +798,8 @@ def apt_autoremove():
 def apt_autoclean():
     """Run 'apt-get autoclean' and return the size (un-rounded, in bytes) of freed space"""
     try:
-        return run_cleaner_cmd(General.resolve_exe('apt-get'), ['autoclean'], r'^Del .*\[([\d.]+ ?[a-zA-Z]{2})\]', ['^E: '])
+        # Del foo 1.0-1 [1234 B]
+        return run_cleaner_cmd(General.resolve_exe('apt-get'), ['autoclean'], r'^Del .*\[(\d+(?:\.\d+)? ?[kMGTPE]?B)\]', ['^E: '])
     except subprocess.CalledProcessError as e:
         raise RuntimeError(
             f"Error calling '{' '.join(e.cmd)}':\n{e.output}") from e

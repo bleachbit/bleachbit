@@ -16,6 +16,7 @@ import tempfile
 import threading
 
 
+from bleachbit import FileUtilities, IS_WINDOWS
 from bleachbit.Chaff import generate_emails, generate_2600
 from bleachbit.Constant import ABORT_BUTTON_LABEL
 from bleachbit.GtkShim import Gtk, GLib
@@ -59,7 +60,17 @@ STOP_MODE_LABELS = {
 SELECT_DEST_FOLDER_MSG = _("Select destination folder")
 
 
-def _make_should_stop(stop_mode, stop_value, output_folder, abort_event):
+def _free_space_percent(output_folder, dir_fd):
+    """Measure free space on the opened filesystem when available."""
+    if dir_fd is not None:
+        stats = os.fstatvfs(dir_fd)
+        return 100.0 * stats.f_bavail / stats.f_blocks
+    usage = shutil.disk_usage(output_folder)
+    return 100.0 * usage.free / usage.total
+
+
+def _make_should_stop(stop_mode, stop_value, output_folder, abort_event,
+                      *, dir_fd=None):
     """Create a should_stop callback based on the stop mode.
 
     The returned callable accepts generated_file_names (list of paths)
@@ -90,10 +101,9 @@ def _make_should_stop(stop_mode, stop_value, output_folder, abort_event):
             if abort_event.is_set():
                 return True
             try:
-                usage = shutil.disk_usage(output_folder)
+                free_pct = _free_space_percent(output_folder, dir_fd)
             except FileNotFoundError:
                 return False
-            free_pct = 100.0 * usage.free / usage.total
             return free_pct <= target_free_pct
 
         return stop_on_free_space, MAX_FILE_COUNT
@@ -101,7 +111,8 @@ def _make_should_stop(stop_mode, stop_value, output_folder, abort_event):
     raise ValueError(f'Invalid stop_mode {stop_mode}')
 
 
-def _make_progress_cb(stop_mode, stop_value, output_folder, on_progress):
+def _make_progress_cb(stop_mode, stop_value, output_folder, on_progress,
+                      *, dir_fd=None):
     """Create a progress callback appropriate for the stop mode.
 
     For file count mode, the fraction from Chaff is already correct.
@@ -132,11 +143,10 @@ def _make_progress_cb(stop_mode, stop_value, output_folder, on_progress):
 
         def progress_by_free_space(_fraction, generated_file_names=None, cumulative_size=0):  # pylint: disable=unused-argument
             try:
-                usage = shutil.disk_usage(output_folder)
+                current_free_pct = _free_space_percent(output_folder, dir_fd)
             except FileNotFoundError:
                 on_progress(0.0)
                 return
-            current_free_pct = 100.0 * usage.free / usage.total
             if initial_free_pct[0] is None:
                 initial_free_pct[0] = current_free_pct
             if initial_free_pct[0] > target_free_pct:
@@ -152,60 +162,101 @@ def _make_progress_cb(stop_mode, stop_value, output_folder, on_progress):
     raise ValueError(f'Invalid stop_mode {stop_mode}')
 
 
+def _delete_generated_files(generated_file_names, anchor, dir_fd, on_progress):
+    """Delete the generated entries and return the first cleanup error."""
+    # TRANSLATORS: Progress message shown while deleting chaff files.
+    # 'Deleting files' is a present participle.
+    # To indicate an ongoing operation, include the ellipsis as literal
+    # Unicode (…) or as Unicode escape (\u2026).
+    on_progress(0, msg=_('Deleting files\u2026'))
+    count = len(generated_file_names)
+    deletion_error = None
+    for i, fn in enumerate(generated_file_names):
+        try:
+            if dir_fd is not None:
+                # Do not resolve the output path again or delete directories.
+                os.unlink(os.path.basename(fn), dir_fd=dir_fd)
+            else:
+                FileUtilities.delete(fn, allow_shred=False, top=anchor)
+        except FileNotFoundError:
+            # already gone
+            pass
+        except OSError as exc:
+            logger.exception('Error deleting chaff files')
+            if deletion_error is None:
+                # TRANSLATORS: Error message shown when deleting chaff files fails.
+                # The placeholder is for the technical error details.
+                deletion_error = _("Error deleting chaff files: {error}").format(
+                    error=str(exc))
+        on_progress(1.0 * (i + 1) / count)
+    return deletion_error
+
+
 def make_files_thread(stop_mode, stop_value, inspiration, output_folder,
                       delete_when_finished, on_progress, abort_event):
     """Make files in a separate thread"""
-    should_stop, file_count = _make_should_stop(
-        stop_mode, stop_value, output_folder, abort_event)
-    progress_cb = _make_progress_cb(
-        stop_mode, stop_value, output_folder, on_progress)
-
-    # Filled as files are created, so it survives a generation error
-    generated_file_names = []
-    error_msg = None
+    # As root the folder may be in a user's home: refuse a link on the way
+    anchor = FileUtilities.root_owned_anchor(output_folder)
+    if anchor is not None:
+        try:
+            FileUtilities.check_below(anchor, output_folder)
+        except (OSError, ValueError) as exc:
+            on_progress(1.0, is_done=True, error=_(
+                "Error generating chaff: {error}").format(error=str(exc)))
+            return
+    elif IS_WINDOWS:
+        # The parent lock judges the folder the user chose, link or not
+        anchor = FileUtilities.pin_top(output_folder, follow=True)
+    dir_fd = None
+    if anchor is not None and not IS_WINDOWS:
+        # The files are then created relative to the checked folder
+        try:
+            # pylint: disable-next=protected-access
+            dir_fd = FileUtilities._open_dir_below(anchor, output_folder)
+        except OSError as exc:
+            on_progress(1.0, is_done=True, error=_(
+                "Error generating chaff: {error}").format(error=str(exc)))
+            return
     try:
-        if inspiration == 0:
-            generate_2600(
-                file_count, output_folder, on_progress=progress_cb,
-                should_stop=should_stop,
-                generated_file_names=generated_file_names)
-        elif inspiration == 1:
-            generate_emails(
-                file_count, output_folder, on_progress=progress_cb,
-                should_stop=should_stop,
-                generated_file_names=generated_file_names)
-        else:
-            raise ValueError(f'Invalid inspiration {inspiration}')
-    except Exception as exc:
-        logger.exception('Error generating chaff')
-        # TRANSLATORS: Error message shown when chaff file generation fails.
-        # The placeholder is for the technical error details.
-        error_msg = _("Error generating chaff: {error}").format(error=str(exc))
-    # Abort stops only the generation, and closing the dialog sets it too
-    if delete_when_finished:
-        # TRANSLATORS: Progress message shown while deleting chaff files.
-        # 'Deleting files' is a present participle.
-        # To indicate an ongoing operation, include the ellipsis as literal
-        # Unicode (…) or as Unicode escape (\u2026).
-        on_progress(0, msg=_('Deleting files\u2026'))
-        count = len(generated_file_names)
-        deletion_error = None
-        for i, fn in enumerate(generated_file_names):
-            try:
-                os.unlink(fn)
-            except FileNotFoundError:
-                # already gone
-                pass
-            except OSError as exc:
-                logger.exception('Error deleting chaff files')
-                if deletion_error is None:
-                    # TRANSLATORS: Error message shown when deleting chaff files fails.
-                    # The placeholder is for the technical error details.
-                    deletion_error = _("Error deleting chaff files: {error}").format(
-                        error=str(exc))
-            on_progress(1.0 * (i + 1) / count)
-        if deletion_error:
-            error_msg = '\n'.join(filter(None, (error_msg, deletion_error)))
+        should_stop, file_count = _make_should_stop(
+            stop_mode, stop_value, output_folder, abort_event, dir_fd=dir_fd)
+        progress_cb = _make_progress_cb(
+            stop_mode, stop_value, output_folder, on_progress, dir_fd=dir_fd)
+
+        # Filled as files are created, so it survives a generation error
+        generated_file_names = []
+        error_msg = None
+        try:
+            if inspiration == 0:
+                generate_2600(
+                    file_count, output_folder, on_progress=progress_cb,
+                    should_stop=should_stop,
+                    generated_file_names=generated_file_names, dir_fd=dir_fd)
+            elif inspiration == 1:
+                generate_emails(
+                    file_count, output_folder, on_progress=progress_cb,
+                    should_stop=should_stop,
+                    generated_file_names=generated_file_names, dir_fd=dir_fd)
+            else:
+                raise ValueError(f'Invalid inspiration {inspiration}')
+        except Exception as exc:
+            logger.exception('Error generating chaff')
+            # TRANSLATORS: Error message shown when chaff file generation fails.
+            # The placeholder is for the technical error details.
+            error_msg = _("Error generating chaff: {error}").format(
+                error=str(exc))
+        # Abort stops only the generation, and closing the dialog sets it too
+        if delete_when_finished:
+            deletion_error = _delete_generated_files(
+                generated_file_names, anchor, dir_fd, on_progress)
+            if deletion_error:
+                error_msg = '\n'.join(
+                    filter(None, (error_msg, deletion_error)))
+    finally:
+        if dir_fd is not None:
+            os.close(dir_fd)
+        elif delete_when_finished:
+            FileUtilities.close_delete_parent_lock()
     on_progress(1.0, is_done=True, error=error_msg)
 
 

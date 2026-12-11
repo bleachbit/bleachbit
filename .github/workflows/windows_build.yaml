@@ -77,6 +77,7 @@ jobs:
             gtk*-x86-windows.7z
             gtk-themes.zip
             pygobject-*-win32.whl
+            psutil-*-win32.whl
             nsis-*-setup.exe
             advancecomp.zip
           key: win-build-deps-${{ hashFiles('.github/workflows/windows_build.yaml', 'windows/install-build-tools.ps1', 'windows/python-gtk3-deps.lst', 'windows/python-gtk3-install.ps1', 'windows/requirements-pip.txt') }}
@@ -133,11 +134,12 @@ jobs:
         # and the English-only installer).
         env:
           SETUP_ARGS: ${{ github.event_name == 'pull_request' && 'fast' || (github.ref_type == 'tag' && 'max-effort' || '') }}
+        # cmd runs on after a failure and only the last exit code counts
         run: |
           set PATH=%MSYS_BIN%;%PATH%
-          "%PYTHON_EXE%" -u -m windows.setup %SETUP_ARGS%
-          move windows\BleachBit*.exe .
-          move windows\BleachBit*.zip .
+          "%PYTHON_EXE%" -u -m windows.setup %SETUP_ARGS% || exit /b
+          move windows\BleachBit*.exe . >nul || exit /b
+          move windows\BleachBit*.zip . >nul
 
       - name: Show artifact sizes and hashes
         shell: pwsh
@@ -151,6 +153,7 @@ jobs:
         with:
           name: windows-build-${{ steps.revision.outputs.version }}
           if-no-files-found: error
+          retention-days: 3
           # The installer and the portable zip are already compressed
           compression-level: 0
           path: |
@@ -163,6 +166,7 @@ jobs:
         with:
           name: windows-build-english-${{ steps.revision.outputs.version }}
           if-no-files-found: error
+          retention-days: 3
           compression-level: 0
           path: |
             BleachBit-*-setup-English.exe
