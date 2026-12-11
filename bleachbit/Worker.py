@@ -202,6 +202,9 @@ class Worker:
                 # the label may be a hidden operation
                 # (e.g., win.shell.change.notify)
                 self.ui.append_text(line)
+            if ret.get('message'):
+                # Optional reason, such as why a file was skipped
+                self.ui.append_text(ret['message'] + '\n')
 
     def clean_operation(self, operation):
         """Perform a single cleaning operation"""

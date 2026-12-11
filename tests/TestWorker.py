@@ -450,6 +450,21 @@ class WorkerTestCase(common.BleachbitTestCase):
         self.assertNotIn('Traceback', output)
         self.assertEqual(worker.total_errors, 1)
 
+    def test_message(self):
+        """Worker shows a command's message under its row, not as an error"""
+        class Skipped:
+            def execute(self, _really_delete):
+                yield {'label': 'Skip', 'n_deleted': 0, 'n_special': 0,
+                       'path': 'path', 'size': 0, 'message': 'why'}
+
+        ui = CLI.CliCallback(quiet=True)
+        worker = Worker(ui, True, {'test': ['option1']})
+        with mock.patch.object(ui, 'append_text') as append_text:
+            list(worker.execute(Skipped(), 'option1'))
+        self.assertEqual(append_text.call_count, 2)
+        self.assertEqual(append_text.call_args, mock.call('why\n'))
+        self.assertEqual(worker.total_errors, 0)
+
     def test_RuntimeError(self):
         """Test Worker using Action.RuntimeErrorAction. It is normal to see a traceback.
 
