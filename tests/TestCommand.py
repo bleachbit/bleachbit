@@ -242,7 +242,7 @@ class CommandTestCase(common.BleachbitTestCase):
         with mock.patch('bleachbit.FileUtilities.delete', side_effect=locked), \
                 mock.patch.object(bleachbit.Command, 'bleachbit', mock.Mock(),
                                   create=True) as fake_bleachbit, \
-                self.assertLogs('bleachbit.Command', level='WARNING') as cm:
+                self.assertLogs('bleachbit.Command', level='INFO') as cm:
             fake_bleachbit.Windows.reboot_delete_allowed.return_value = False
             ret = next(Delete(path).execute(really_delete=True))
         fake_bleachbit.Windows.reboot_delete_allowed.assert_called_once_with(
@@ -252,6 +252,8 @@ class CommandTestCase(common.BleachbitTestCase):
         self.assertEqual(ret['n_deleted'], 0)
         self.assertEqual(ret['size'], 0)
         self.assertIn('not marked for deletion at reboot', cm.output[0])
+        # Not shown as an error in the GUI
+        self.assertEqual(cm.records[0].levelname, 'INFO')
         self.assertExists(path)
 
     def test_Delete_locked_extended_path(self):

@@ -115,10 +115,11 @@ class Delete:
                 # pylint: disable-next=possibly-used-before-assignment
                 if not bleachbit.Windows.reboot_delete_allowed(self.path):
                     # Another user could redirect the path with a junction
-                    # before SYSTEM deletes it at boot
-                    logger.warning(
-                        'Locked file in a folder others can write to was not '
-                        'marked for deletion at reboot: %s', self.path)
+                    # before SYSTEM deletes it at boot. Expected for system
+                    # files in use, so not a warning.
+                    logger.info(
+                        'Locked file was skipped, not marked for deletion '
+                        'at reboot: %s', self.path)
                     ret['label'] = _('Skip')
                     ret['n_deleted'] = 0
                     ret['size'] = 0
