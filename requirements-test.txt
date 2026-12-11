@@ -6,7 +6,7 @@ coverage==7.10.7; python_version<'3.10'
 # release, which has CVE-2025-71176 (predictable /tmp/pytest-of-$USER path).
 # There is no fixed 8.x, and the attack needs a second local user, so it does
 # not apply to a throwaway CI runner.
-pytest==9.2.0; python_version>='3.10'
+pytest==9.1.1; python_version>='3.10'
 pytest==8.4.2; python_version<'3.10'
 pytest-xdist==3.8.0
 # needed to combine coverage across pytest-xdist worker processes
