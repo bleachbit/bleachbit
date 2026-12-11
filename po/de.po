@@ -6,18 +6,18 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-11-15 22:50+0000\n"
+"PO-Revision-Date: 2026-12-12 06:51+0000\n"
 "Last-Translator: Mr-Update <mr-update@users.noreply.hosted.weblate.org>\n"
-"Language-Team: German <https://hosted.weblate.org/projects/bleachbit/main/de/"
-">\n"
+"Language-Team: German <https://hosted.weblate.org/projects/bleachbit/main/"
+"de/>\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2021-11-19 21:00+0000\n"
 
 #. Cleaner description: the category of application.
@@ -1401,6 +1401,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"Das Scannen dieses Ordner-Links wurde bei Ausführung als Administrator "
+"übersprungen: %s\n"
+"Führen Sie BleachBit ohne Administratorrechte aus oder wählen Sie den Ordner "
+"aus, auf den der Link verweist."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1961,6 +1965,9 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"Der ursprüngliche Name des Ordners konnte nach dem fehlgeschlagenen "
+"Löschvorgang nicht wiederhergestellt werden. Der Ordner befindet sich nun "
+"unter: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2038,6 +2045,10 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"Das Löschen der Einstellungen wurde übersprungen, da es sich bei diesem Pfad "
+"um einen Ordner-Link handelt: %s\n"
+"Starten Sie BleachBit ohne Administratorrechte neu und versuchen Sie es "
+"erneut."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2928,7 +2939,7 @@ msgstr ""
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "Einstellungen konnten nicht gelesen werden"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2951,31 +2962,53 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"BleachBit konnte die Einstellungsdatei nicht lesen, daher wurde die "
+"Reinigung angehalten.\n"
+"\n"
+"Falls Sie Dateien oder Ordner zu Ihrer Beibehaltungsliste (Elemente, die "
+"niemals gelöscht werden sollen) hinzugefügt haben, können diese bei der "
+"aktuellen Reinigung möglicherweise gelöscht werden. Wenn Sie nie eine "
+"Beibehaltungsliste eingerichtet haben, trifft diese Warnung auf Sie nicht "
+"zu.\n"
+"\n"
+"Klicken Sie auf die Schaltfläche „Einstellungen zurücksetzen“, um die "
+"aktuelle Einstellungsdatei umzubenennen und die Standardeinstellungen "
+"wiederherzustellen. Dadurch wird die Reinigung nicht gestartet.\n"
+"\n"
+"Klicken Sie auf die Schaltfläche „Jetzt bereinigen“, um die Reinigung für "
+"diese Sitzung zuzulassen, ohne Ihre Einstellungen zurückzusetzen. Für "
+"Einstellungen, die nicht gelesen werden konnten, gelten die "
+"Standardeinstellungen. Wenn die Datei nach dem Neustart von BleachBit immer "
+"noch nicht lesbar ist, wird diese Warnung beim nächsten Reinigungsversuch "
+"erneut angezeigt.\n"
+"\n"
+"Wenn Sie die Einstellungsdatei selbst reparieren, starten Sie BleachBit neu, "
+"um sie zu laden."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_Einstellungen zurücksetzen"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "_Jetzt bereinigen"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "Einstellungen konnten nicht zurückgesetzt werden: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr ""
+msgstr "Einstellungsdatei konnte nach dem Zurücksetzen nicht gelesen werden: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -2985,12 +3018,15 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"Einstellungen wurden auf die Standardwerte zurückgesetzt. Die bisherige "
+"Einstellungsdatei wurde umbenannt in:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "Einstellungen wurden auf die Standardwerte zurückgesetzt."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3520,6 +3556,10 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"Reinigung wurde nicht gestartet, da die Einstellungsdatei nicht gelesen "
+"werden konnte: %(error)s\n"
+"Um die Einstellungen zurückzusetzen, benennen Sie diese Datei um oder "
+"löschen Sie sie: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3540,6 +3580,9 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"Löschen von %s wurde übersprungen, da der Ordnerpfad nicht überprüft werden "
+"konnte. Verwenden Sie den Pfad des Elements im Zielordner, wenn der Pfad "
+"einen Ordner-Link enthält."
 
 #: ../bleachbit/Worker.py
 #, python-format
