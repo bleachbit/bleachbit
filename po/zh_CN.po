@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-11-16 08:45+0000\n"
+"PO-Revision-Date: 2026-12-12 06:51+0000\n"
 "Last-Translator: Hosted Weblate user 54392 "
 "<hamburger2048@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Chinese (Simplified Han script) <https://hosted.weblate.org/"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2021-10-26 02:44+0000\n"
 
 #. Cleaner description: the category of application.
@@ -1330,6 +1330,8 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"以管理员身份运行时跳过了扫描此文件夹： %s\n"
+"不以管理员权限运行 BleachBit，或选择链接指向的文件夹。"
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1867,7 +1869,7 @@ msgstr "设备或资源繁忙：%s"
 msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
-msgstr ""
+msgstr "删除失败后无法恢复该文件夹的原始名称。文件夹目前在：%s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -1943,6 +1945,8 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"跳过了擦除这些设置，因此这个路径时文件夹链接：%s\n"
+"不用管理员权限重启 BleachBit 并重试。"
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2796,7 +2800,7 @@ msgstr "从配置文件 %(file)s 中删除了无效值：%(options)s"
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "无法读取设置"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2819,31 +2823,42 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"BleachBit 无法读取设置文件，因此清理暂停。\n"
+"\n"
+"如果添加过文件或文件夹到白名单 （永不删除的项目），清理操作现在可能删除它们"
+"。 如果从未设过白名单，此警告不适用。\n"
+"\n"
+"单击“重置设置”按钮重命名当前设置文件并恢复默认。这不会启动清理操作。\n"
+"\n"
+"单击“暂时清理”按钮允许不重置设置在当前程序会话中进行清理。默认值应用于无法读"
+"取的设置。如重启 BleachBit 后文件仍不可读，下次尝试清理时此警告还会出现。\n"
+"\n"
+"如自行修复了设置文件，请重启 BleachBit 加载它。"
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "重置设置(_R)"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "暂时清理(_C)"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "无法重置设置：%s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr ""
+msgstr "重置后无法读取设置文件：%s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -2853,12 +2868,14 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"设置被重置为默认值。之前的设置文件被重命名为：\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "设置被重置为默认值。"
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3363,6 +3380,8 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"清理操作未启动，因无法读取设置文件： %(error)s\n"
+"要重置设置，请重命名或删除此文件： %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3381,6 +3400,8 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"跳过了删除 %s，因其文件夹路径无法验证。如该路径包含文件夹链接，在目标文件夹中"
+"使用该项目的路径。"
 
 #: ../bleachbit/Worker.py
 #, python-format
