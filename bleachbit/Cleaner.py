@@ -397,7 +397,8 @@ class System(Cleaner):
                     continue
                 # Filesystems mounted below it may hold more than cache
                 for filename in children_in_directory(dirname, True,
-                                                      same_device=True):
+                                                      same_device=True,
+                                                      skip_kept=True):
                     if not self.whitelisted(filename):
                         yield Command.Delete(filename, top=top)
 
@@ -430,10 +431,11 @@ class System(Cleaner):
                             top = FileUtilities.pin_top(c_path)
                     if top is not None and anchor is not None:
                         for path, _st in FileUtilities.children_below(
-                                c_path, True, top=anchor):
+                                c_path, True, top=anchor, skip_kept=True):
                             yield Command.Delete(path, top=anchor)
                     elif top is not None:
-                        for path in children_in_directory(c_path, True):
+                        for path in children_in_directory(c_path, True,
+                                                          skip_kept=True):
                             yield Command.Delete(path, top=top)
                     if os.path.lexists(c_path):
                         yield Command.Delete(c_path, top=parent_top)
@@ -461,7 +463,8 @@ class System(Cleaner):
                 # on the keep list, so delete the link without its contents.
                 top = FileUtilities.pin_top(path)
                 if top is not None:
-                    for f in FileUtilities.children_in_directory(path, True):
+                    for f in FileUtilities.children_in_directory(
+                            path, True, skip_kept=True):
                         yield Command.Delete(f, top=top)
                 yield Command.Delete(path)
 
@@ -608,7 +611,8 @@ class System(Cleaner):
                     logger.info('not walking a link: %s', dirname)
                     continue
                 low = os.path.join(dirname, 'low')
-                for filename in children_in_directory(dirname, True):
+                for filename in children_in_directory(dirname, True,
+                                                      skip_kept=True):
                     if path_equal(low, filename, case_sensitive=False):
                         continue
                     if gdbus_nonce_re.match(os.path.basename(filename)):

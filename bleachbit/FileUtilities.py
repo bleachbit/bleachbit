@@ -477,12 +477,15 @@ def _mount_points_below(dirname):
     return mounts
 
 
-def _scan_children(top, list_directories, pending_dirs, same_device=False):
+def _scan_children(top, list_directories, pending_dirs, same_device=False,
+                   skip_kept=False):
     """Yield files under `top`, descending into real subdirectories.
 
     Symlinks and, on Windows, junctions are not descended into. When
     list_directories is set, every directory found (including those links)
     is collected into pending_dirs to be emitted after its contents.
+    With skip_kept, a subdirectory on the keep list (whitelist) is neither
+    descended into nor listed.
 
     Using os.scandir directly lets us reuse each entry's cached type instead
     of re-stat'ing every subdirectory to test for links, as os.walk required.
@@ -533,6 +536,11 @@ def _scan_children(top, list_directories, pending_dirs, same_device=False):
                         if st.st_dev != top_dev or entry.path in mounts:
                             continue
                         is_link = not stat.S_ISDIR(st.st_mode)
+                    if skip_kept and whitelisted(entry.path):
+                        # Everything below a kept folder would only be
+                        # reported as kept, one line per file, so the walk
+                        # stops at the folder instead.
+                        continue
                     if list_directories:
                         pending_dirs.append(entry.path)
                     if not is_link:
@@ -546,13 +554,16 @@ def _scan_children(top, list_directories, pending_dirs, same_device=False):
         stack.extend(reversed(subdirs))
 
 
-def children_in_directory(top, list_directories=False, same_device=False):
+def children_in_directory(top, list_directories=False, same_device=False,
+                          skip_kept=False):
     """Iterate files and, optionally, subdirectories in directory
 
     Directories are returned after children to avoid trying to delete
     a non-empty directory. Symlinks and Windows junctions are never
     traversed. With same_device (POSIX), mount points below top are
-    neither traversed nor returned.
+    neither traversed nor returned. With skip_kept, folders on the keep
+    list (whitelist) below top are neither traversed nor returned; cleaners
+    pass it, while callers that measure or copy a folder do not.
 
     Traversal is path-based and intended for user-owned directories;
     use children_below() with delete(top=) where another user or process
@@ -561,12 +572,12 @@ def children_in_directory(top, list_directories=False, same_device=False):
     if isinstance(top, tuple):
         for top_ in top:
             yield from children_in_directory(top_, list_directories,
-                                             same_device)
+                                             same_device, skip_kept)
         return
 
     pending_dirs = [] if list_directories else None
     yield from _scan_children(top, list_directories, pending_dirs,
-                              same_device)
+                              same_device, skip_kept)
 
     if list_directories:
         pending_dirs.sort(key=len)
@@ -901,7 +912,7 @@ def _open_dir_to_list(top, dirname):
 
 
 def children_below(dirname, list_directories=False, same_device=False,
-                   top=None):
+                   top=None, skip_kept=False):
     """Yield (path, lstat result) under dirname, following no link (POSIX)
 
     Unlike children_in_directory(), this also skips a directory swapped
@@ -910,7 +921,8 @@ def children_below(dirname, list_directories=False, same_device=False,
 
     With list_directories, directories come last, deepest first. With
     same_device, mount points below dirname are skipped, bind mounts
-    included; st_dev and the mount table are checked at walk time.
+    included; st_dev and the mount table are checked at walk time. With
+    skip_kept, folders on the keep list are neither entered nor yielded.
     """
     top = dirname if top is None else top
     path_max = _path_max(dirname)
@@ -948,6 +960,8 @@ def children_below(dirname, list_directories=False, same_device=False,
                     if stat.S_ISDIR(st.st_mode):
                         if same_device and (st.st_dev != root_dev or
                                             path in mounts):
+                            continue
+                        if skip_kept and whitelisted(path):
                             continue
                         if list_directories:
                             pending_dirs.append((path, st))

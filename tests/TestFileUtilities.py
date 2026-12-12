@@ -395,6 +395,28 @@ class FileUtilitiesTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
 
         os.rmdir(dirname)
 
+    def test_children_in_directory_skip_kept(self):
+        """children_in_directory(skip_kept=True) does not enter kept folders"""
+        top = self.mkdtemp(prefix='bleachbit-test-skip-kept')
+        kept = os.path.join(top, 'kept')
+        kept_sub = os.path.join(kept, 'sub')
+        other = os.path.join(top, 'other')
+        self.mkdir(kept_sub)
+        self.mkdir(other)
+        kept_file = self.mkstemp(prefix='a', dir=kept_sub)
+        other_file = self.mkstemp(prefix='b', dir=other)
+        options.set_whitelist_paths([('folder', kept)])
+        try:
+            found = set(children_in_directory(top, True, skip_kept=True))
+            self.assertEqual(found, {other, other_file})
+            # Without the flag, the walk still lists everything (callers
+            # that measure or copy a folder rely on that)
+            found = set(children_in_directory(top, True))
+            self.assertEqual(found, {kept, kept_sub, kept_file, other,
+                                     other_file})
+        finally:
+            options.set_whitelist_paths([])
+
     def test_children_in_directory_ordering(self):
         """Verify children_in_directory yields files before their parent directories.
 
