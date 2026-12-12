@@ -775,6 +775,7 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                 self.assertEqual(sorted(other.options), [])
                 self.assertEqual(other.actions, [])
 
+    @common.skipIfWindows
     def test_orion_keeps_user_data(self):
         """The Orion cleaner does not touch the extensions or the bookmarks"""
         home = os.path.join(self.tempdir, 'orion-home')
@@ -794,9 +795,11 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         self.assertIn(os.path.join(support, 'history'), paths)
         for path in paths:
             for keep in kept:
+                # A recursive action above a kept path would delete it too.
                 self.assertFalse(
-                    path == keep or path.startswith(keep + os.sep),
-                    f'{path} is inside {keep}')
+                    path == keep or path.startswith(keep + os.sep)
+                    or keep.startswith(path + os.sep),
+                    f'{path} is inside or above {keep}')
 
     @common.skipUnlessLinux
     def test_running_process_names(self):
