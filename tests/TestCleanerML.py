@@ -763,6 +763,44 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                  for path in action.paths]
         self.assertIn(os.path.join(profile, 'cookies.sqlite'), paths)
 
+    def test_orion_options_by_platform(self):
+        """The Orion cleaner is only for macOS and has its options there"""
+        mac = self._load_real_cleaner_as('orion.xml', 'darwin')
+        self.assertEqual(sorted(mac.options), [
+                         'cache', 'cookies', 'history', 'site_data'])
+        self.assertEqual(mac.running, [('exe', 'Orion', True)])
+        for platform in ('win32', 'linux'):
+            with self.subTest(platform=platform):
+                other = self._load_real_cleaner_as('orion.xml', platform)
+                self.assertEqual(sorted(other.options), [])
+                self.assertEqual(other.actions, [])
+
+    @common.skipIfWindows
+    def test_orion_keeps_user_data(self):
+        """The Orion cleaner does not touch the extensions or the bookmarks"""
+        home = os.path.join(self.tempdir, 'orion-home')
+        support = os.path.join(
+            home, 'Library', 'Application Support', 'Orion', 'Defaults')
+        kept = [os.path.join(support, name) for name in (
+            'Extensions', 'Local Storage', 'Extension State', 'UserScripts',
+            'favourites.plist', 'reading_list.plist', 'bk_153',
+            'website_settings.plist')]
+        with mock.patch.dict(os.environ, {'HOME': home}):
+            cleaner = self._load_real_cleaner_as('orion.xml', 'darwin')
+        # The framework adds an action of its own for the localizations.
+        paths = [os.path.normpath(path)
+                 for __option_id, action in cleaner.actions
+                 if hasattr(action, 'paths')
+                 for path in action.paths]
+        self.assertIn(os.path.join(support, 'history'), paths)
+        for path in paths:
+            for keep in kept:
+                # A recursive action above a kept path would delete it too.
+                self.assertFalse(
+                    path == keep or path.startswith(keep + os.sep)
+                    or keep.startswith(path + os.sep),
+                    f'{path} is inside or above {keep}')
+
     @common.skipUnlessLinux
     def test_running_process_names(self):
         """Cleaners notice their application by its Linux process name"""
