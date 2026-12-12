@@ -97,6 +97,9 @@ INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 # Name in the pygtkwin GTK bundle
 GDK_DLL = 'gdk-3-vs17.dll'
+GDK_TOPLEVEL_CLASS = 'gdkWindowToplevel'
+# On the windows later launches hand over to, not on a shred run's
+INSTANCE_PROP = 'BleachBit.Instance'
 
 SPLASH_ICON_SIZE_PX = 256  # 256x256 pixels
 SPLASH_CLOSE_TIMEOUT_MS = 1000
@@ -434,6 +437,7 @@ _LABEL_SECURITY_INFORMATION = 0x10
 _ACL_SIZE_INFORMATION_CLASS = 2
 _SYSTEM_MANDATORY_LABEL_ACE_TYPE = 0x11
 _SECURITY_MANDATORY_MEDIUM_RID = 0x2000
+_SECURITY_MANDATORY_HIGH_RID = 0x3000
 # Directory -> labeled below Medium; never changes upwards for Low code
 _low_label_cache = {}
 # (profile, directory) -> answer of _low_label_below_profile() taken only
@@ -1765,6 +1769,287 @@ def _current_user_sid():
             token, win32security.TokenUser)[0]
     finally:
         win32api.CloseHandle(token)
+
+
+def _process_image_path(process):
+    """Return the path of the exe a process handle runs, or None"""
+    query = _kernel32.QueryFullProcessImageNameW
+    query.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                      wintypes.PDWORD]
+    query.restype = wintypes.BOOL
+    size = wintypes.DWORD(32768)
+    buf = ctypes.create_unicode_buffer(size.value)
+    if not query(int(process), 0, buf, ctypes.byref(size)):
+        return None
+    return buf.value
+
+
+def _is_elevated_instance(pid, image, user_sid):
+    """Return whether process pid runs image at High integrity as user_sid"""
+    try:
+        process = win32api.OpenProcess(
+            win32con.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        try:
+            path = _process_image_path(process)
+            if not path or os.path.normcase(path) != os.path.normcase(image):
+                return False
+            token = win32security.OpenProcessToken(
+                process, win32security.TOKEN_QUERY)
+        finally:
+            win32api.CloseHandle(process)
+        try:
+            label = win32security.GetTokenInformation(
+                token, win32security.TokenIntegrityLevel)[0]
+            if label.GetSubAuthority(label.GetSubAuthorityCount() - 1) < \
+                    _SECURITY_MANDATORY_HIGH_RID:
+                return False
+            return win32security.GetTokenInformation(
+                token, win32security.TokenUser)[0] == user_sid
+        finally:
+            win32api.CloseHandle(token)
+    except pywintypes.error:
+        return False
+
+
+def _window_prop_api():
+    """Return the user32 handle with the prototypes of window properties"""
+    user32 = _user32
+    user32.SetPropW.argtypes = [
+        wintypes.HWND, wintypes.LPCWSTR, wintypes.HANDLE]
+    user32.SetPropW.restype = wintypes.BOOL
+    user32.GetPropW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
+    user32.GetPropW.restype = wintypes.HANDLE
+    user32.RemovePropW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
+    user32.RemovePropW.restype = wintypes.HANDLE
+    return user32
+
+
+def mark_instance_window(window):
+    """Let later launches hand over to this GTK window
+
+    SetProp needs the same or a higher integrity level, so unelevated code
+    cannot mark an elevated window.
+    """
+    hwnd = _get_window_handle(window)
+    if not hwnd:
+        return
+    user32 = _window_prop_api()
+    if user32.SetPropW(hwnd, INSTANCE_PROP, 1):
+        # It must go before the window is destroyed
+        window.connect('unrealize',
+                       lambda _window: user32.RemovePropW(hwnd, INSTANCE_PROP))
+
+
+def find_elevated_instance_window():
+    """Return a marked window of this exe running elevated as this user
+
+    Unelevated processes can run the same exe and create the same kind of
+    window, so only an elevated process counts. Return None if none runs.
+    """
+    image = _process_image_path(win32api.GetCurrentProcess())
+    if not image:
+        return None
+    hwnds = []
+    try:
+        user_sid = _current_user_sid()
+        win32gui.EnumWindows(lambda hwnd, _extra: hwnds.append(hwnd), None)
+    except pywintypes.error:
+        logger.debug('Cannot list the windows', exc_info=True)
+        return None
+    user32 = _window_prop_api()
+    checked = {os.getpid(): False}
+    for hwnd in hwnds:
+        try:
+            if win32gui.GetClassName(hwnd) != GDK_TOPLEVEL_CLASS or \
+                    not win32gui.IsWindowVisible(hwnd) or \
+                    not user32.GetPropW(hwnd, INSTANCE_PROP):
+                continue
+            # pylint: disable-next=possibly-used-before-assignment
+            pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+        except pywintypes.error:
+            # closed since EnumWindows
+            continue
+        if pid not in checked:
+            checked[pid] = _is_elevated_instance(pid, image, user_sid)
+        if checked[pid]:
+            return hwnd
+    return None
+
+
+def activate_window(hwnd):
+    """Restore a window of another process if minimized and focus it"""
+    if win32gui.IsIconic(hwnd):
+        # Async, so a hung instance cannot hang this one
+        show_window_async = _user32.ShowWindowAsync
+        show_window_async.argtypes = [wintypes.HWND, ctypes.c_int]
+        show_window_async.restype = wintypes.BOOL
+        show_window_async(hwnd, win32con.SW_RESTORE)
+    set_foreground = _user32.SetForegroundWindow
+    set_foreground.argtypes = [wintypes.HWND]
+    set_foreground.restype = wintypes.BOOL
+    if not set_foreground(hwnd):
+        # Windows flashes its taskbar button instead
+        logger.debug('SetForegroundWindow(%s) was refused', hwnd)
+
+
+# Only elevated admins are within the boundary: an unelevated token holds
+# Administrators as deny-only and runs below High integrity
+_INSTANCE_BOUNDARY_SIDS = ('S-1-5-32-544',)
+_INSTANCE_LABEL_SID = 'S-1-16-12288'
+# Explicit owner: by policy it can be the user, who is enabled unelevated
+_INSTANCE_SDDL = 'O:BAD:P(A;;GA;;;BA)'
+_INSTANCE_BOUNDARY_NAME = 'BleachBit'
+INSTANCE_WAIT_SECONDS = 30
+_ERROR_ALREADY_EXISTS = 183
+_WAIT_TIMEOUT = 0x102
+# Namespace and mutex handles, open for the life of the process
+_instance_claim = None
+
+
+class _SecurityAttributes(ctypes.Structure):
+    _fields_ = [('nLength', wintypes.DWORD),
+                ('lpSecurityDescriptor', ctypes.c_void_p),
+                ('bInheritHandle', wintypes.BOOL)]
+
+
+def _instance_api():
+    """Return the kernel32 handle with the prototypes of the instance claim"""
+    kernel32 = _kernel32
+    kernel32.CreateBoundaryDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.ULONG]
+    kernel32.CreateBoundaryDescriptorW.restype = wintypes.HANDLE
+    kernel32.AddSIDToBoundaryDescriptor.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE), ctypes.c_void_p]
+    kernel32.AddSIDToBoundaryDescriptor.restype = wintypes.BOOL
+    kernel32.AddIntegrityLabelToBoundaryDescriptor.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE), ctypes.c_void_p]
+    kernel32.AddIntegrityLabelToBoundaryDescriptor.restype = wintypes.BOOL
+    kernel32.DeleteBoundaryDescriptor.argtypes = [wintypes.HANDLE]
+    kernel32.DeleteBoundaryDescriptor.restype = None
+    kernel32.CreatePrivateNamespaceW.argtypes = [
+        ctypes.c_void_p, wintypes.HANDLE, wintypes.LPCWSTR]
+    kernel32.CreatePrivateNamespaceW.restype = wintypes.HANDLE
+    kernel32.OpenPrivateNamespaceW.argtypes = [
+        wintypes.HANDLE, wintypes.LPCWSTR]
+    kernel32.OpenPrivateNamespaceW.restype = wintypes.HANDLE
+    kernel32.ClosePrivateNamespace.argtypes = [wintypes.HANDLE, wintypes.ULONG]
+    kernel32.ClosePrivateNamespace.restype = wintypes.BOOLEAN
+    kernel32.CreateMutexW.argtypes = [
+        ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.ProcessIdToSessionId.argtypes = [
+        wintypes.DWORD, wintypes.PDWORD]
+    kernel32.ProcessIdToSessionId.restype = wintypes.BOOL
+    return kernel32
+
+
+def _open_instance_namespace(kernel32, attributes, user_sid, alias):
+    """Create or open the private namespace of this user's elevated
+    instances, or return None"""
+    boundary = wintypes.HANDLE(
+        kernel32.CreateBoundaryDescriptorW(_INSTANCE_BOUNDARY_NAME, 0))
+    if not boundary:
+        return None
+    try:
+        sids = [win32security.ConvertStringSidToSid(sid)
+                for sid in _INSTANCE_BOUNDARY_SIDS] + [user_sid]
+        for sid in sids:
+            if not kernel32.AddSIDToBoundaryDescriptor(
+                    ctypes.byref(boundary),
+                    ctypes.create_string_buffer(bytes(sid))):
+                return None
+        label = win32security.ConvertStringSidToSid(_INSTANCE_LABEL_SID)
+        if not kernel32.AddIntegrityLabelToBoundaryDescriptor(
+                ctypes.byref(boundary),
+                ctypes.create_string_buffer(bytes(label))):
+            return None
+        for _attempt in range(3):
+            ctypes.set_last_error(0)
+            namespace = kernel32.CreatePrivateNamespaceW(
+                ctypes.byref(attributes), boundary, alias)
+            if namespace or ctypes.get_last_error() != _ERROR_ALREADY_EXISTS:
+                return namespace
+            namespace = kernel32.OpenPrivateNamespaceW(boundary, alias)
+            if namespace:
+                return namespace
+        return None
+    finally:
+        kernel32.DeleteBoundaryDescriptor(boundary)
+
+
+def _claim_instance(image):
+    """Create or open the claim on image for this user and session
+
+    Return (handles, owned), or None without a claim. The creator owns it.
+    """
+    kernel32 = _instance_api()
+    descriptor = ctypes.create_string_buffer(bytes(
+        win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+            _INSTANCE_SDDL, win32security.SDDL_REVISION_1)))
+    attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes),
+                                     ctypes.addressof(descriptor), False)
+    # An alias is local to the process, which cannot open it twice
+    alias = f'BleachBit-{os.urandom(8).hex()}'
+    namespace = _open_instance_namespace(
+        kernel32, attributes, _current_user_sid(), alias)
+    if not namespace:
+        return None
+    session = wintypes.DWORD()
+    if not kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
+        kernel32.ClosePrivateNamespace(namespace, 0)
+        return None
+    digest = hashlib.sha256(os.path.normcase(image).encode(
+        'utf-16-le', 'surrogatepass')).hexdigest()
+    ctypes.set_last_error(0)
+    mutex = kernel32.CreateMutexW(
+        ctypes.byref(attributes), True,
+        f'{alias}\\{session.value}-{digest}')
+    owned = ctypes.get_last_error() != _ERROR_ALREADY_EXISTS
+    if not mutex:
+        kernel32.ClosePrivateNamespace(namespace, 0)
+        return None
+    return (namespace, mutex), owned
+
+
+def _wait_for_instance_window(mutex):
+    """Wait for the window of the instance holding the claim
+
+    Return None once the claim is ours or the wait times out.
+    """
+    kernel32 = _instance_api()
+    deadline = time.monotonic() + INSTANCE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        hwnd = find_elevated_instance_window()
+        if hwnd:
+            return hwnd
+        # Ours after the holder exits, even abandoned
+        if kernel32.WaitForSingleObject(mutex, 100) != _WAIT_TIMEOUT:
+            return None
+    return None
+
+
+def claim_elevated_instance():
+    """Return the window of the running elevated instance, or None to start
+
+    The first instance to claim this exe for this user starts, the others
+    wait for its window. Without a claim only a window found now counts.
+    """
+    global _instance_claim  # pylint: disable=global-statement
+    if _instance_claim is None:
+        image = _process_image_path(win32api.GetCurrentProcess())
+        try:
+            claim = _claim_instance(image) if image else None
+        except pywintypes.error:
+            claim = None
+            logger.debug('Cannot claim the instance', exc_info=True)
+        if claim:
+            _instance_claim, owned = claim
+            if not owned:
+                return _wait_for_instance_window(_instance_claim[1])
+    # Also after a new claim: the docs let one break once its creator exits
+    return find_elevated_instance_window()
 
 
 def _is_path_acl_broken(path, user_sid):

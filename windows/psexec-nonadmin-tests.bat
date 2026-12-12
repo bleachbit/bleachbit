@@ -45,6 +45,7 @@ REM -u keeps stdout in order with stderr when both are redirected to the log
     tests.TestWindows.WindowsTestCase.test_empty_recycle_bin_all_drives_destructive ^
     tests.TestWorker.WorkerTestCase.test_Locked ^
     tests.TestWindows.WindowsTestCase.test_run_net_service_command_not_admin ^
+    tests.TestWindows.WindowsTestCase.test_claim_instance_refused_unelevated ^
     tests.TestWindows.WindowsTestCase.test_delete_locked_file ^
     tests.TestWindows.WindowsTestCase.test_file_wipe >> "%LOG%" 2>&1
 exit /b %ERRORLEVEL%

@@ -95,6 +95,12 @@ class Bleachbit(Gtk.Application):
                 # elevated instance off the bus altogether
                 flags |= Gio.ApplicationFlags.NON_UNIQUE
                 os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
+                if not (shred_paths or auto_exit or application_id_suffix):
+                    # Single instance without the bus
+                    hwnd = Windows.claim_elevated_instance()
+                    if hwnd:
+                        Windows.activate_window(hwnd)
+                        sys.exit(0)
         Gtk.Application.__init__(
             self, application_id=application_id, flags=flags)
         GLib.set_prgname('org.bleachbit.BleachBit')
@@ -438,6 +444,9 @@ class Bleachbit(Gtk.Application):
                     window.destroy()
                 return
         self._window.present()
+        if IS_WINDOWS and is_first_activation and \
+                not (self._shred_paths or self._auto_exit):
+            Windows.mark_instance_window(self._window)
         if self._shred_paths:
             # A later activation must not shred the same paths again
             if is_first_activation:
