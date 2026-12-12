@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+SPDX-License-Identifier: GPL-3.0-or-later
+Copyright (c) 2008-2026 Andrew Ziem.
+
+This work is licensed under the terms of the GNU GPL, version 3 or
+later.  See the COPYING file in the top-level directory.
+
+-->
+<cleaner id="orion" os="macos">
+  <label>Orion</label>
+  <description>Web browser</description>
+  <running type="exe" os="macos" same_user="true">Orion</running>
+  <option id="cache">
+    <label>Cache</label>
+    <description>Delete the web cache, which reduces time to display revisited pages</description>
+    <!--
+Orion 1.1.4 on macOS. The folder HSTS next to NetworkCache is not deleted: it
+keeps the sites that must be opened with HTTPS, which is a security setting.
+-->
+    <action command="delete" search="walk.all" path="~/Library/Caches/com.kagi.kagimacOS/WebKit/NetworkCache/"/>
+    <action command="delete" search="walk.all" path="~/Library/Caches/com.kagi.kagimacOS/WebKit/CacheStorage/"/>
+    <action command="delete" search="walk.all" path="~/Library/Caches/com.kagi.kagimacOS/WebKit/AlternativeServices/"/>
+    <action command="delete" search="walk.all" path="~/Library/Caches/com.kagi.kagimacOS/fsCachedData/"/>
+    <action command="delete" search="glob" path="~/Library/Caches/com.kagi.kagimacOS/Cache.db*"/>
+    <action command="delete" search="walk.all" path="~/Library/Caches/com.kagi.kagimacOS.IconService/"/>
+  </option>
+  <option id="cookies">
+    <label>Cookies</label>
+    <description>Delete cookies, which store login information, website preferences, and tracking identifiers</description>
+    <action command="cookie" search="glob" path="~/Library/HTTPStorages/com.kagi.kagimacOS*.binarycookies"/>
+  </option>
+  <option id="history">
+    <label>History</label>
+    <description>Delete the history of visited sites and their icons</description>
+    <action command="delete" search="file" path="~/Library/Application Support/Orion/Defaults/history"/>
+    <action command="delete" search="file" path="~/Library/Application Support/Orion/Defaults/history-shm"/>
+    <action command="delete" search="file" path="~/Library/Application Support/Orion/Defaults/history-wal"/>
+    <action command="delete" search="file" path="~/Library/Application Support/Orion/Defaults/website_icons"/>
+    <action command="delete" search="file" path="~/Library/Application Support/Orion/Defaults/website_icons-shm"/>
+    <action command="delete" search="file" path="~/Library/Application Support/Orion/Defaults/website_icons-wal"/>
+  </option>
+  <option id="site_data">
+    <label>Site data</label>
+    <description>Delete LocalStorage, IndexedDB, and other data stored by websites</description>
+    <!--
+Orion also deletes this folder when its own history is cleared. It holds the
+data of the websites and of the extensions, which are regenerated.
+The extension settings in Application Support/Orion/Defaults/Local Storage
+are not touched.
+-->
+    <action command="delete" search="walk.all" path="~/Library/WebKit/com.kagi.kagimacOS/WebsiteData/Default/"/>
+    <action command="delete" search="walk.all" path="~/Library/WebKit/com.kagi.kagimacOS/WebsiteData/LocalStorage/"/>
+    <action command="delete" search="walk.all" path="~/Library/WebKit/com.kagi.kagimacOS/WebsiteData/IndexedDB/"/>
+  </option>
+</cleaner>
