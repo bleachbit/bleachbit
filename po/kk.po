@@ -6,25 +6,25 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-11-07 12:49+0000\n"
+"PO-Revision-Date: 2026-12-12 21:09+0000\n"
 "Last-Translator: Baurzhan Muftakhidinov <baurthefirst@gmail.com>\n"
-"Language-Team: Kazakh <https://hosted.weblate.org/projects/bleachbit/main/kk/"
-">\n"
+"Language-Team: Kazakh <https://hosted.weblate.org/projects/bleachbit/main/"
+"kk/>\n"
 "Language: kk\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.11.2.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 #. Cleaner description: the category of application.
 #: ../cleaners/realplayer.xml ../cleaners/windows_media_player.xml
 #: ../cleaners/audacious.xml ../cleaners/exaile.xml ../cleaners/winamp.xml
 #: ../cleaners/vlc.xml
 msgid "Media player"
-msgstr "Медиа плеері"
+msgstr "Медиа плеер"
 
 #. TRANSLATORS: Sidebar label for the page managing browser cookies in
 #. the Preferences dialog.
@@ -57,8 +57,8 @@ msgid ""
 "Delete cookies, which store login information, website preferences, and "
 "tracking identifiers"
 msgstr ""
-"Кіру ақпаратын, веб-сайт баптауларын және бақылау идентификаторларын "
-"сақтайтын cookies өшіру"
+"Жүйеге кіру деректерін, веб-сайт баптауларын және бақылау идентификаторларын "
+"сақтайтын куки файлдарын өшіру"
 
 #. Name of a cleaning option for usage history.
 #: ../cleaners/realplayer.xml ../cleaners/zsh.xml ../cleaners/bash.xml
@@ -112,7 +112,7 @@ msgstr "Журналдар"
 #: ../cleaners/screenlets.xml ../cleaners/gftp.xml ../cleaners/amule.xml
 #: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Delete the logs"
-msgstr "Журналдарды өшір"
+msgstr "Журналдарды өшіру"
 
 #: ../cleaners/xine.xml ../cleaners/miro.xml ../cleaners/silverlight.xml
 #: ../cleaners/flash.xml
@@ -200,8 +200,8 @@ msgid ""
 "Carefully review the list of packages that will be removed by running \"dnf "
 "list autoremove\"."
 msgstr ""
-"\"dnf list autoremove\" командасын орындау арқылы өшірілетін дестелер "
-"тізімін мұқият қарап шығыңыз."
+"«dnf list autoremove» командасын орындап, өшірілетін дестелер тізімін мұқият "
+"қарап шығыңыз."
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/slack.xml ../cleaners/hexchat.xml
@@ -214,13 +214,13 @@ msgstr "Чат клиенті"
 #: ../cleaners/emesene.xml ../cleaners/hexchat.xml ../cleaners/skype.xml
 #: ../cleaners/seamonkey.xml
 msgid "Chat logs"
-msgstr "Чат логтары"
+msgstr "Чат журналдары"
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/hexchat.xml ../cleaners/skype.xml
 #: ../cleaners/seamonkey.xml
 msgid "Delete the chat logs"
-msgstr "Чат логтарын өшіру"
+msgstr "Чат журналдарын өшіру"
 
 #. Cleaner description: the category of application.
 #: ../cleaners/librewolf.xml ../cleaners/elinks.xml ../cleaners/vivaldi.xml
@@ -278,13 +278,13 @@ msgstr "Файлдарды өшіру"
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Form history"
-msgstr "Пішін тарихы"
+msgstr "Формалар тарихы"
 
 #: ../cleaners/librewolf.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
 #: ../cleaners/palemoon.xml ../cleaners/firefox.xml
 #: ../cleaners/internet_explorer.xml
 msgid "Saved form entries and search bar history"
-msgstr "Сақталған форма жазбалары және іздеу панелінің тарихы"
+msgstr "Формаларға енгізіліп сақталған деректер мен іздеу жолағының тарихы"
 
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
 #: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
@@ -326,7 +326,7 @@ msgstr "Бұл опция сақталған парольдеріңізді өш
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Session"
-msgstr "Сессия"
+msgstr "Сеанс"
 
 #. Description for the Session cleaning option.
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
@@ -412,8 +412,8 @@ msgid ""
 "Clean database fragmentation to reduce space and improve speed without "
 "removing any data"
 msgstr ""
-"Ешқандай деректі өшірместен, орынды азайту және жылдамдықты арттыру үшін "
-"дерекқор фрагментациясын тазарту"
+"Деректерді өшірмей, дерекқордың дискіде алатын орнын азайту және жұмысын "
+"жылдамдату үшін оның фрагментациясын жою"
 
 #: ../cleaners/zsh.xml ../cleaners/bash.xml ../cleaners/fish.xml
 msgid "Shell"
@@ -497,7 +497,8 @@ msgstr "Индекс"
 
 #: ../cleaners/elinks.xml
 msgid "Delete the cookies, visited URLs, and search history"
-msgstr "Кукилерді, кірілген URL мекенжайларын және іздеу тарихын өшіру"
+msgstr ""
+"Куки файлдарын, кірген беттердің URL адрестерін және іздеу тарихын өшіру"
 
 #: ../cleaners/wordpad.xml
 msgid "Word processor"
@@ -516,7 +517,7 @@ msgstr "Қайта қаралған беттерді көрсету уақыты
 #: ../cleaners/chromium.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "A history of forms entered in websites"
-msgstr "Веб-сайттарда енгізілген пішіндердің тарихы"
+msgstr "Веб-сайттардағы формаларға енгізілген деректер тарихы"
 
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/chromium.xml ../cleaners/slack.xml ../cleaners/brave.xml
@@ -525,7 +526,7 @@ msgstr "Веб-сайттарда енгізілген пішіндердің т
 msgid ""
 "Delete the history which includes visited sites, downloads, and thumbnails"
 msgstr ""
-"Кірілген сайттарды, жүктеп алуларды және таңбашаларды қамтитын тарихты өшіру"
+"Кірген сайттар, жүктеп алынған файлдар мен нобайлар қамтылған тарихты өшіру"
 
 #. Name of a cleaning option for usage statistics collected by the browser.
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
@@ -545,12 +546,8 @@ msgstr "Синхрондау"
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
-#, fuzzy
-#| msgid ""
-#| "Delete the sync data (including web apps) and sign out of the browser"
 msgid "Delete the sync data and sign out of the browser"
-msgstr ""
-"Синхрондау деректерін өшіру (веб-қолданбаларды қоса) және браузерден шығу"
+msgstr "Синхрондау деректерін өшіру және браузердегі тіркелгіден шығу"
 
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
@@ -584,7 +581,7 @@ msgstr "Жүйелік журналдар"
 
 #: ../cleaners/journald.xml
 msgid "Clean old system journals"
-msgstr "Ескі жүйелік журналдарды тазарту"
+msgstr "Ескі жүйелік журналдарды тазалау"
 
 #: ../cleaners/emesene.xml
 msgid "Delete the avatars and emoticons cache"
@@ -626,7 +623,7 @@ msgstr "Пошта клиенті"
 
 #: ../cleaners/geary.xml
 msgid "Attachments"
-msgstr "Салынымдар"
+msgstr "Тіркемелер"
 
 #: ../cleaners/geary.xml
 msgid "Sync conflict"
@@ -670,11 +667,11 @@ msgstr "Іздеу тарихын өшіру"
 
 #: ../cleaners/konqueror.xml
 msgid "Current session"
-msgstr "Ағымдағы сессия"
+msgstr "Ағымдағы сеанс"
 
 #: ../cleaners/konqueror.xml
 msgid "Delete the current session"
-msgstr "Ағымдағы сессияны өшіру"
+msgstr "Ағымдағы сеансты өшіру"
 
 #: ../cleaners/windows_explorer.xml ../cleaners/nautilus.xml ../cleaners/mc.xml
 msgid "File manager"
@@ -695,7 +692,7 @@ msgstr ""
 
 #: ../cleaners/windows_explorer.xml
 msgid "Shellbags"
-msgstr "Shellbag реестр жазбалары"
+msgstr "Shellbags тізілім жазбалары"
 
 #: ../cleaners/windows_explorer.xml
 msgid "Delete the usage date, window position, and other data for folders"
@@ -727,11 +724,11 @@ msgstr ""
 
 #: ../cleaners/thunderbird.xml
 msgid "Session restore"
-msgstr "Сессияны қалпына келтіру"
+msgstr "Сеансты қалпына келтіру"
 
 #: ../cleaners/thunderbird.xml
 msgid "Restores the previous session when the browser next starts"
-msgstr "Браузер келесі рет іске қосылғанда алдыңғы сессияны қалпына келтіреді"
+msgstr "Браузер келесі рет іске қосылғанда алдыңғы сеансты қалпына келтіреді"
 
 #: ../cleaners/apt.xml
 msgid "Delete obsolete files"
@@ -804,7 +801,7 @@ msgstr "Құжаттарды қарау құралы"
 
 #: ../cleaners/nautilus.xml
 msgid "Custom folders will be reset."
-msgstr "Пайдаланушы бумалары бастапқы күйіне келтіріледі."
+msgstr "Пайдаланушылық бумалар бастапқы күйге келтіріледі."
 
 #. Pre-edit snapshots of files Claude Code changed, used for checkpoint restore
 #: ../cleaners/claude.xml
@@ -857,7 +854,9 @@ msgstr "Диск бойынша кеңінен таралған файлдард
 
 #: ../cleaners/deepscan.xml
 msgid "Inspect the preview for any files you want to keep."
-msgstr "Сақтап қалғыңыз келетін файлдар үшін алдын ала қарауды тексеріңіз."
+msgstr ""
+"Алдын ала қарау кезінде сақтап қалғыңыз келетін файлдардың бар-жоғын "
+"тексеріңіз."
 
 #: ../cleaners/deepscan.xml
 msgid ""
@@ -893,7 +892,7 @@ msgstr "Кэштелген патчтар мен орнатқыштарды өш
 
 #: ../cleaners/seamonkey.xml ../cleaners/internet_explorer.xml
 msgid "Download history"
-msgstr "Жүктемелер тарихы"
+msgstr "Жүктеп алу тарихы"
 
 #: ../cleaners/seamonkey.xml
 msgid "List of files downloaded"
@@ -936,7 +935,7 @@ msgstr "Торренттер"
 #: ../cleaners/transmission.xml
 msgid "Delete the torrents (just the metadata but not the files described)"
 msgstr ""
-"Торренттерді өшіру (тек метадеректерді, бірақ сипатталған файлдарды емес)"
+"Торренттердің тек метадеректерін өшіру (оларда көрсетілген файлдар сақталады)"
 
 #. TRANSLATORS: Description of the Memory dump cleaning option.
 #: ../cleaners/transmission.xml ../cleaners/vlc.xml ../bleachbit/Cleaner.py
@@ -1012,10 +1011,10 @@ msgid ""
 "and system logs. It can also shred files and clean free disk space to "
 "prevent data recovery."
 msgstr ""
-"BleachBit кэш, кукилер, браузер тарихы, уақытша файлдар мен жүйелік логтар "
-"сияқты керек емес файлдарды жылдам өшіру арқылы дискідегі орынды босатады "
-"және жекелікті сақтайды. Сондай-ақ ол файлдарды қауіпсіз жойып, деректерді "
-"қалпына келтіруді болдырмау үшін бос дискілік орынды тазарта алады."
+"BleachBit кэшті, куки файлдарын, браузер тарихын, уақытша файлдар мен "
+"жүйелік журналдарды жылдам өшіріп, дискідегі орынды босатады және жекелікті "
+"сақтайды. Деректерді қалпына келтіруге жол бермеу үшін BleachBit файлдарды "
+"қауіпсіз жойып, дискідегі бос орынды тазалай алады."
 
 #. TRANSLATORS: Caption for screenshot
 #: ../org.bleachbit.BleachBit.metainfo.xml
@@ -1031,8 +1030,8 @@ msgid ""
 "to abort the upgrade."
 msgstr ""
 "${prodname} орнатылып қойған.\n"
-"Жаңарту алдында ескі нұсқаны өшіру үшін 'ОК' түймесін басыңыз, немесе "
-"жаңартудан бас тарту үшін 'Бас тарту' түймесін басыңыз."
+"Жаңарту алдында ескі нұсқаны өшіру үшін «OK» батырмасын шертіңіз немесе "
+"жаңартудан бас тарту үшін «Бас тарту» батырмасын шертіңіз."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:BLEACHBIT_MUI_FINISHPAGE_LINK"
@@ -1047,9 +1046,9 @@ msgid ""
 "Close it and click 'Retry' to continue, or click 'Cancel' to abort the "
 "installation."
 msgstr ""
-"${prodname} орындалуда.\n"
-"Оны жауып, жалғастыру үшін «Қайталау» түймесін шертіңіз немесе орнатуды "
-"доғару үшін «Бас тарту» түймесін шертіңіз."
+"${prodname} жұмыс істеп тұр.\n"
+"Жалғастыру үшін оны жауып, «Қайталау» батырмасын шертіңіз немесе орнатуды "
+"доғару үшін «Бас тарту» батырмасын шертіңіз."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:INSTALLER_CAPTION"
@@ -1085,13 +1084,13 @@ msgstr ""
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ADMIN_CREDENTIALS_REQUIRED"
 msgid "Administrator credentials required."
-msgstr "Әкімші құқықтары қажет."
+msgstr "Әкімшінің тіркелгі деректері қажет."
 
 #. TRANSLATORS: Message shown on the installation mode page description when admin rights are needed to uninstall.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ADMIN_UNINSTALL_CREDENTIALS_REQUIRED"
 msgid "Administrator credentials required to uninstall."
-msgstr "Өшіру үшін әкімші құқықтары қажет."
+msgstr "Өшіру үшін әкімшінің тіркелгі деректері қажет."
 
 #. TRANSLATORS: Radio button label. The & sets the keyboard accelerator (hotkey). Place & before the letter that should be the shortcut key.
 #. TRANSLATORS: The character '&' positions the keyboard accelerator key.
@@ -1127,27 +1126,27 @@ msgstr "Мен үшін ({USER})"
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ELEVATION_ERROR"
 msgid "Unable to elevate, error {ERROR}."
-msgstr "Құқықтарды арттыру мүмкін емес, қате {ERROR}."
+msgstr "Артықшылықтарды арттыру мүмкін емес. Қате: {ERROR}."
 
 #. TRANSLATORS: Error message shown in a dialog box when Windows does not support elevation.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ELEVATION_NOT_SUPPORTED"
 msgid "The operating system doesn't support elevation."
-msgstr "Операциялық жүйе құқықтарды арттыруды қолдамайды."
+msgstr "Операциялық жүйе артықшылықтарды арттыруды қолдамайды."
 
 #. TRANSLATORS: Radio button option for the method of installation. {VERSION} and {FOLDER} are placeholders replaced by the installer with the installed version and folder path.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_INSTALLED_ALL_USERS"
 msgid "Version {VERSION} is installed for all users in \"{FOLDER}\"."
 msgstr ""
-"{VERSION} нұсқасы барлық пайдаланушылар үшін \"{FOLDER}\" ішінде орнатылған."
+"{VERSION} нұсқасы барлық пайдаланушылар үшін «{FOLDER}» бумасына орнатылған."
 
 #. TRANSLATORS: Radio button option for the method of installation. {VERSION} and {FOLDER} are placeholders replaced by the installer with the installed version and folder path.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_INSTALLED_CURRENT_USER"
 msgid "Version {VERSION} is installed for the current user in \"{FOLDER}\"."
 msgstr ""
-"{VERSION} нұсқасы ағымдағы пайдаланушы үшін \"{FOLDER}\" ішінде орнатылған."
+"{VERSION} нұсқасы ағымдағы пайдаланушы үшін «{FOLDER}» бумасына орнатылған."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_INSTALL_HEADER"
@@ -1171,8 +1170,8 @@ msgstr "Параметрлердің жарамсыз комбинациясы."
 msgctxt "nsis:MULTIUSER_LOGON_SERVICE_NOT_RUNNING"
 msgid "Unable to elevate, Secondary Logon service not running."
 msgstr ""
-"Құқықтарды арттыру мүмкін емес, Екіншілік кіру қызметі жұмыс істеп тұрған "
-"жоқ."
+"Қосымша кіру қызметі жұмыс істемегендіктен, артықшылықтарды арттыру мүмкін "
+"емес."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_NEW_INSTALLATION_ALL_USERS"
@@ -1281,12 +1280,13 @@ msgctxt "nsis:SECTION_INTEGRATE_SHRED_DESCRIPTION"
 msgid ""
 "Add an option to delete files from the file context menu in Windows Explorer."
 msgstr ""
-"Windows Explorer файлдық контекст мәзіріне файлдарды жою опциясын қосу."
+"Windows Explorer бағдарламасында файлдың контекстік мәзіріне файлдарды өшіру "
+"опциясын қосу."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_INTEGRATE_SHRED_NAME"
 msgid "Integrate Shred"
-msgstr "Құрамындағы жою"
+msgstr "Қауіпсіз жоюды мәзірге қосу"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_QUICK_LAUNCH_DESCRIPTION"
@@ -1356,7 +1356,7 @@ msgstr "${prodname} (UAC-сыз)."
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SHRED_SHELL_MENU"
 msgid "Shred with ${prodname}"
-msgstr "${prodname} арқылы жою"
+msgstr "${prodname} арқылы қауіпсіз жою"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:UNINSTALL_TEXT"
@@ -1366,8 +1366,8 @@ msgid ""
 "Files you added to this folder, such as custom cleaners, are kept."
 msgstr ""
 "${prodname} келесі бумадан өшіріледі.\n"
-"Өшіруді бастау үшін «Өшіру» түймесін шертіңіз.\n"
-"Бұл бумаға өзіңіз қосқан файлдар (мысалы, пайдаланушылық тазалағыштар) "
+"Өшіруді бастау үшін «Өшіру» батырмасын шертіңіз.\n"
+"Осы бумаға өзіңіз қосқан файлдар (мысалы, пайдаланушылық тазартқыштар) "
 "сақталады."
 
 #. TRANSLATORS: Multi-value variables are explained
@@ -1388,6 +1388,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"BleachBit әкімші ретінде іске қосылғандықтан, бумаға апаратын мына сілтеме "
+"сканерленбеді: %s\n"
+"BleachBit бағдарламасын әкімші артықшылықтарынсыз іске қосыңыз немесе "
+"сілтеме көрсететін буманы таңдаңыз."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1412,7 +1416,7 @@ msgstr "path=\"%s\" – бұл glob шаблоны емес"
 #. It shows in the log of actions performed.
 #: ../bleachbit/Action.py
 msgid "Clean cookies"
-msgstr "Кукилерді тазарту"
+msgstr "Куки файлдарын тазалау"
 
 #. TRANSLATORS: %s is the command line to be executed
 #: ../bleachbit/Action.py
@@ -1521,7 +1525,7 @@ msgstr "Қажет емес тілдер файлдарын өшіру"
 #. TRANSLATORS: Warning for the Localizations cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "Configure this option in the preferences."
-msgstr "Бұл опцияны баптауларда конфигурациялаңыз."
+msgstr "Бұл опцияны «Баптаулар» бөлімінде баптаңыз."
 
 #. TRANSLATORS: 'Rotated logs' refers to old system log files.
 #. Linux systems often have a scheduled job to rotate the logs
@@ -1529,12 +1533,12 @@ msgstr "Бұл опцияны баптауларда конфигурациял�
 #. the oldest log. You could translate this as 'old logs.'
 #: ../bleachbit/Cleaner.py
 msgid "Rotated logs"
-msgstr "Ротацияланған логтар"
+msgstr "Ескі журналдар"
 
 #. TRANSLATORS: Description of the Rotated logs cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "Delete old system logs"
-msgstr "Ескі жүйелік логтарды өшіру"
+msgstr "Ескі жүйелік журналдарды өшіру"
 
 #. TRANSLATORS: Name of a cleaning option. Trash is a noun.
 #: ../bleachbit/Cleaner.py
@@ -1587,7 +1591,7 @@ msgstr "Қоқыс шелегін босату"
 #. describe the kind of uninstallers.
 #: ../bleachbit/Cleaner.py
 msgid "Update uninstallers"
-msgstr "Өшіру бағдарламаларын жаңарту"
+msgstr "Жаңартуларды өшіру бағдарламалары"
 
 #. TRANSLATORS: Description of cleaning option.
 #: ../bleachbit/Cleaner.py
@@ -1655,7 +1659,7 @@ msgstr "%s ішіндегі бос орынды тазарту"
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/Cleaner.py
 msgid "Loading native cleaners…"
-msgstr "Жергілікті тазартқыштарды жүктеу…"
+msgstr "Кірістірілген тазартқыштар жүктелуде…"
 
 #. TRANSLATORS: Progress message shown typically on startup.
 #. 'Importing' is a present participle.
@@ -1687,10 +1691,9 @@ msgstr "--except ішінде алмастыру таңбаларына рұқс
 #. such as firefox. All options for this cleaner are skipped.
 #. Do not translate variables.
 #: ../bleachbit/CLI.py
-#, fuzzy, python-format
-#| msgid "Error reading cleaner: %s"
+#, python-format
 msgid "Skipping cleaner %s"
-msgstr "Тазартқышты оқу қатесі: %s"
+msgstr "%s тазартқышы өткізіліп жіберілуде"
 
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
@@ -1724,7 +1727,7 @@ msgstr ""
 #. and 'shred' is a verb
 #: ../bleachbit/CLI.py
 msgid "shred specific files or folders"
-msgstr "белгілі бір файлдарды немесе бумаларды жою"
+msgstr "көрсетілген файлдарды немесе бумаларды қауіпсіз жою"
 
 #. TRANSLATORS: Help for the --wipe-empty-space
 #. command on the CLI, and 'wipe' is a verb
@@ -1736,7 +1739,7 @@ msgstr "берілген жолдардағы бос орынды тазарту
 #. and 'overwrite' is a verb
 #: ../bleachbit/CLI.py
 msgid "overwrite files to hide contents"
-msgstr "мазмұнын жасыру үшін файлдарды қайта жазу"
+msgstr "мазмұнын жасыру үшін файлдардың үстінен жазу"
 
 #. TRANSLATORS: Help for the --gui option on the CLI,
 #. and 'launch' is a verb
@@ -1786,7 +1789,7 @@ msgstr "нұсқа туралы ақпаратты шығару және шығ�
 #. TRANSLATORS: Help for --no-uac option on the CLI.
 #: ../bleachbit/CLI.py
 msgid "do not prompt for administrator privileges"
-msgstr "әкімші құқықтарын сұрамау"
+msgstr "әкімші привилегияларын сұрамау"
 
 #. TRANSLATORS: Help for --update-winapp2 command on the CLI.
 #: ../bleachbit/CLI.py
@@ -1810,7 +1813,7 @@ msgstr "winapp2.ini үшін жаңартулар желіден тексері�
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
 msgid "No directories given for --wipe-empty-space"
-msgstr "--wipe-empty-space үшін каталогтар көрсетілмеген"
+msgstr "--wipe-empty-space үшін бумалар көрсетілмеген"
 
 #. TRANSLATORS: Log message on the CLI.
 #: ../bleachbit/CLI.py
@@ -1822,7 +1825,7 @@ msgstr "Бос орынды тазарту ұзақ уақыт алуы мүмк
 #: ../bleachbit/CLI.py ../bleachbit/Wipe.py
 #, python-format
 msgid "Path to wipe must be an existing directory: %s"
-msgstr "Тазартылатын жол бұрыннан бар каталог болуы тиіс: %s"
+msgstr "Тазалау үшін көрсетілген жол бар бумаға апаруы керек: %s"
 
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
@@ -1852,8 +1855,8 @@ msgid ""
 "At least one file was locked by another process, so its contents could not "
 "be overwritten. It will be marked for deletion upon system reboot."
 msgstr ""
-"Кем дегенде бір файл басқа процесспен құлыпталған, сондықтан оның мазмұнын "
-"қайта жазу мүмкін болмады. Ол жүйені қайта іске қосқан кезде өшіру үшін "
+"Кемінде бір файлды басқа процесс құлыптағандықтан, оның мазмұнының үстінен "
+"жазу мүмкін болмады. Ол жүйе қайта іске қосылғанда өшірілетін болып "
 "белгіленеді."
 
 #. TRANSLATORS: Label in the log when the file will be deleted
@@ -1945,6 +1948,8 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"Буманы өшіру сәтсіз аяқталды. Оның бастапқы атауын қалпына келтіру мүмкін "
+"болмады. Буманың қазіргі жолы: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -1957,7 +1962,7 @@ msgstr "Арнайы файл түрін өшіру мүмкін емес: %s"
 #, python-format
 msgid ""
 "The environment variable TMP refers to a directory that does not exist: %s"
-msgstr "TMP орта айнымалысы жоқ каталогқа сілтеме жасайды: %s"
+msgstr "TMP орта айнымалысы жоқ бумаға сілтейді: %s"
 
 #. TRANSLATORS: Title of the font check dialog
 #: ../bleachbit/FontCheckDialog.py
@@ -1993,12 +1998,12 @@ msgstr "Осы терезедегі барлық мәтін дұрыс көрі�
 #. TRANSLATORS: Title of a file chooser dialog.
 #: ../bleachbit/GuiApplication.py
 msgid "Choose files to shred"
-msgstr "Жойылатын файлдарды таңдаңыз"
+msgstr "Қауіпсіз жойылатын файлдарды таңдаңыз"
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py
 msgid "Choose folder to shred"
-msgstr "Жойылатын буманы таңдаңыз"
+msgstr "Қауіпсіз жойылатын буманы таңдаңыз"
 
 #. TRANSLATORS: Button label in a folder chooser dialog.
 #. TRANSLATORS: Label for the Delete button in the file choose dialog
@@ -2020,6 +2025,10 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"Мына жол бумаға апаратын сілтеме болғандықтан, баптаулар қауіпсіз жойылмады: "
+"%s\n"
+"BleachBit бағдарламасын әкімші артықшылықтарынсыз қайта іске қосып, әрекетті "
+"қайталаңыз."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2090,10 +2099,10 @@ msgid ""
 "Use this to hide your use of BleachBit or to reset its settings. The next "
 "time you start BleachBit, the settings will initialize to default values."
 msgstr ""
-"Бұл функция барлық BleachBit баптауларын өшіреді және қолданбадан шығады. "
-"Бұл функцияны BleachBit пайдаланғаныңызды жасыру немесе баптауларды бастапқы "
-"күйіне келтіру үшін пайдаланыңыз. Келесі рет BleachBit іске қосылғанда, "
-"баптаулар бастапқы мәндерге орнатылады."
+"Бұл функция BleachBit бағдарламасының барлық баптауын өшіріп, қолданбаны "
+"жабады. Оны BleachBit қолданғаныңызды жасыру немесе баптауларды бастапқы "
+"күйге келтіру үшін пайдаланыңыз. BleachBit келесі рет іске қосылғанда "
+"баптауларға үнсіз келісім бойынша мәндер беріледі."
 
 #. TRANSLATORS: This message appears in a dialog window when the user
 #. asks the user to confirm deleting files when a preview was run.
@@ -2103,15 +2112,14 @@ msgid ""
 "operations?  The actual files that will be deleted may have changed since "
 "you ran the preview."
 msgstr ""
-"Таңдалған операцияларға сәйкес файлдарды біржола өшіргіңіз келетініне "
-"сенімдісіз бе? Алдын ала қараудан бері өшірілетін нақты файлдар өзгерген "
-"болуы мүмкін."
+"Таңдалған операцияларға сәйкес файлдарды біржола өшіру керек пе? Алдын ала "
+"қарағаннан бері өшірілетін файлдар тізімі өзгерген болуы мүмкін."
 
 #. TRANSLATORS: This message appears in a dialog window when the user
 #. asks the user to confirm deleting files when no preview was run.
 #: ../bleachbit/GuiBasic.py
 msgid "Are you sure you want to permanently delete these files?"
-msgstr "Бұл файлдарды біржола өшіргіңіз келетініне сенімдісіз бе?"
+msgstr "Бұл файлдарды біржола өшіру керек пе?"
 
 #. TRANSLATORS: Check button shown in the confirm delete dialog.
 #. If unchecked, then it will not confirm next time.
@@ -2159,7 +2167,7 @@ msgstr ""
 #: ../bleachbit/GuiBasic.py
 #, python-format
 msgid "Open web browser to %s?"
-msgstr "Веб-браузерді %s сілтемесі бойынша ашу керек пе?"
+msgstr "%s сілтемесін веб-браузерде ашу керек пе?"
 
 #. TRANSLATORS: Title of a confirmation dialog.
 #. TRANSLATORS: Title of confirmation dialog for deleting orphaned wipe files.
@@ -2231,7 +2239,7 @@ msgstr "Жалған файлдарды жасау"
 #. TRANSLATORS: Label at the top of the chaff dialog
 #: ../bleachbit/GuiChaff.py
 msgid "Make randomly-generated messages inspired by documents."
-msgstr "Құжаттардан шабыттанған кездейсоқ жасалған хабарламалар жасау."
+msgstr "Құжаттар негізінде кездейсоқ хабарламалар жасау."
 
 #. TRANSLATORS: Label for the inspiration combo box.
 #. 'Inspiration' is a choice of documents from which random text will be generated.
@@ -2317,7 +2325,7 @@ msgstr "Файлдар жасалуда…"
 #: ../bleachbit/GuiCookie.py
 msgid "Select the cookies to keep when cleaning cookies across browsers."
 msgstr ""
-"Браузерлер бойынша кукилерді тазарту кезінде сақталатын кукилерді таңдаңыз."
+"Браузерлердегі куки файлдарын тазалағанда сақталатын файлдарды таңдаңыз."
 
 #. TRANSLATORS: This is a notice in the cookie manager about supported
 #. cookie types. The hyperlink points to the documentation website.
@@ -2329,8 +2337,8 @@ msgid ""
 "Only cookies are preserved. Site data is always deleted. <a "
 "href='{url}'>Learn more</a>"
 msgstr ""
-"Тек cookie файлдары ғана сақталады. Сайттар деректері әрқашан өшіріледі. <a "
-"href='{url}'>Көбірек білу</a>"
+"Тек куки файлдары сақталады. Сайт деректері әрқашан өшіріледі. <a href='{url}"
+"'>Көбірек білу</a>"
 
 #. TRANSLATORS: Label for the search entry in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
@@ -2341,7 +2349,7 @@ msgstr "Іздеу:"
 #. 'Filter' is a verb meaning to narrow down the list by typing.
 #: ../bleachbit/GuiCookie.py
 msgid "Filter cookies..."
-msgstr "Кукилерді сүзгілеу..."
+msgstr "Куки файлдарын сүзгілеу..."
 
 #. TRANSLATORS: Toggle button label in the manage cookies dialog.
 #. "Show" is a command (imperative).
@@ -2353,7 +2361,7 @@ msgstr "Таңдалғандарды көрсету"
 #. TRANSLATORS: Tooltip for the "Show Selected" toggle button.
 #: ../bleachbit/GuiCookie.py
 msgid "Only show cookies that are currently selected"
-msgstr "Тек қазір таңдалған кукилерді көрсету"
+msgstr "Тек қазір таңдалған куки файлдарын көрсету"
 
 #. TRANSLATORS: Warning in the manage cookies dialog when the
 #. saved list is damaged or cannot be opened. Selected cookies
@@ -2363,6 +2371,8 @@ msgid ""
 "The list of cookies to keep could not be read, so cookies will not be "
 "deleted. Change the selection to save a new list."
 msgstr ""
+"Сақталатын куки файлдарының тізімін оқу мүмкін болмады, сондықтан куки "
+"файлдары өшірілмейді. Жаңа тізімді сақтау үшін таңдауды өзгертіңіз."
 
 #. TRANSLATORS: Column header in the manage cookies dialog.
 #. 'Host' is a noun meaning the website hostname (domain name) of the cookie.
@@ -2387,7 +2397,7 @@ msgstr "Барлығынан таңдауды алып тастау"
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiCookie.py
 msgid "Loading cookies…"
-msgstr "Кукилер жүктелуде…"
+msgstr "Куки файлдары жүктелуде…"
 
 #: ../bleachbit/GuiPreferences.py
 msgid ""
@@ -2501,7 +2511,8 @@ msgstr "Тіл:"
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Overwrite contents of files to prevent recovery"
-msgstr "Қалпына келтіруді болдырмау үшін файлдардың мазмұнын қайта жазу"
+msgstr ""
+"Файлдарды қалпына келтіруге жол бермеу үшін олардың мазмұнының үстінен жазу"
 
 #. TRANSLATORS: Tooltip for the shred checkbox in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2509,8 +2520,8 @@ msgid ""
 "Overwriting is ineffective on some file systems and with certain BleachBit "
 "operations.  Overwriting is significantly slower."
 msgstr ""
-"Қайта жазу кейбір файлдық жүйелерде және кейбір BleachBit операцияларында "
-"тиімсіз. Қайта жазу айтарлықтай баяу."
+"Кейбір файлдық жүйелерде және BleachBit бағдарламасының кейбір "
+"операцияларында үстінен жазу тиімсіз. Үстінен жазу әлдеқайда баяу орындалады."
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2539,7 +2550,7 @@ msgstr ""
 #. TRANSLATORS: Section title on the preferences updates page.
 #: ../bleachbit/GuiPreferences.py
 msgid "Update notifications"
-msgstr "Жаңарту хабарламалары"
+msgstr "Жаңарту туралы хабарландырулар"
 
 #. TRANSLATORS: Section title (noun) on the Preferences - General page
 #. for options related to cleaning stored data.
@@ -2753,8 +2764,9 @@ msgid ""
 "One or more selected cleaning options have warnings and require Expert Mode "
 "to clean. Enable it in preferences."
 msgstr ""
-"Таңдалған бір немесе бірнеше тазалау опцияларында ескертулер бар және "
-"тазалау үшін Кеңейтілген режимді талап етеді. Оны баптаулардан іске қосыңыз."
+"Таңдалған тазалау опцияларының кемінде біреуіне қатысты ескерту бар. Мұндай "
+"опцияларды қолдану үшін «Баптаулар» бөлімінде эксперттік режимді іске "
+"қосыңыз."
 
 #. TRANSLATORS: "Expert Mode" is the name of a feature/setting found in
 #. Preferences. Keep it consistent with the translation of "Expert Mode"
@@ -2765,8 +2777,9 @@ msgid ""
 "Delete confirmation is disabled but expert mode is not enabled. Enable "
 "Expert Mode in preferences to skip delete confirmations."
 msgstr ""
-"Өшіруді растау сөндірілген, бірақ кеңейтілген режим іске қосылмаған. Өшіруді "
-"растауды аттап кету үшін баптаулардан Кеңейтілген режимді іске қосыңыз."
+"Өшіруді растау сөндірілген, бірақ эксперттік режим іске қосылмаған. Өшіру "
+"кезінде растауды аттап кету үшін «Баптаулар» бөлімінде эксперттік режимді "
+"іске қосыңыз."
 
 #. TRANSLATORS: First-start hint for Linux users shown in
 #. the log on the main screen.
@@ -2774,8 +2787,7 @@ msgstr ""
 msgid ""
 "Access the application menu by clicking the hamburger icon on the title bar."
 msgstr ""
-"Тақырып жолағындағы гамбургер белгішесін шерту арқылы қолданба мәзіріне қол "
-"жеткізіңіз."
+"Қолданба мәзірін ашу үшін тақырып жолағындағы үш сызықты таңбашаны шертіңіз."
 
 #. TRANSLATORS: First-start hint for Windows users shown in
 #. the log on the main screen.
@@ -2792,9 +2804,10 @@ msgid ""
 "parts of the system, and references to the user profile folder will clean "
 "only the root account."
 msgstr ""
-"Сіз BleachBit-ті жүйенің ортақ бөліктерін тазалау үшін әкімші құқықтарымен "
-"іске қосып отырсыз, сондықтан пайдаланушы профилінің бумасына сілтемелер тек "
-"әкімші (root) тіркелгісін тазартады."
+"Жүйенің ортақ бөліктерін тазалау үшін BleachBit бағдарламасын әкімші "
+"артықшылықтарымен іске қостыңыз. Сондықтан пайдаланушы профилінің бумасына "
+"сілтейтін жолдар бойынша тек әкімші (root) тіркелгісінің деректері "
+"тазаланады."
 
 #. TRANSLATORS: Warning shown on startup on Windows.
 #: ../bleachbit/GuiStartup.py
@@ -2802,8 +2815,8 @@ msgid ""
 "Run BleachBit with administrator privileges to improve the accuracy of "
 "overwriting the contents of files."
 msgstr ""
-"Файл мазмұнын қайта жазу дәлдігін арттыру үшін BleachBit-ті әкімші "
-"құқықтарымен іске қосыңыз."
+"Файл мазмұнының үстінен дәлірек жазу үшін BleachBit бағдарламасын әкімші "
+"артықшылықтарымен іске қосыңыз."
 
 #. TRANSLATORS: Warning shown on startup on Windows when elevated
 #. with different account. It means, for example, that cleaning a
@@ -2814,9 +2827,9 @@ msgid ""
 "the system. User-specific paths will refer to the administrator account, so "
 "to clean your profile, run BleachBit again as a standard user."
 msgstr ""
-"Жүйенің ортақ бөліктерін тазалау үшін басқа тіркелгі арқылы құқықтарды "
-"арттырдыңыз. Пайдаланушыға тән жолдар әкімші тіркелгісіне сілтеме жасайды, "
-"сондықтан профиліңізді тазалау үшін BleachBit-ті стандартты пайдаланушы "
+"Жүйенің ортақ бөліктерін тазалау үшін басқа тіркелгі арқылы артықшылықтарды "
+"арттырдыңыз. Пайдаланушыға тән жолдар әкімші тіркелгісіне сілтейді. Өз "
+"профиліңізді тазалау үшін BleachBit бағдарламасын қарапайым пайдаланушы "
 "ретінде қайта іске қосыңыз."
 
 #. TRANSLATORS: Warning shown on startup on Windows when running
@@ -2888,12 +2901,14 @@ msgstr "%(cleaner)s - %(option)s"
 msgid ""
 "Removed invalid values from the configuration file %(file)s: %(options)s"
 msgstr ""
+"%(file)s конфигурация файлынан мына баптаулардың жарамсыз мәндері өшірілді: %"
+"(options)s"
 
 #. TRANSLATORS: Title of the dialog shown when the settings
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "Баптауларды оқу мүмкін болмады"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2916,24 +2931,43 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"BleachBit баптаулар файлын оқи алмады, сондықтан тазалау кідіртілді.\n"
+"\n"
+"Қазір тазалауды бастасаңыз, «Сақтау тізімі» бөліміне қосқан файлдарыңыз бен "
+"бумаларыңыз да өшірілуі мүмкін. Әдетте бұл тізімдегі элементтер ешқашан "
+"өшірілмейді. Сақтау тізімін ешқашан баптамаған болсаңыз, бұл ескерту сізге "
+"қатысты емес.\n"
+"\n"
+"Ағымдағы баптаулар файлының атын өзгертіп, үнсіз келісім бойынша мәндерді "
+"қалпына келтіру үшін «Баптауларды бастапқы күйге келтіру» батырмасын "
+"шертіңіз. Бұл әрекет тазалауды бастамайды.\n"
+"\n"
+"Баптауларды бастапқы күйге келтірмей, осы сеанста тазалауға рұқсат беру үшін "
+"«Осы жолы тазалау» батырмасын шертіңіз. Оқылмаған баптаулар үшін үнсіз "
+"келісім бойынша мәндер қолданылады. BleachBit бағдарламасын қайта іске "
+"қосқаннан кейін де файлды оқу мүмкін болмаса, келесі жолы тазалауды "
+"бастағанда осы ескерту қайта көрсетіледі.\n"
+"\n"
+"Баптаулар файлын өзіңіз түзетсеңіз, оны жүктеу үшін BleachBit бағдарламасын "
+"қайта іске қосыңыз."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_Баптауларды бастапқы күйге келтіру"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "_Осы жолы тазалау"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "Баптауларды бастапқы күйге келтіру мүмкін болмады: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
@@ -2941,6 +2975,8 @@ msgstr ""
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
 msgstr ""
+"Баптауларды бастапқы күйге келтіргеннен кейін баптаулар файлын оқу мүмкін "
+"болмады: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -2950,12 +2986,15 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"Баптаулардың үнсіз келісім бойынша мәндері қалпына келтірілді. Бұрынғы "
+"баптаулар файлының жаңа атауы:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "Баптаулардың үнсіз келісім бойынша мәндері қалпына келтірілді."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -2990,21 +3029,21 @@ msgstr "Дайын."
 #. 'Preview' is a verb.
 #: ../bleachbit/GuiWindow.py
 msgid "Preview"
-msgstr "Алдын-ала қарау"
+msgstr "Алдын ала қарау"
 
 #. TRANSLATORS: Button label on the headerbar and context menu item
 #. in the treeview.
 #. 'Clean' is a verb.
 #: ../bleachbit/GuiWindow.py
 msgid "Clean"
-msgstr "Тазарту"
+msgstr "Тазалау"
 
 #. TRANSLATORS: Button in tree view's context menu to open the cookie
 #. manager.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiWindow.py
 msgid "Manage cookies to keep…"
-msgstr "Сақталатын кукилерді басқару…"
+msgstr "Сақталатын куки файлдарын басқару…"
 
 #. TRANSLATORS: Context menu item in the tree view that opens the preferences dialog.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
@@ -3025,7 +3064,7 @@ msgstr ""
 #. Firefox - Cache).
 #: ../bleachbit/GuiWindow.py
 msgid "Clean files in the selected operations"
-msgstr "Таңдалған операциялардағы файлдарды тазарту"
+msgstr "Таңдалған операцияларға сәйкес файлдарды тазалау"
 
 #. TRANSLATORS: Tooltip for the abort button on the headerbar,
 #. and 'abort' ia a verb.
@@ -3057,8 +3096,8 @@ msgid ""
 "BleachBit detected leftover files from an interrupted disk wipe operation. "
 "Would you like to preview them with an option to delete them?"
 msgstr ""
-"BleachBit үзілген дискіні тазарту операциясынан қалған файлдарды анықтады. "
-"Оларды алдын ала қарап, өшіру опциясын пайдаланғыңыз келе ме?"
+"BleachBit аяқталмаған диск тазалау операциясынан қалған файлдарды тапты. "
+"Оларды алдын ала қарап, қажет болса өшіру керек пе?"
 
 #. TRANSLATORS: This message is shown on Windows when the configuration
 #. folder (%APPDATA%\BleachBit) has broken file permissions that prevent
@@ -3099,8 +3138,8 @@ msgid ""
 "The command 'swapon -s' failed, so falling back to /proc/swaps for swap "
 "information."
 msgstr ""
-"'swapon -s' командасы сәтсіз аяқталды, сондықтан ауыстыру ақпараты үшін /"
-"proc/swaps файлына қайта жүгінеді."
+"«swapon -s» командасы сәтсіз аяқталды, сондықтан swap туралы ақпарат /proc/"
+"swaps файлынан алынады."
 
 #: ../bleachbit/Memory.py
 msgid "Disabling swap."
@@ -3155,7 +3194,7 @@ msgstr ""
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Found UUID for swap device %(device)s is %(uuid)s."
-msgstr "%(device)s своп құрылғысының UUID-і %(uuid)s екені табылды."
+msgstr "%(device)s swap құрылғысының UUID мәні анықталды: %(uuid)s."
 
 #. TRANSLATORS: The variable is a quantity like 5kB
 #: ../bleachbit/Memory.py
@@ -3216,7 +3255,9 @@ msgstr "%s тілі автоматты түрде сақталуда."
 
 #: ../bleachbit/Options.py
 msgid "Error when setting the default drives to shred."
-msgstr "Жойылатын бастапқы дискілерді орнату кезінде қате орын алды."
+msgstr ""
+"Қауіпсіз жою үшін үнсіз келісім бойынша қолданылатын дискілерді орнату "
+"кезінде қате орын алды."
 
 #. TRANSLATORS: Warning shown when user tries to add a protected path.
 #. %(path)s is the path, %(files)d is number of files, %(size)s is human-readable size
@@ -3232,11 +3273,11 @@ msgid ""
 "\n"
 "Are you sure you want to add this path?"
 msgstr ""
-"Ескерту: '%(path)s' жолында маңызды файлдар болуы мүмкін.\n"
+"Ескерту: «%(path)s» жолында маңызды файлдар болуы мүмкін.\n"
 "\n"
-"Әсері: %(files)d файл, %(size)s\n"
+"Қамтылатын файлдар: %(files)d файл, %(size)s\n"
 "\n"
-"Бұл жолды қосқыңыз келетініне сенімдісіз бе?"
+"Осы жолды қосу керек пе?"
 
 #. TRANSLATORS: Warning shown when user tries to add a protected path (no files found).
 #. Do not translate the placeholder %(path)s.
@@ -3249,9 +3290,9 @@ msgid ""
 "\n"
 "Are you sure you want to add this path?"
 msgstr ""
-"Ескерту: '%(path)s' жолында маңызды файлдар болуы мүмкін.\n"
+"Ескерту: «%(path)s» жолында маңызды файлдар болуы мүмкін.\n"
 "\n"
-"Бұл жолды қосқыңыз келетініне сенімдісіз бе?"
+"Осы жолды қосу керек пе?"
 
 #: ../bleachbit/RecognizeCleanerML.py
 msgid "Security warning"
@@ -3311,7 +3352,7 @@ msgstr ""
 #: ../bleachbit/Unix.py
 #, python-format
 msgid "%s cannot be cleaned without root privileges."
-msgstr ""
+msgstr "Әкімші артықшылықтарынсыз %s тазалау мүмкін емес."
 
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
@@ -3378,7 +3419,7 @@ msgstr "winapp2.ini файлынан импортталған"
 #. TRANSLATORS: Warning shown when cleaning Windows Updates without administrator access.
 #: ../bleachbit/Windows.py
 msgid "Administrator privileges are required to clean Windows Updates"
-msgstr "Windows жаңартуларын тазарту үшін әкімші құқықтары қажет"
+msgstr "Windows жаңартуларын тазалау үшін әкімші артықшылықтары қажет"
 
 #. TRANSLATORS: Message in log file when stopping a Windows service.
 #. The placeholder is the code name of the service.
@@ -3478,6 +3519,9 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"Баптаулар файлын оқу мүмкін болмағандықтан, тазалау басталмады: %(error)s\n"
+"Баптауларды бастапқы күйге келтіру үшін мына файлдың атын өзгертіңіз немесе "
+"оны өшіріңіз: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3496,6 +3540,9 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"Мына элемент орналасқан буманың жолын тексеру мүмкін болмағандықтан, элемент "
+"өшірілмеді: %s. Жолда бумаға апаратын сілтеме болса, элементтің сілтеме "
+"көрсететін бумадағы жолын пайдаланыңыз."
 
 #: ../bleachbit/Worker.py
 #, python-format
@@ -3637,7 +3684,7 @@ msgstr "Күте тұрыңыз. %s алдын ала қаралуда."
 #. recovery impossible. "Shredding" refers to this secure deletion process.
 #: ../share/app-menu.ui
 msgid "_Shred Files"
-msgstr "Файлдарды _жою"
+msgstr "_Файлдарды қауіпсіз жою"
 
 #. TRANSLATORS: This menu item prompts the user to select one or
 #. more folders using a folder picker dialog. Then, it securely deletes
@@ -3645,7 +3692,7 @@ msgstr "Файлдарды _жою"
 #. overwriting data before deletion to prevent recovery.
 #: ../share/app-menu.ui
 msgid "Sh_red Folders"
-msgstr "Бумаларды ж_ою"
+msgstr "_Бумаларды қауіпсіз жою"
 
 #. TRANSLATORS: This menu item reads file or folder paths from the
 #. clipboard, then securely deletes them. "Shredding" means overwriting
@@ -3653,7 +3700,7 @@ msgstr "Бумаларды ж_ою"
 #. after the operation.
 #: ../share/app-menu.ui
 msgid "Shred Paths from Clipboard"
-msgstr "Алмасу буферінен жолдарды жою"
+msgstr "Алмасу буферіндегі жолдар бойынша файлдар мен бумаларды қауіпсіз жою"
 
 #. TRANSLATORS: This menu item prompts the user to select a folder.
 #. It then fills the partition with data until full, overwriting any
@@ -3676,7 +3723,7 @@ msgstr "Жалған файлдарды _жасау"
 #. deletion to prevent recovery.
 #: ../share/app-menu.ui
 msgid "S_hred Settings and Quit"
-msgstr "Баптауларды өшіріп, _шығу"
+msgstr "Баптауларды қауіпсіз жойып, _шығу"
 
 #. TRANSLATORS: This menu item displays technical details about
 #. the system, sometimes useful for troubleshooting issues.
