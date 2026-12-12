@@ -10,7 +10,10 @@ Test case for module Worker
 """
 
 import errno
+import itertools
+import json
 import os
+import shutil
 import sqlite3
 import tempfile
 import time
@@ -22,12 +25,18 @@ import bleachbit
 from bleachbit import CLI, Command, FileUtilities
 from bleachbit.Action import ActionProvider
 from bleachbit.Cleaner import backends
+from bleachbit.Constant import CLEAN_FILE_LABEL
 from bleachbit.Process import process_cache
 from bleachbit.Worker import Worker, format_minutes_remaining
 
 if bleachbit.IS_WINDOWS:
     import win32con
     import win32file
+
+
+def _byte_size(path, dir_fd=None):
+    """Replace getsize(), whose blocks hide a small edit"""
+    return os.lstat(path, dir_fd=dir_fd).st_size
 
 
 class AccessDeniedActionAction(ActionProvider):
@@ -123,6 +132,35 @@ class FunctionPathAction(ActionProvider):
 
         # real file, should succeed
         yield Command.Delete(self.pathname)
+
+
+class ScannedDeleteAction(ActionProvider):
+    """Delete a file with the size a directory scan read"""
+    action_key = 'scanned.delete'
+
+    def __init__(self, action_element):
+        ActionProvider.__init__(self, action_element)
+        self.pathname = action_element.getAttribute('path')
+
+    def get_commands(self):
+        path = FileUtilities.ScannedPath(self.pathname)
+        path.scan_size = FileUtilities.getsize(path)
+        yield Command.Delete(path)
+
+
+class CopyFileAction(ActionProvider):
+    """Copy a file in a function that names no path, like a process"""
+    action_key = 'copy.file'
+
+    def __init__(self, action_element):
+        ActionProvider.__init__(self, action_element)
+        self.pathname = action_element.getAttribute('path')
+
+    def get_commands(self):
+        def copy_file():
+            shutil.copyfile(self.pathname, self.pathname + '.copy')
+            return 0
+        yield Command.Function(None, copy_file, 'copy')
 
 
 class InvalidEncodingAction(ActionProvider):
@@ -470,6 +508,185 @@ class WorkerTestCase(common.BleachbitTestCase):
             Worker(CLI.CliCallback(), False, {'test': ['option1']})
             with self.assertRaisesRegex(RuntimeError, 'refusing to open'):
                 Worker(CLI.CliCallback(), True, {'test': ['option1']})
+
+    def test_json_commands_batched(self):
+        """JSON actions on one file across options run as one command"""
+        filename = self.write_file(
+            'batched.json', text='{"a": 1, "b": 2, "c": 3}')
+        other = self.write_file('other.json', text='{"a": 1}')
+        action_strs = [
+            f'<action command="json" search="file" path="{filename}" address="a"/>',
+            f'<action command="json" search="file" path="{other}" address="a"/>',
+            f'<action command="json" search="file" path="{filename}" address="b"/>',
+        ]
+        backends['test'] = TestCleaner.actions_to_cleaner(action_strs)
+        self.addCleanup(backends.pop, 'test', None)
+        operations = {'test': ['option1', 'option2', 'option3']}
+        ui = CLI.CliCallback()
+        for really_delete in (False, True):
+            with mock.patch.object(ui, 'append_text') as append_text:
+                worker = Worker(ui, really_delete, operations)
+                for _ in worker.run():
+                    pass
+            self.assertEqual(worker.total_errors, 0)
+            self.assertEqual(worker.total_special, 2)
+            lines = [call.args[0] for call in append_text.call_args_list
+                     if call.args[0].startswith(CLEAN_FILE_LABEL)]
+            # one line per file, not per action
+            self.assertEqual(len(lines), 2)
+            self.assertEqual(1, sum(filename in line for line in lines))
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {'c': 3})
+        with open(other, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {})
+
+    def test_json_command_runs_before_a_later_delete(self):
+        """A JSON edit is not deferred past a delete of the same file"""
+        dirname = self.mkdtemp()
+        filename = os.path.join(dirname, 'gone.json')
+        # another spelling of the same path
+        if bleachbit.IS_WINDOWS:
+            alias = os.path.join(dirname, 'GONE.JSON')
+        else:
+            alias = os.path.join(dirname, '.', 'gone.json')
+        self.addCleanup(backends.pop, 'test', None)
+        operations = {'test': ['option1', 'option2']}
+        for delete_path in (filename, alias):
+            self.write_file(filename, text='{"a": 1}')
+            backends['test'] = TestCleaner.actions_to_cleaner([
+                f'<action command="json" search="file" path="{filename}" address="a"/>',
+                f'<action command="delete" search="file" path="{delete_path}"/>'])
+            for really_delete in (False, True):
+                worker = Worker(CLI.CliCallback(), really_delete, operations)
+                for _ in worker.run():
+                    pass
+                self.assertEqual(worker.total_errors, 0)
+                self.assertEqual(worker.total_special, 1)
+                self.assertEqual(worker.total_deleted, 1)
+            self.assertNotExists(filename)
+
+    def test_json_command_flushed_by_a_later_option(self):
+        """An early JSON edit counts for its option, the delete for the rest"""
+        filename = self.write_file(
+            os.path.join(self.mkdtemp(), 'sized.json'),
+            text='{"a": 1, "b": "xxxxxxxxxx"}')
+        size = os.path.getsize(filename)
+        backends['test'] = TestCleaner.actions_to_cleaner([
+            f'<action command="json" search="file" path="{filename}" address="b"/>',
+            f'<action command="scanned.delete" path="{filename}"/>'])
+        self.addCleanup(backends.pop, 'test', None)
+        ui = CLI.CliCallback()
+        # in bytes, as a small edit frees no block
+        with mock.patch.object(ui, 'update_item_size') as update_item_size, \
+                mock.patch.object(FileUtilities, 'getsize', _byte_size):
+            worker = Worker(ui, True, {'test': ['option1', 'option2']})
+            for _ in worker.run():
+                pass
+        self.assertEqual(worker.total_errors, 0)
+        self.assertNotExists(filename)
+        sizes = {call.args[1]: call.args[2]
+                 for call in update_item_size.call_args_list}
+        left = len('{"a": 1}')
+        self.assertEqual(
+            sizes, {'option1': size - left, 'option2': left, -1: size})
+        self.assertEqual(worker.total_bytes, size)
+
+    def test_json_command_runs_before_a_pathless_function(self):
+        """A JSON edit is not deferred past a function that names no path"""
+        filename = self.write_file(
+            os.path.join(self.mkdtemp(), 'copied.json'),
+            text='{"a": 1, "b": "xxxxxxxxxx"}')
+        size = os.path.getsize(filename)
+        cleaner = TestCleaner.actions_to_cleaner([
+            f'<action command="json" search="file" path="{filename}" address="b"/>',
+            f'<action command="copy.file" path="{filename}"/>'])
+        # both in one option, whose size then includes the early edit
+        cleaner.actions = [('option1', action)
+                           for _, action in cleaner.actions]
+        backends['test'] = cleaner
+        self.addCleanup(backends.pop, 'test', None)
+        ui = CLI.CliCallback()
+        with mock.patch.object(ui, 'update_item_size') as update_item_size, \
+                mock.patch.object(FileUtilities, 'getsize', _byte_size):
+            worker = Worker(ui, True, {'test': ['option1']})
+            for _ in worker.run():
+                pass
+        self.assertEqual(worker.total_errors, 0)
+        with open(filename + '.copy', encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {'a': 1})
+        freed = size - len('{"a": 1}')
+        self.assertEqual(
+            {call.args[1]: call.args[2]
+             for call in update_item_size.call_args_list},
+            {'option1': freed, -1: freed})
+
+    def test_json_queueing_yields_to_the_ui(self):
+        """Queueing JSON edits yields, so an abort comes before they run"""
+        dirname = self.mkdtemp()
+        for name in 'abc':
+            self.write_file(os.path.join(dirname, f'{name}.json'),
+                            text='{"a": 1}')
+        pattern = os.path.join(dirname, '*.json')
+        backends['test'] = TestCleaner.actions_to_cleaner([
+            f'<action command="json" search="glob" path="{pattern}" address="a"/>'])
+        self.addCleanup(backends.pop, 'test', None)
+        worker = Worker(CLI.CliCallback(), False, {'test': ['option1']})
+        with mock.patch('bleachbit.Worker.time') as mock_time:
+            # each look at the clock finds the UI has waited long enough
+            mock_time.time.side_effect = itertools.count()
+            steps = worker.run()
+            # the progress message, then the first queued edit
+            next(steps)
+            next(steps)
+            self.assertEqual(worker.total_special, 0)
+            worker.abort()
+            for _ in steps:
+                pass
+        self.assertEqual(worker.total_special, 0)
+
+    def test_json_commands_run_when_a_later_option_fails(self):
+        """Queued JSON edits still run when a later option raises"""
+        filename = self.write_file(os.path.join(self.mkdtemp(), 'queued.json'),
+                                   text='{"a": 1, "b": 2}')
+        backends['test'] = TestCleaner.actions_to_cleaner([
+            f'<action command="json" search="file" path="{filename}" address="a"/>'])
+        self.addCleanup(backends.pop, 'test', None)
+        # option2 does not exist, so get_commands() raises for it
+        operations = {'test': ['option1', 'option2']}
+        worker = Worker(CLI.CliCallback(), True, operations)
+        with self.assertLogs('bleachbit.Worker', level='ERROR'):
+            for _ in worker.run():
+                pass
+        self.assertEqual(worker.total_errors, 1)
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {'b': 2})
+
+    def test_json_commands_keep_their_own_top(self):
+        """JSON actions pinned to different tops run apart, in order"""
+        dirname = self.mkdtemp()
+        filename = self.write_file(os.path.join(dirname, 'pinned.json'),
+                                   text='{"a": 1, "b": 2, "c": 3}')
+        tops = [FileUtilities.pin_top(dirname),
+                FileUtilities.pin_top(os.path.dirname(dirname))]
+        backends['test'] = TestCleaner.actions_to_cleaner([
+            f'<action command="json" search="file" path="{filename}" address="{key}"/>'
+            for key in 'ab'])
+        self.addCleanup(backends.pop, 'test', None)
+        operations = {'test': ['option1', 'option2']}
+        with mock.patch.object(
+                bleachbit.Action.Json, 'get_paths_with_top',
+                side_effect=[[(filename, top)] for top in tops]), \
+            mock.patch.object(FileUtilities, 'check_below',
+                              wraps=FileUtilities.check_below) as check_below:
+            worker = Worker(CLI.CliCallback(), True, operations)
+            for _ in worker.run():
+                pass
+        self.assertEqual(worker.total_errors, 0)
+        self.assertEqual(worker.total_special, 2)
+        self.assertEqual([call.args[0] for call in check_below.call_args_list],
+                         tops)
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {'c': 3})
 
     def test_deep_scan(self):
         """Test for deep scan"""
