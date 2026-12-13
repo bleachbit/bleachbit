@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-11-15 22:50+0000\n"
+"PO-Revision-Date: 2026-12-13 10:51+0000\n"
 "Last-Translator: Andrei Stepanov <adem@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Russian <https://hosted.weblate.org/projects/bleachbit/main/"
 "ru/>\n"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2021-10-29 20:32+0000\n"
 
 #. Cleaner description: the category of application.
@@ -1387,6 +1387,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"Пропущено сканирование этой ссылки на папку при работе от имени "
+"администратора: %s\n"
+"Запустите BleachBit без прав администратора или выберите папку, на которую "
+"указывает ссылка."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1939,6 +1943,8 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"Не удалось восстановить исходное имя папки после неудачного удаления. Теперь "
+"папка находится по адресу: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2014,6 +2020,9 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"Пропущено безопасное удаление настроек, поскольку этот путь является ссылкой "
+"на папку: %s\n"
+"Перезапустите BleachBit без прав администратора и повторите попытку."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2905,7 +2914,7 @@ msgstr ""
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "Не удалось прочитать настройки"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2928,31 +2937,49 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"BleachBit не удалось прочитать файл настроек, поэтому очистка "
+"приостановлена.\n"
+"\n"
+"Если вы добавляли файлы или папки в свой список сохранения (элементы, "
+"которые никогда не следует удалять), очистка сейчас может их удалить. Если "
+"вы никогда не настраивали список сохранения, это предупреждение вас не "
+"касается.\n"
+"\n"
+"Нажмите кнопку «Сбросить настройки», чтобы переименовать текущий файл "
+"настроек и восстановить значения по умолчанию. Это не запускает очистку.\n"
+"\n"
+"Нажмите кнопку «Очистить сейчас», чтобы разрешить очистку для этого сеанса "
+"без сброса настроек. Значения по умолчанию применяются к настройкам, которые "
+"не удалось прочитать. Если файл останется нечитаемым после перезапуска "
+"BleachBit, это предупреждение появится при следующей попытке очистки.\n"
+"\n"
+"Если вы самостоятельно исправите файл настроек, перезапустите BleachBit, "
+"чтобы загрузить его."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_Сбросить настройки"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "_Очистить сейчас"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "Не удалось сбросить настройки: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr ""
+msgstr "Не удалось прочитать файл настроек после сброса: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -2962,12 +2989,15 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"Настройки сброшены к значениям по умолчанию. Предыдущий файл настроек "
+"переименован в:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "Настройки сброшены к значениям по умолчанию."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3489,6 +3519,9 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"Очистка не запущена, поскольку не удалось прочитать файл настроек: %(error)"
+"s\n"
+"Чтобы сбросить настройки, переименуйте или удалите этот файл: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3507,6 +3540,8 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"Пропущено удаление %s, поскольку не удалось проверить путь к его папке. Если "
+"путь содержит ссылку на папку, используйте путь элемента в целевой папке."
 
 #: ../bleachbit/Worker.py
 #, python-format
