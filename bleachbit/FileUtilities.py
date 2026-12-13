@@ -14,6 +14,7 @@ import collections
 import configparser
 import contextlib
 import errno
+import functools
 import glob
 import json
 import locale
@@ -1396,7 +1397,8 @@ def _delete(path, name, do_shred, ignore_missing, dir_fd=None, top=None):
                 try:
                     if IS_WINDOWS:
                         _run_with_delete_lock(
-                            delpath, lambda: bleachbit.Windows.rename_in_place(
+                            delpath, functools.partial(
+                                bleachbit.Windows.rename_in_place,
                                 delpath, name), top=top)
                     else:
                         os.rename(delpath, name,
