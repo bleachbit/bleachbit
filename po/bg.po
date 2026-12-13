@@ -6,11 +6,11 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: BleachBit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-12-07 07:09+0000\n"
-"Last-Translator: 109247019824 "
-"<109247019824@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-14 05:16+0000\n"
+"Last-Translator: 109247019824 <109247019824@users.noreply.hosted.weblate.org>"
+"\n"
 "Language-Team: Bulgarian <https://hosted.weblate.org/projects/bleachbit/main/"
 "bg/>\n"
 "Language: bg\n"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2014-01-24 03:57+0000\n"
 "X-Poedit-Country: BULGARIA\n"
 "X-Poedit-Language: Bulgarian\n"
@@ -553,13 +553,10 @@ msgstr "Синхронизиране"
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
-#, fuzzy
-#| msgid ""
-#| "Delete the sync data (including web apps) and sign out of the browser"
 msgid "Delete the sync data and sign out of the browser"
 msgstr ""
-"Премахване на синхронизираната информация, (включително от уеб приложения) и "
-"изход от профила на мрежовия четец"
+"Премахване на синхронизираната информация и изход от профила на мрежовия "
+"четец"
 
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
@@ -920,10 +917,8 @@ msgid "Delete the AI models"
 msgstr "Премахване на моделите за ИИ"
 
 #: ../cleaners/google_chrome.xml
-#, fuzzy
-#| msgid "Update to version %s"
 msgid "Old versions"
-msgstr "Обновяване до издание %s"
+msgstr "Стари издания"
 
 #: ../cleaners/google_chrome.xml
 msgid "Delete program files from previous versions left behind by updates"
@@ -1040,8 +1035,8 @@ msgid ""
 "to abort the upgrade."
 msgstr ""
 "Приложението ${prodname} вече е инсталирано.\n"
-"Изберете „Добре“, за да бъде премахнато предното изание преди обновяване или "
-"„Отказ“ за спиране на обновяването."
+"Изберете „Добре“, за да бъде премахнато предното издание преди обновяване "
+"или „Отказ“ за спиране на обновяването."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:BLEACHBIT_MUI_FINISHPAGE_LINK"
@@ -1050,21 +1045,15 @@ msgstr "Посетета страницата на ${prodname}"
 
 #. TRANSLATORS: Dialog shown when upgrading while the old version of BleachBit is still running. Instructs the user to close it and click Retry, or click Cancel to exit.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgctxt "nsis:ALREADY_INSTALLED"
-#| msgid ""
-#| "${prodname} is already installed.\n"
-#| "Click 'OK' to uninstall the old version before upgrading, or click "
-#| "'Cancel' to abort the upgrade."
 msgctxt "nsis:BLEACHBIT_RUNNING"
 msgid ""
 "${prodname} is running.\n"
 "Close it and click 'Retry' to continue, or click 'Cancel' to abort the "
 "installation."
 msgstr ""
-"Приложението ${prodname} вече е инсталирано.\n"
-"Изберете „Добре“, за да бъде премахнато предното изание преди обновяване или "
-"„Отказ“ за спиране на обновяването."
+"Приложението ${prodname} работи.\n"
+"Затворете го и изберете „Повторен опит“, за да продължите или „Отказ“ за "
+"спиране на инсталирането."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:INSTALLER_CAPTION"
@@ -1368,14 +1357,6 @@ msgid "Shred with ${prodname}"
 msgstr "Споделено с ${prodname}"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgctxt "nsis:UNINSTALL_TEXT"
-#| msgid ""
-#| "${prodname} will be uninstalled from the following folder.\n"
-#| "Click Uninstall to start the uninstallation.\n"
-#| "WARNING: The uninstaller completely removes the installation directory, "
-#| "including any files (such as custom cleaners) that you may have added or "
-#| "changed."
 msgctxt "nsis:UNINSTALL_TEXT"
 msgid ""
 "${prodname} will be uninstalled from the following folder.\n"
@@ -1384,8 +1365,8 @@ msgid ""
 msgstr ""
 "Приложението ${prodname} ще бъде премахнато от следната папка.\n"
 "Изберете „Деинсталиране“ за да започне премахването.\n"
-"Внимание: Процесът напълно премахва папката, включително файловете (като "
-"шаблони за почистване), които се добавяли или променяли."
+"Файловете, които се добавяли или променяли като шаблони за почистване "
+"остават."
 
 #. TRANSLATORS: Multi-value variables are explained
 #. in the online documentation. Basically, they are like
@@ -1656,7 +1637,7 @@ msgstr "Празно пространство"
 #: ../bleachbit/Cleaner.py
 msgid "Wipe empty space to hide deleted files"
 msgstr ""
-"Презаписване на свободното дисково пространство, за да бъдат заличени "
+"Почистване на свободното дисково пространство, за да бъдат заличени "
 "премахнатите файлове"
 
 #. TRANSLATORS: 'Empty' means 'unallocated.'
@@ -1707,10 +1688,9 @@ msgstr "Не са позволени заместващи знаци в --except
 #. such as firefox. All options for this cleaner are skipped.
 #. Do not translate variables.
 #: ../bleachbit/CLI.py
-#, fuzzy, python-format
-#| msgid "Error reading cleaner: %s"
+#, python-format
 msgid "Skipping cleaner %s"
-msgstr "Грешка при четене на шаблона за почистване: %s"
+msgstr "Пропускане на шаблона за почистване: %s"
 
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
@@ -2942,7 +2922,7 @@ msgstr ""
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_Нулиране на настройките"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
@@ -3437,12 +3417,14 @@ msgstr "Път за презаписване %(pathname)s с вид на фай�
 msgid ""
 "Wiping free space here is unsafe because any user can change this folder: %s"
 msgstr ""
+"Почистване на свободното дисково пространство е опасно, защото всеки "
+"потребител може да смени тази папка: %s"
 
 #. TRANSLATORS: Status message while wiping a drive's empty space.
 #: ../bleachbit/Wipe.py
 msgid "Creating new, temporary file for wiping empty space."
 msgstr ""
-"Създаване на нов временен файл с цел презаписване на свободното дисково "
+"Създаване на нов временен файл с цел почистване на свободното дисково "
 "пространство."
 
 #: ../bleachbit/Wipe.py
@@ -3557,7 +3539,7 @@ msgstr "Грешка: {operation_option}: {command}"
 #. TRANSLATORS: 'empty' means 'unallocated'
 #: ../bleachbit/Worker.py
 msgid "Please wait. Wiping empty space."
-msgstr "Изчакайте. Извършва се почистване на свободното дисково пространство."
+msgstr "Изчакайте. Почистване на свободното дисково пространство."
 
 #. TRANSLATORS: Instruction shown while wiping a drive's empty space.
 #: ../bleachbit/Worker.py
@@ -3678,7 +3660,7 @@ msgstr "Унищожаване на пътища от помощната пам�
 #. to unallocated disk space where deleted file data may still exist.
 #: ../share/app-menu.ui
 msgid "_Wipe Empty Space"
-msgstr "Почистване на _свободното дисково пространство"
+msgstr "Презаписване на _свободното дисково пространство"
 
 #. TRANSLATORS: This menu item creates decoy files filled with random
 #. data to mislead anyone searching for sensitive information. "Chaff" refers
