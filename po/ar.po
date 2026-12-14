@@ -6,19 +6,19 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-12-09 19:51+0000\n"
-"Last-Translator: Zorbiks <zorbiks@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Arabic <https://hosted.weblate.org/projects/bleachbit/main/ar/"
-">\n"
+"PO-Revision-Date: 2026-12-15 15:51+0000\n"
+"Last-Translator: HISHAM HOLAIL <burjwazi@users.noreply.hosted.weblate.org>\n"
+"Language-Team: Arabic <https://hosted.weblate.org/projects/bleachbit/main/"
+"ar/>\n"
 "Language: ar\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 "
 "&& n%100<=10 ? 3 : n%100>=11 ? 4 : 5;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2021-07-18 20:36+0000\n"
 
 #. Cleaner description: the category of application.
@@ -26,7 +26,7 @@ msgstr ""
 #: ../cleaners/audacious.xml ../cleaners/exaile.xml ../cleaners/winamp.xml
 #: ../cleaners/vlc.xml
 msgid "Media player"
-msgstr "مشغل الوسائط المتعددة"
+msgstr "مشغل الوسائط"
 
 #. TRANSLATORS: Sidebar label for the page managing browser cookies in
 #. the Preferences dialog.
@@ -42,7 +42,7 @@ msgstr "مشغل الوسائط المتعددة"
 #: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
 #: ../bleachbit/GuiPreferences.py
 msgid "Cookies"
-msgstr "الكعكات"
+msgstr "ملفات تعريف الارتباط"
 
 #. Description of the Cookies cleaning option.
 #: ../cleaners/realplayer.xml ../cleaners/librewolf.xml ../cleaners/vivaldi.xml
@@ -59,7 +59,8 @@ msgid ""
 "Delete cookies, which store login information, website preferences, and "
 "tracking identifiers"
 msgstr ""
-"حذف الكعكات، وهي تخزن معلومات تسجيل الدخول، تفضيلات الموقع، ومعرّفات التتبع"
+"حذف ملفات تعريف الارتباط التي تحفظ بيانات تسجيل الدخول وتفضيلات المواقع "
+"ومعرّفات التتبع"
 
 #. Name of a cleaning option for usage history.
 #: ../cleaners/realplayer.xml ../cleaners/zsh.xml ../cleaners/bash.xml
@@ -75,7 +76,7 @@ msgstr ""
 #: ../cleaners/vim.xml ../cleaners/opera.xml ../cleaners/discord.xml
 #: ../cleaners/octave.xml
 msgid "History"
-msgstr "السجل"
+msgstr "سجل الاستخدام"
 
 #. Description of the History cleaning option.
 #: ../cleaners/realplayer.xml ../cleaners/easytag.xml ../cleaners/filezilla.xml
@@ -85,7 +86,7 @@ msgstr "السجل"
 #: ../cleaners/internet_explorer.xml ../cleaners/winrar.xml
 #: ../cleaners/amule.xml
 msgid "Delete the usage history"
-msgstr "حذف سجل الإستخدام"
+msgstr "حذف سجل الاستخدام"
 
 #. TRANSLATORS: Name of a cleaning option for Windows log files.
 #: ../cleaners/realplayer.xml ../cleaners/miro.xml ../cleaners/audacious.xml
@@ -99,7 +100,7 @@ msgstr "حذف سجل الإستخدام"
 #: ../cleaners/screenlets.xml ../cleaners/gftp.xml ../cleaners/amule.xml
 #: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Logs"
-msgstr "السجلات"
+msgstr "التقارير"
 
 #. TRANSLATORS: Description of the Logs cleaning option.
 #: ../cleaners/realplayer.xml ../cleaners/miro.xml ../cleaners/audacious.xml
@@ -113,12 +114,12 @@ msgstr "السجلات"
 #: ../cleaners/screenlets.xml ../cleaners/gftp.xml ../cleaners/amule.xml
 #: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Delete the logs"
-msgstr "حذف سجلات الاستخدام"
+msgstr "حذف التقارير"
 
 #: ../cleaners/xine.xml ../cleaners/miro.xml ../cleaners/silverlight.xml
 #: ../cleaners/flash.xml
 msgid "Multimedia viewer"
-msgstr "برنامج عرض الوسائط المتعددة"
+msgstr "عارض الوسائط"
 
 #. TRANSLATORS: Name of a cleaning option. Cache is a noun.
 #: ../cleaners/xine.xml ../cleaners/miro.xml ../cleaners/amsn.xml
@@ -144,7 +145,7 @@ msgstr "برنامج عرض الوسائط المتعددة"
 #: ../cleaners/gftp.xml ../cleaners/kde.xml ../cleaners/vuze.xml
 #: ../cleaners/opera.xml ../cleaners/discord.xml ../bleachbit/Cleaner.py
 msgid "Cache"
-msgstr "الذاكرة المؤقتة"
+msgstr "ذاكرة التخزين المؤقت"
 
 #. TRANSLATORS: The description of what certain cleaning options do.
 #: ../cleaners/xine.xml ../cleaners/dnf.xml ../cleaners/miro.xml
@@ -166,7 +167,7 @@ msgstr "الذاكرة المؤقتة"
 #: ../cleaners/internet_explorer.xml ../cleaners/gftp.xml ../cleaners/kde.xml
 #: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Delete the cache"
-msgstr "حذف الذاكرة المؤقتة"
+msgstr "حذف ذاكرة التخزين المؤقت"
 
 #. Name of a cleaning option: the list of most recently used items, often the last opened files.
 #: ../cleaners/paint.xml ../cleaners/openoffice.xml
@@ -176,7 +177,7 @@ msgstr "حذف الذاكرة المؤقتة"
 #: ../cleaners/winamp.xml ../cleaners/adobe_reader.xml ../cleaners/winzip.xml
 #: ../cleaners/teamviewer.xml ../cleaners/vlc.xml
 msgid "Most recently used"
-msgstr "اﻷكثر استخداماً مؤخراً"
+msgstr "العناصر المستخدمة مؤخرًا"
 
 #. Description of the Most recently used cleaning option.
 #: ../cleaners/paint.xml ../cleaners/microsoft_office.xml
@@ -185,43 +186,41 @@ msgstr "اﻷكثر استخداماً مؤخراً"
 #: ../cleaners/winamp.xml ../cleaners/winzip.xml ../cleaners/teamviewer.xml
 #: ../cleaners/vlc.xml
 msgid "Delete the most recently used list"
-msgstr "حذف قائمة العتاصر المستخدمه مؤخرا"
+msgstr "حذف قائمة العناصر المستخدمة مؤخرًا"
 
 #: ../cleaners/dnf.xml ../cleaners/yum.xml ../cleaners/pacman.xml
 #: ../cleaners/apt.xml ../cleaners/snap.xml
 msgid "Package manager"
-msgstr "مدير الحزم"
+msgstr "إدارة الحزم"
 
 #: ../cleaners/dnf.xml
 msgid "Remove packages that were formerly dependencies"
-msgstr "احذف الحزم التي اعتُمِد عليها سابقا"
+msgstr "إزالة الحزم التي ثُبّتت لتلبية متطلبات حزم أخرى ولم تعد لازمة"
 
 #: ../cleaners/dnf.xml
 msgid ""
 "Carefully review the list of packages that will be removed by running \"dnf "
 "list autoremove\"."
-msgstr ""
-"راجع بعناية قائمة الحزم التي ستتم إزالتها بتشغيل الأمر \"dnf list "
-"autoremove\"."
+msgstr "راجع بعناية قائمة الحزم التي ستُزال بتنفيذ الأمر «dnf list autoremove»"
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/slack.xml ../cleaners/hexchat.xml
 #: ../cleaners/zoom.xml ../cleaners/skype.xml ../cleaners/profanity.xml
 #: ../cleaners/discord.xml
 msgid "Chat client"
-msgstr "برنامج المحادثة"
+msgstr "برنامج محادثة"
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/hexchat.xml ../cleaners/skype.xml
 #: ../cleaners/seamonkey.xml
 msgid "Chat logs"
-msgstr "سجلات المحادثة"
+msgstr "سجلات المحادثات"
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/hexchat.xml ../cleaners/skype.xml
 #: ../cleaners/seamonkey.xml
 msgid "Delete the chat logs"
-msgstr "احذف سجلات المحادثة"
+msgstr "حذف سجلات المحادثات"
 
 #. Cleaner description: the category of application.
 #: ../cleaners/librewolf.xml ../cleaners/elinks.xml ../cleaners/vivaldi.xml
@@ -233,21 +232,21 @@ msgstr "احذف سجلات المحادثة"
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Web browser"
-msgstr "متصفح الإنترنت"
+msgstr "متصفح الويب"
 
 #: ../cleaners/librewolf.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
 #: ../cleaners/windows_defender.xml ../cleaners/palemoon.xml
 #: ../cleaners/firefox.xml ../cleaners/vscode.xml ../cleaners/claude.xml
 #: ../cleaners/deepscan.xml ../cleaners/amule.xml ../cleaners/vuze.xml
 msgid "Backup files"
-msgstr "الملفات الإحتياطية"
+msgstr "الملفات الاحتياطية"
 
 #: ../cleaners/librewolf.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
 #: ../cleaners/windows_defender.xml ../cleaners/palemoon.xml
 #: ../cleaners/firefox.xml ../cleaners/vscode.xml ../cleaners/claude.xml
 #: ../cleaners/deepscan.xml ../cleaners/amule.xml ../cleaners/vuze.xml
 msgid "Delete the backup files"
-msgstr "حذف الملفات الإحتياطية"
+msgstr "حذف الملفات الاحتياطية"
 
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
 #: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
@@ -270,7 +269,7 @@ msgstr "تقارير الأعطال"
 #: ../cleaners/transmission.xml ../cleaners/profanity.xml
 #: ../cleaners/microsoft_edge.xml ../cleaners/vuze.xml ../cleaners/opera.xml
 msgid "Delete the files"
-msgstr "حدف الملفات"
+msgstr "حذف الملفات"
 
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
 #: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
@@ -279,13 +278,13 @@ msgstr "حدف الملفات"
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Form history"
-msgstr "سجل النموذج"
+msgstr "سجل النماذج"
 
 #: ../cleaners/librewolf.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
 #: ../cleaners/palemoon.xml ../cleaners/firefox.xml
 #: ../cleaners/internet_explorer.xml
 msgid "Saved form entries and search bar history"
-msgstr "إدخالات النموذج المحفوظة وسجل شريط البحث"
+msgstr "بيانات النماذج المحفوظة وسجل شريط البحث"
 
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
 #: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
@@ -294,7 +293,7 @@ msgstr "إدخالات النموذج المحفوظة وسجل شريط الب�
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Passwords"
-msgstr "كلمة المرور"
+msgstr "كلمات المرور"
 
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
 #: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
@@ -306,8 +305,8 @@ msgid ""
 "A database of usernames and passwords as well as a list of sites that should "
 "not store passwords"
 msgstr ""
-"قاعدة بيانات تحوي أسماء المستخدم و كلمات المرور، و كذلك قائمة المواقع التي "
-"يجب عدم حفظ كلمات المرور الخاصة بها"
+"قاعدة بيانات بأسماء المستخدمين وكلمات المرور، وقائمة بالمواقع التي لا تُحفظ "
+"كلمات مرورها"
 
 #. Warning shown when the user selects the Passwords cleaning option.
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
@@ -317,7 +316,7 @@ msgstr ""
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "This option will delete your saved passwords."
-msgstr "هذا الخيار سيحذف كلمات المرور المخزنه الخاصة بك."
+msgstr "سيحذف هذا الخيار كلمات المرور المحفوظة"
 
 #. Label for cleaning option that deletes saved session data.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/vivaldi.xml
@@ -327,7 +326,7 @@ msgstr "هذا الخيار سيحذف كلمات المرور المخزنه ا
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Session"
-msgstr "الجلسات"
+msgstr "الجلسة"
 
 #. Description for the Session cleaning option.
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
@@ -336,7 +335,7 @@ msgstr "الجلسات"
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "Previously open tabs and windows"
-msgstr "التبويبات والنوافذ المفتوحة مسبقًا"
+msgstr "علامات التبويب والنوافذ التي كانت مفتوحة"
 
 #. Label for cleaning option to delete site data such as LocalStorage and IndexedDB.
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
@@ -346,7 +345,7 @@ msgstr "التبويبات والنوافذ المفتوحة مسبقًا"
 #: ../cleaners/teamviewer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Site data"
-msgstr "معلومات الموقع"
+msgstr "بيانات المواقع"
 
 #. Description for cleaning option. LocalStorage and IndexedDB are proper nouns: do not translate.
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
@@ -356,7 +355,7 @@ msgstr "معلومات الموقع"
 #: ../cleaners/teamviewer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Delete LocalStorage, IndexedDB, and other data stored by websites"
-msgstr "حذف LocalStorage، IndexedDB، وبيانات أخرى تخزنها المواقع"
+msgstr "حذف LocalStorage و IndexedDB وغيرهما من البيانات التي تخزّنها المواقع"
 
 #: ../cleaners/librewolf.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/chromium.xml
@@ -364,7 +363,7 @@ msgstr "حذف LocalStorage، IndexedDB، وبيانات أخرى تخزنها �
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Site preferences"
-msgstr "إعدادات موقع الإنترنت"
+msgstr "تفضيلات المواقع"
 
 #: ../cleaners/librewolf.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/chromium.xml
@@ -372,19 +371,19 @@ msgstr "إعدادات موقع الإنترنت"
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Settings for individual sites"
-msgstr "إعدادات موقع الإنترنت معين"
+msgstr "إعدادات كل موقع على حدة"
 
 #: ../cleaners/librewolf.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
 #: ../cleaners/konqueror.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
 msgid "URL history"
-msgstr "سجل روابط مواقع الإنترنت"
+msgstr "سجل عناوين المواقع"
 
 #: ../cleaners/librewolf.xml ../cleaners/safari_windows.xml
 #: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/konqueror.xml
 #: ../cleaners/palemoon.xml ../cleaners/firefox.xml
 #: ../cleaners/internet_explorer.xml
 msgid "List of visited web pages"
-msgstr "قائمة مواقع الإنترنت التي تمت زيارتها"
+msgstr "قائمة صفحات الويب التي زرتها"
 
 #. TRANSLATORS: Vacuum is a verb.  The term is jargon
 #. from the SQLite database.  Microsoft Access uses
@@ -399,7 +398,7 @@ msgstr "قائمة مواقع الإنترنت التي تمت زيارتها"
 #: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml ../cleaners/discord.xml
 #: ../bleachbit/Action.py
 msgid "Vacuum"
-msgstr "إزالة مساحات الذاكرة المهدورة"
+msgstr "ضغط قواعد البيانات"
 
 #: ../cleaners/librewolf.xml ../cleaners/yum.xml ../cleaners/vivaldi.xml
 #: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/safari_windows.xml
@@ -411,23 +410,21 @@ msgstr "إزالة مساحات الذاكرة المهدورة"
 msgid ""
 "Clean database fragmentation to reduce space and improve speed without "
 "removing any data"
-msgstr ""
-"إزالة البيانات المبعثرة من قاعدة البيانات لتقليل حجم البيانات المستخدمه "
-"وتحسين السرعه بدون خسارة اي بيانات"
+msgstr "إزالة التجزئة من قواعد البيانات لتقليص حجمها وتسريعها دون حذف أي بيانات"
 
 #: ../cleaners/zsh.xml ../cleaners/bash.xml ../cleaners/fish.xml
 msgid "Shell"
-msgstr "برنامج الشيل الخاص بتنفيذ الأوامر"
+msgstr "سطر الأوامر"
 
 #: ../cleaners/zsh.xml ../cleaners/bash.xml ../cleaners/fish.xml
 #: ../cleaners/sqlite3.xml ../cleaners/python.xml ../cleaners/octave.xml
 msgid "Delete the command history"
-msgstr "حذف سجل الأوامر المنفذة"
+msgstr "حذف سجل الأوامر"
 
 #: ../cleaners/openoffice.xml ../cleaners/microsoft_office.xml
 #: ../cleaners/libreoffice.xml
 msgid "Office suite"
-msgstr "طقم التطبيقات المكتبية"
+msgstr "حزمة البرامج المكتبية"
 
 #. TRANSLATORS: Description of the Recent documents list cleaning option.
 #: ../cleaners/openoffice.xml ../cleaners/audacious.xml
@@ -435,7 +432,7 @@ msgstr "طقم التطبيقات المكتبية"
 #: ../cleaners/adobe_reader.xml ../cleaners/gedit.xml ../cleaners/kde.xml
 #: ../bleachbit/Cleaner.py
 msgid "Delete the list of recently used documents"
-msgstr "احذف قائمة المستندات المستخدمة مؤخرًا"
+msgstr "حذف قائمة المستندات المستخدمة مؤخرًا"
 
 #: ../cleaners/rhythmbox.xml
 msgid "Database"
@@ -445,25 +442,28 @@ msgstr "قاعدة البيانات"
 msgid ""
 "Delete the database, which contains information such as play count and last "
 "played"
-msgstr "حذف قاعدة البيانات التي تتضمن معلومات كعدد مرات اللعب وآخر ما لعبته"
+msgstr ""
+"حذف قاعدة البيانات التي تحفظ معلومات مثل عدد مرات التشغيل وتاريخ آخر تشغيل"
 
 #. Warning shown when the user selects the Database cleaning option in Rhythmbox. 'Song ratings' are star ratings given to music tracks by the user.
 #: ../cleaners/rhythmbox.xml
 msgid ""
 "This option will delete song ratings, internet radio stations, and podcast "
 "subscriptions."
-msgstr "هذا الخيار سيحذف تقييم الأغاني ومحطات الراديو وإشتراكات البودكاست."
+msgstr ""
+"سيحذف هذا الخيار تقييمات الأغاني ومحطات الإذاعة على الإنترنت والاشتراكات في "
+"المدونات الصوتية"
 
 #: ../cleaners/microsoft_office.xml ../cleaners/beagle.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/x11.xml ../cleaners/gl-117.xml
 msgid "Debug logs"
-msgstr "سجل المشاكل"
+msgstr "تقارير التنقيح"
 
 #: ../cleaners/microsoft_office.xml ../cleaners/beagle.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/easytag.xml
 #: ../cleaners/x11.xml ../cleaners/gl-117.xml
 msgid "Delete the debug logs"
-msgstr "حذف سجل المشاكل"
+msgstr "حذف تقارير التنقيح"
 
 #. TRANSLATORS: Name of a cleaning option for temporary files.
 #: ../cleaners/bash.xml ../cleaners/google_earth.xml ../cleaners/wine.xml
@@ -487,7 +487,7 @@ msgstr "حذف الملفات المؤقتة"
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
-msgstr "أداة البحث"
+msgstr "أداة بحث"
 
 #: ../cleaners/beagle.xml ../cleaners/thunderbird.xml ../cleaners/recoll.xml
 msgid "Index"
@@ -495,11 +495,11 @@ msgstr "الفهرس"
 
 #: ../cleaners/elinks.xml
 msgid "Delete the cookies, visited URLs, and search history"
-msgstr "احذف الكوكيز و مسارات الصفحات المطالعة، و تأريخ البحث"
+msgstr "حذف ملفات تعريف الارتباط وعناوين المواقع التي زرتها وسجل البحث"
 
 #: ../cleaners/wordpad.xml
 msgid "Word processor"
-msgstr "معالج الكلمات"
+msgstr "معالج نصوص"
 
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/safari_windows.xml ../cleaners/epiphany.xml
@@ -509,14 +509,13 @@ msgstr "معالج الكلمات"
 #: ../cleaners/opera.xml
 msgid "Delete the web cache, which reduces time to display revisited pages"
 msgstr ""
-"احذف الذاكرة المؤقتة الخاصة بمواقع الإنترنت، والتي تقلل مدة عرض المواقع التي "
-"سبقت زيارتها"
+"حذف ذاكرة التخزين المؤقت للويب، التي تسرّع عرض الصفحات عند زيارتها مجددًا"
 
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/chromium.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "A history of forms entered in websites"
-msgstr "سجل المعلومات المُدخلة في نماذج مواقع الأنترنت"
+msgstr "البيانات التي أدخلتها في نماذج المواقع"
 
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/chromium.xml ../cleaners/slack.xml ../cleaners/brave.xml
@@ -524,9 +523,7 @@ msgstr "سجل المعلومات المُدخلة في نماذج مواقع ا
 #: ../cleaners/opera.xml ../cleaners/discord.xml
 msgid ""
 "Delete the history which includes visited sites, downloads, and thumbnails"
-msgstr ""
-"حذف سجل مواقع الإنترنت التي تمت زيارتها وسجل الملفات المحملة وسجل الصور "
-"المصغرة"
+msgstr "حذف سجل التصفح الذي يضم المواقع التي زرتها والتنزيلات والصور المصغرة"
 
 #. Name of a cleaning option for usage statistics collected by the browser.
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
@@ -534,29 +531,25 @@ msgstr ""
 #: ../cleaners/transmission.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/vuze.xml ../cleaners/opera.xml
 msgid "Statistics"
-msgstr "إحصائيات"
+msgstr "الإحصاءات"
 
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
 msgid "Sync"
-msgstr "مزامنة"
+msgstr "المزامنة"
 
 #. Description of the Sync cleaning option. Sync means synchronization of browser data between devices. Sign out means disconnect the browser from the account used for synchronization, not sign out of websites.
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
-#, fuzzy
-#| msgid ""
-#| "Delete the sync data (including web apps) and sign out of the browser"
 msgid "Delete the sync data and sign out of the browser"
-msgstr ""
-"حذف بيانات المزامنة (يتضمن تطبيقات الويب) وتسجيل الخروج من حساب المتصفح"
+msgstr "حذف بيانات المزامنة وتسجيل الخروج من المتصفح"
 
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 msgid "Search engines"
-msgstr "محرّكات البحث"
+msgstr "محركات البحث"
 
 #. 'Factory' means a search engine that is installed by default 'from the factory,' but this is different than a 'default search engine' https://lists.launchpad.net/launchpad-translators/msg00283.html
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
@@ -565,8 +558,8 @@ msgid ""
 "Reset the search engine usage history and delete non-factory search engines, "
 "some of which are added automatically"
 msgstr ""
-"صفّر تأريخ استخدام محركات البحث، و احذف محركات البحث غير التي كانت في الحالة "
-"المبدئية للمتصفح"
+"تصفير سجل استخدام محركات البحث، وحذف المحركات المضافة إلى المتصفح بعد تثبيته"
+"، وبعضها يُضاف تلقائيّا"
 
 #: ../cleaners/secondlife_viewer.xml ../cleaners/warzone2100.xml
 #: ../cleaners/nexuiz.xml ../cleaners/hippo_opensim_viewer.xml
@@ -577,25 +570,25 @@ msgstr "لعبة"
 #. This software edits metadata tags, such as title and artist, in audio files
 #: ../cleaners/easytag.xml
 msgid "Audio files tagger"
-msgstr "برنامج تعديل المعلومات الخاصة بملفات الموسيقى"
+msgstr "تحرير وسوم الملفات الصوتية"
 
 #: ../cleaners/journald.xml
 msgid "System journals"
-msgstr "سجلات العمليات على الملفات"
+msgstr "تقارير أحداث النظام"
 
 #: ../cleaners/journald.xml
 msgid "Clean old system journals"
-msgstr "تنظيف السجل القديم للعمليات على الملفات"
+msgstr "تنظيف تقارير أحداث النظام القديمة"
 
 #: ../cleaners/emesene.xml
 msgid "Delete the avatars and emoticons cache"
-msgstr "حذف الذاكرة المؤقته للأيقونات الشخصية و الايموجي"
+msgstr "حذف ذاكرة التخزين المؤقت للصور الرمزية والوجوه التعبيرية"
 
 #: ../cleaners/filezilla.xml ../cleaners/smartftp.xml
 #: ../cleaners/transmission.xml ../cleaners/gftp.xml ../cleaners/amule.xml
 #: ../cleaners/vuze.xml
 msgid "File transfer client"
-msgstr "برنامج نقل الملفات"
+msgstr "برنامج نقل ملفات"
 
 #: ../cleaners/epiphany.xml
 msgid "Places"
@@ -606,24 +599,24 @@ msgid ""
 "A database of URLs including bookmarks, favicons, and a history of visited "
 "websites"
 msgstr ""
-"قاعدة بيانات تحوي مسارات المواقع المفضّلة و أيقوناتها، و تأريخ مطالعة صفحات "
-"الوِب"
+"قاعدة بيانات بعناوين المواقع، تضم الإشارات المرجعية وأيقونات المواقع وسجل "
+"المواقع التي زرتها"
 
 #: ../cleaners/epiphany.xml
 msgid "This option deletes all bookmarks."
-msgstr "هذا سيحذف كلّ علامات المواقع المفضّلة."
+msgstr "يحذف هذا الخيار جميع الإشارات المرجعية"
 
 #: ../cleaners/gpodder.xml ../cleaners/exaile.xml
 msgid "Downloaded podcasts"
-msgstr "تحميل البودكاست"
+msgstr "المدونات الصوتية المنزّلة"
 
 #: ../cleaners/gpodder.xml ../cleaners/exaile.xml
 msgid "Delete downloaded podcasts"
-msgstr "حذف البودكاست المحملة"
+msgstr "حذف المدونات الصوتية المنزّلة"
 
 #: ../cleaners/geary.xml ../cleaners/thunderbird.xml ../cleaners/evolution.xml
 msgid "Email client"
-msgstr "برامج البريد الإلكتروني الشخصي"
+msgstr "برنامج بريد إلكتروني"
 
 #: ../cleaners/geary.xml
 msgid "Attachments"
@@ -635,11 +628,11 @@ msgstr "تعارض المزامنة"
 
 #: ../cleaners/geary.xml ../cleaners/deepscan.xml
 msgid "This option is slow."
-msgstr "هذا الخيار بطيء."
+msgstr "هذا الخيار بطيء"
 
 #: ../cleaners/wine.xml
 msgid "Compatibility layer for Windows software"
-msgstr "طبقة التوافق لبرامج الوندوز"
+msgstr "طبقة توافق لتشغيل برامج ويندوز"
 
 #: ../cleaners/thumbnails.xml ../cleaners/windows_explorer.xml
 msgid "Thumbnails"
@@ -647,17 +640,17 @@ msgstr "الصور المصغرة"
 
 #: ../cleaners/thumbnails.xml
 msgid "Icons for files on the system"
-msgstr "الأيقونات للملفات في النظام"
+msgstr "الأيقونات المصغرة لملفات النظام"
 
 #: ../cleaners/gnome.xml ../cleaners/kde.xml
 msgid "Desktop environment"
-msgstr "بيئة سطح مكتب"
+msgstr "بيئة سطح المكتب"
 
 #. In GNOME 'Run' is the dialog shown when typing ALT+F2'
 #. In Windows 'Run' is the dialog in the Start menu
 #: ../cleaners/gnome.xml ../cleaners/windows_explorer.xml
 msgid "Run"
-msgstr "تشغيل الأوامر"
+msgstr "سجل نافذة التشغيل"
 
 #: ../cleaners/gnome.xml ../cleaners/windows_explorer.xml
 #: ../cleaners/google_toolbar.xml
@@ -667,11 +660,11 @@ msgstr "سجل البحث"
 #: ../cleaners/gnome.xml ../cleaners/windows_explorer.xml
 #: ../cleaners/google_toolbar.xml
 msgid "Delete the search history"
-msgstr "حذف سجلات عمليات البحث السابقة"
+msgstr "حذف سجل البحث"
 
 #: ../cleaners/konqueror.xml
 msgid "Current session"
-msgstr "جلسات التصفّح الحالية"
+msgstr "الجلسة الحالية"
 
 #: ../cleaners/konqueror.xml
 msgid "Delete the current session"
@@ -679,49 +672,49 @@ msgstr "حذف الجلسة الحالية"
 
 #: ../cleaners/windows_explorer.xml ../cleaners/nautilus.xml ../cleaners/mc.xml
 msgid "File manager"
-msgstr "مدير الملفات"
+msgstr "إدارة الملفات"
 
 #. TRANSLATORS: Name of a cleaning option for the history of recently used files.
 #: ../cleaners/windows_explorer.xml ../cleaners/gwenview.xml
 #: ../cleaners/gedit.xml ../cleaners/kde.xml ../bleachbit/Cleaner.py
 msgid "Recent documents list"
-msgstr "قائمة المستندات المستعملة مؤخرًا"
+msgstr "قائمة المستندات الأخيرة"
 
 #: ../cleaners/windows_explorer.xml
 msgid ""
 "This option will reset pinned locations in Quick Access to their defaults."
 msgstr ""
-"هذا الخيار سوف يعيد الى الوضع الإفتراضي قائمة الوصول السريع للمواقع المثبته."
+"سيعيد هذا الخيار المواقع المثبّتة في «الوصول السريع» إلى وضعها الافتراضي"
 
 #: ../cleaners/windows_explorer.xml
 msgid "Shellbags"
-msgstr "أكياس القشرة"
+msgstr "إعدادات عرض المجلدات"
 
 #: ../cleaners/windows_explorer.xml
 msgid "Delete the usage date, window position, and other data for folders"
-msgstr "حذف معلومات الإستخدام: إحداثيات نوافذ التصفح ومعلومات الملفات المتبقية"
+msgstr "حذف تاريخ الاستخدام وموضع النافذة وغيرهما من بيانات المجلدات"
 
 #: ../cleaners/windows_explorer.xml
 msgid "This will reset the position of desktop icons."
-msgstr "سيُحَدِّثُ هذا الخيار تنظيم الأيقونات على سطح المكتب."
+msgstr "ستعود أيقونات سطح المكتب إلى مواضعها الافتراضية"
 
 #: ../cleaners/windows_explorer.xml
 msgid "This will restart Windows Explorer."
-msgstr "هذا سيعيد تشغيل مستكشف ويندوز."
+msgstr "سيُعاد تشغيل مستكشف ويندوز"
 
 #: ../cleaners/windows_defender.xml
 msgid "Anti-virus"
-msgstr "مضاد الفيروسات"
+msgstr "مكافحة الفيروسات"
 
 #: ../cleaners/windows_defender.xml
 msgid "Quarantine"
-msgstr "الحجر"
+msgstr "العزل"
 
 #: ../cleaners/thunderbird.xml
 msgid ""
 "Deleting the index will reset the configuration of columns in the message "
 "list."
-msgstr "سيؤدي حذف الفهرس إلى إعادة ضبط تكوين الأعمدة في قائمة الرسائل."
+msgstr "حذف الفهرس يعيد إعدادات الأعمدة في قائمة الرسائل إلى وضعها الافتراضي"
 
 #: ../cleaners/thunderbird.xml
 msgid "Session restore"
@@ -729,55 +722,55 @@ msgstr "استعادة الجلسة"
 
 #: ../cleaners/thunderbird.xml
 msgid "Restores the previous session when the browser next starts"
-msgstr "يستعيد الجلسة السابقة عند التشغيل القادم للمتصفح"
+msgstr "البيانات التي يستعيد بها المتصفح جلستك السابقة عند تشغيله مرة أخرى"
 
 #: ../cleaners/apt.xml
 msgid "Delete obsolete files"
-msgstr "حذف الملفات القديمة"
+msgstr "حذف الملفات المتقادمة"
 
 #: ../cleaners/apt.xml
 msgid "Package lists"
-msgstr "قائمة الحزم"
+msgstr "قوائم الحزم"
 
 #. Cleaner description: the category of application. 'Container' means a software container that packages and runs applications in isolation, not a physical shipping container.
 #: ../cleaners/docker.xml
 msgid "Container platform"
-msgstr ""
+msgstr "منصة حاويات"
 
 #. Label for Claude coding assistant
 #: ../cleaners/docker.xml ../cleaners/claude.xml
 msgid "AI assistant"
-msgstr "مساعد الذكاء الاصطناعي"
+msgstr "مساعد ذكاء اصطناعي"
 
 #. Description for deleting Claude Code sessions
 #: ../cleaners/docker.xml ../cleaners/claude.xml
 msgid "Delete the conversation history"
-msgstr "حذف سجل المحادثة"
+msgstr "حذف سجل المحادثات"
 
 #: ../cleaners/android_studio.xml
 msgid "Development environment"
-msgstr "بيئة التطوير"
+msgstr "بيئة تطوير"
 
 #: ../cleaners/android_studio.xml
 msgid "Gradle cache"
-msgstr "ذاكرة التخزين المؤقت لـ Gradle"
+msgstr "ذاكرة Gradle المؤقتة"
 
 #: ../cleaners/android_studio.xml
 msgid "Delete downloaded dependencies and build artifacts"
-msgstr "حذف التبعيات التي تم تنزيلها ونواتج البناء"
+msgstr "حذف المكتبات المنزّلة التي تعتمد عليها المشاريع، وملفات البناء الناتجة"
 
 #: ../cleaners/android_studio.xml
 msgid "Dependencies will need to be downloaded on the next build."
-msgstr "سيتعين تنزيل التبعيات عند عملية البناء التالية."
+msgstr "سيلزم تنزيل تلك المكتبات من جديد عند البناء التالي"
 
 #: ../cleaners/android_studio.xml
 msgid "IDE cache"
-msgstr "ذاكرة تخزين IDE المؤقتة"
+msgstr "ذاكرة بيئة التطوير المؤقتة"
 
 #. Cleaner description for vim, VS Code, etc.
 #: ../cleaners/vscode.xml ../cleaners/gedit.xml ../cleaners/vim.xml
 msgid "Editor"
-msgstr "المُحرّر"
+msgstr "محرر نصوص"
 
 #: ../cleaners/x11.xml
 msgid "Windowing system"
@@ -785,23 +778,23 @@ msgstr "نظام النوافذ"
 
 #: ../cleaners/gimp.xml
 msgid "Graphics editor"
-msgstr "محرر الرسوميات"
+msgstr "محرر رسوميات"
 
 #: ../cleaners/snap.xml
 msgid "Disabled"
-msgstr "معطل"
+msgstr "المعطّلة"
 
 #: ../cleaners/snap.xml
 msgid "Remove disabled packages"
-msgstr "إزالة الحزم المعطلة"
+msgstr "إزالة الحزم المعطّلة"
 
 #: ../cleaners/adobe_reader.xml
 msgid "Document viewer"
-msgstr "متصفح الوثائق"
+msgstr "عارض مستندات"
 
 #: ../cleaners/nautilus.xml
 msgid "Custom folders will be reset."
-msgstr "إعادة الإعدادات الإفتراضية للمجلدات التي تم تخصيص إعدادتها."
+msgstr "ستعود المجلدات المخصّصة إلى إعداداتها الافتراضية"
 
 #. Pre-edit snapshots of files Claude Code changed, used for checkpoint restore
 #: ../cleaners/claude.xml
@@ -811,56 +804,56 @@ msgstr "سجل الملفات"
 #. Claude Code: checkpoint restore for past sessions. Also, do not translate /restore, which is a command.
 #: ../cleaners/claude.xml
 msgid "Delete the file history used for /restore"
-msgstr "حذف سجل الملفات المستخدم لأمر /restore"
+msgstr "حذف سجل الملفات الذي يستخدمه الأمر /restore"
 
 #. Claude Code's automatically saved notes, reused in later sessions. Memory refers to saved information, not RAM.
 #: ../cleaners/claude.xml
 msgid "Auto memory"
-msgstr ""
+msgstr "الملاحظات المحفوظة تلقائيّا"
 
 #: ../cleaners/claude.xml
 msgid ""
 "Delete the notes Claude Code automatically saves about you and your projects"
-msgstr "حذف الملاحظات التي يحتفظ بها كلود كود تلقائيا عن مشاريعك"
+msgstr "حذف الملاحظات التي يحفظها Claude Code تلقائيّا عنك وعن مشاريعك"
 
 #: ../cleaners/claude.xml
 msgid ""
 "Claude Code would forget the information it automatically saved about you "
 "and your projects"
-msgstr ""
+msgstr "سينسى Claude Code المعلومات التي حفظها تلقائيّا عنك وعن مشاريعك"
 
 #: ../cleaners/claude.xml
 msgid "You would lose resume, continue, and rewind for past sessions"
-msgstr "لن تستطيع استئناف، متابعة، أو إرجاع الجلسات السابقة"
+msgstr "لن تتمكن من استئناف الجلسات السابقة أو متابعتها أو الرجوع فيها"
 
 #. In Claude Code: captured shell environment used by the Bash tool
 #: ../cleaners/claude.xml
 msgid "Shell snapshots"
-msgstr "لقطات Shell"
+msgstr "لقطات سطر الأوامر"
 
 #: ../cleaners/deepscan.xml
 msgid "Deep scan"
-msgstr "فحص عميق"
+msgstr "الفحص العميق"
 
 #: ../cleaners/deepscan.xml
 msgid "Clean files widely scattered across the disk"
-msgstr "ملفات فارغة متفرقة في ذاكرة التخزين"
+msgstr "تنظيف ملفات متناثرة في أنحاء القرص"
 
 #: ../cleaners/deepscan.xml
 msgid "Inspect the preview for any files you want to keep."
-msgstr "فحص لمعاينة الملفات التي تريد الاحتفاظ بها."
+msgstr "راجع المعاينة للتأكد من خلوّها من ملفات تريد الإبقاء عليها"
 
 #: ../cleaners/deepscan.xml
 msgid ""
 "This option is slow. Inspect the preview for files you want to keep, like "
 "those bundled with applications."
 msgstr ""
-"هذا الخيار بطيء. افحص المعاينة بحثًا عن الملفات التي تريد الاحتفاظ بها، مثل "
-"تلك المجمعة مع التطبيقات."
+"هذا الخيار بطيء. راجع المعاينة للتأكد من خلوّها من ملفات تريد الإبقاء عليها، "
+"كالملفات المرفقة بالبرامج"
 
 #: ../cleaners/deepscan.xml
 msgid "VIM swap files under user profile"
-msgstr "ملفات مبادلة VIM ضمن ملف تعريف المستخدم"
+msgstr "ملفات VIM المؤقتة في مجلد المستخدم"
 
 #: ../cleaners/zoom.xml
 msgid "Recordings"
@@ -868,33 +861,31 @@ msgstr "التسجيلات"
 
 #: ../cleaners/zoom.xml
 msgid "Delete the audio and video recordings"
-msgstr "احذف تسجيلات الصوت والفيديو"
+msgstr "حذف التسجيلات الصوتية والمرئية"
 
 #: ../cleaners/recoll.xml
 msgid "Delete the search index, a database of words and the files they contain"
-msgstr ""
-"حذف فهارس البحث، و هي قاعدة بيانات تحوي الكلمات و الملفات التي تحوي هذه "
-"الكلمات"
+msgstr "حذف فهرس البحث، وهو قاعدة بيانات بالكلمات والملفات التي تحويها"
 
 #: ../cleaners/skype.xml
 msgid "Installers"
-msgstr "برامج التثبيت"
+msgstr "ملفات التثبيت"
 
 #: ../cleaners/skype.xml
 msgid "Delete cached patches and installers"
-msgstr "حذف تحديثات البرامج وبرامج التثبيت"
+msgstr "حذف ملفات التثبيت والتحديثات المحفوظة مؤقتًا"
 
 #: ../cleaners/seamonkey.xml ../cleaners/internet_explorer.xml
 msgid "Download history"
-msgstr "سجل التحميل"
+msgstr "سجل التنزيلات"
 
 #: ../cleaners/seamonkey.xml
 msgid "List of files downloaded"
-msgstr "قائمة الملفات المحملة"
+msgstr "قائمة الملفات المنزّلة"
 
 #: ../cleaners/seamonkey.xml
 msgid "Delete the list of visited web pages"
-msgstr "حذف قائمة مواقع الإنترنت التي تمت زيارتها"
+msgstr "حذف قائمة صفحات الويب التي زرتها"
 
 #. Cleaning option that deletes AI models in a web browser.
 #: ../cleaners/google_chrome.xml
@@ -906,33 +897,29 @@ msgid "Delete the AI models"
 msgstr "حذف نماذج الذكاء الاصطناعي"
 
 #: ../cleaners/google_chrome.xml
-#, fuzzy
-#| msgid "Update to version %s"
 msgid "Old versions"
-msgstr "حدّث إلى الإصدار رقم %s"
+msgstr "الإصدارات القديمة"
 
 #: ../cleaners/google_chrome.xml
 msgid "Delete program files from previous versions left behind by updates"
-msgstr ""
+msgstr "حذف ملفات البرامج التي خلّفتها التحديثات من الإصدارات السابقة"
 
 #. Torrent software can block a list of IP addresses, such as those that may belong to malware or anti-piracy organizations
 #: ../cleaners/transmission.xml
 msgid "Blocklists"
-msgstr "قائمة الحظر"
+msgstr "قوائم الحظر"
 
 #: ../cleaners/transmission.xml
 msgid "Blocklists will need to be updated to work."
-msgstr "قائمة الحظر بحاجة إلى التحديث لتتمكن من العمل."
+msgstr "ستحتاج قوائم الحظر إلى تحديثها لتعمل من جديد"
 
 #: ../cleaners/transmission.xml
 msgid "Torrents"
-msgstr "التورنت"
+msgstr "ملفات التورنت"
 
 #: ../cleaners/transmission.xml
 msgid "Delete the torrents (just the metadata but not the files described)"
-msgstr ""
-"حذف ملفات التورنت (ملف التورنت وليس الملفات التي تم تحميلها من خلال ملف "
-"التورنت)"
+msgstr "حذف ملفات التورنت (بياناتها الوصفية فقط دون الملفات المنزّلة بها)"
 
 #. TRANSLATORS: Description of the Memory dump cleaning option.
 #: ../cleaners/transmission.xml ../cleaners/vlc.xml ../bleachbit/Cleaner.py
@@ -945,61 +932,59 @@ msgstr "حذف قائمة خوادم الألعاب"
 
 #: ../cleaners/profanity.xml
 msgid "Downloaded files"
-msgstr "التنزيلات"
+msgstr "الملفات المنزّلة"
 
 #: ../cleaners/teamviewer.xml
 msgid "Remote control software"
-msgstr "برامج التحكم عن بعد"
+msgstr "برنامج تحكم عن بعد"
 
 #. TRANSLATORS: Name of a cleaning option for Windows crash dump files.
 #: ../cleaners/vlc.xml ../bleachbit/Cleaner.py
 msgid "Memory dump"
-msgstr "تفريغ الذاكرة"
+msgstr "ملف تفريغ الذاكرة"
 
 #: ../cleaners/screenlets.xml
 msgid "Desktop widgets"
-msgstr "عناصر واجهة المستخدم لسطح المكتب"
+msgstr "أدوات سطح المكتب"
 
 #: ../cleaners/winrar.xml
 msgid "File archiver"
-msgstr "أرشفة الملفات"
+msgstr "ضغط الملفات وأرشفتها"
 
 #: ../cleaners/amule.xml
 msgid "Known files history"
-msgstr "سجل الملفات المعلومه"
+msgstr "سجل الملفات المعروفة"
 
 #. https://wiki.amule.org/wiki/Friend
 #: ../cleaners/amule.xml
 msgid "Known clients and friends"
-msgstr "العملاء والأصدقاء المعروفون"
+msgstr "الأقران والأصدقاء المعروفون"
 
 #: ../cleaners/vim.xml
 msgid ""
 "Delete ~/.viminfo which includes file history, command history, and buffers"
-msgstr ""
-"احذف ~/.viminfo الذي يحوي تأريخ العمليات على الملفات وتاريخ الأوامر والذاكرة "
-"المؤقتة"
+msgstr "حذف ‎~/.viminfo الذي يضم سجل الملفات وسجل الأوامر والمخازن المؤقتة"
 
 #: ../cleaners/discord.xml
 msgid ""
 "Delete the web cache, which reduces time to display revisited pages. This "
 "also clears favorited GIFs."
 msgstr ""
-"احذف الذاكرة المؤقتة الخاصة بمواقع الإنترنت، والتي تقلل مدة عرض المواقع التي "
-"سبقت زيارتها.يؤدي هذا أيضًا إلى مسح ملفات GIF المفضلة."
+"حذف ذاكرة التخزين المؤقت للويب، التي تسرّع عرض الصفحات عند زيارتها مجددًا. "
+"ويمسح هذا أيضًا صور GIF المفضّلة"
 
 #: ../org.bleachbit.BleachBit.desktop
 msgid "Unnecessary file cleaner"
-msgstr "منظّف الملفات غير الضرورية"
+msgstr "تنظيف الملفات الفائضة"
 
 #: ../org.bleachbit.BleachBit.desktop ../org.bleachbit.BleachBit.metainfo.xml
 msgid "Free space and maintain privacy"
-msgstr "لإخلاء مساحات التخزين و الحفاظ على الخصوصية"
+msgstr "تحرير مساحة التخزين وحماية الخصوصية"
 
 #. TRANSLATORS: Name of the developers
 #: ../org.bleachbit.BleachBit.metainfo.xml
 msgid "Andrew Ziem and contributors"
-msgstr "Ziad El-sayed"
+msgstr "أندرو زيم والمساهمون"
 
 #: ../org.bleachbit.BleachBit.metainfo.xml
 msgid ""
@@ -1008,15 +993,15 @@ msgid ""
 "and system logs. It can also shred files and clean free disk space to "
 "prevent data recovery."
 msgstr ""
-"يفرغ BleachBit مساحة القرص ويحافظ علي الخصوصية عن طريق إزالة الملفات الغير "
-"ضرورية، مثل ذاكرة التخزين المؤقت، الكوكيز، سجل التصفح، الملفات المؤقتة، "
-"وسجلات النظام. كما يمكنه حذف الملفات بطريقة أمنة وتنظيف مساحة القرص الفارغة "
-"لمنع إسترجاع البيانات."
+"يحرّر BleachBit مساحة القرص ويحمي خصوصيتك بإزالة الملفات الفائضة سريعًا، "
+"كذاكرة التخزين المؤقت وملفات تعريف الارتباط وسجل التصفح والملفات المؤقتة "
+"وتقارير النظام. ويستطيع أيضًا إتلاف الملفات ومحو المساحة المتاحة على القرص "
+"لمنع استرداد البيانات."
 
 #. TRANSLATORS: Caption for screenshot
 #: ../org.bleachbit.BleachBit.metainfo.xml
 msgid "Default dark mode, showing found junk files"
-msgstr "الوضع الداكن الافتراضي، عرض الملفات الغير ضرورية التي تم العثور عليها"
+msgstr "الوضع الداكن الافتراضي، وتظهر فيه الملفات الفائضة المكتشفة"
 
 #. TRANSLATORS: Dialog shown when an older version is detected. {prodname} is replaced with the product name. Do not translate placeholder.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1026,32 +1011,24 @@ msgid ""
 "Click 'OK' to uninstall the old version before upgrading, or click 'Cancel' "
 "to abort the upgrade."
 msgstr ""
-"${prodname} مثبّت بالفعل.\n"
-"انقر على 'موافق' لإلغاء تثبيت الإصدار القديم قبل التحديث، أو انقر على "
-"'إلغاء' لإيقاف التحديث."
+"البرنامج ${prodname} مثبّت على هذا الحاسوب.\n"
+"انقر «موافق» لإلغاء تثبيت الإصدار القديم قبل الترقية، أو «إلغاء» لإيقاف الترقية."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:BLEACHBIT_MUI_FINISHPAGE_LINK"
 msgid "Visit the ${prodname} website"
-msgstr "زُر موقع ${prodname}"
+msgstr "زيارة موقع ${prodname}"
 
 #. TRANSLATORS: Dialog shown when upgrading while the old version of BleachBit is still running. Instructs the user to close it and click Retry, or click Cancel to exit.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgctxt "nsis:ALREADY_INSTALLED"
-#| msgid ""
-#| "${prodname} is already installed.\n"
-#| "Click 'OK' to uninstall the old version before upgrading, or click "
-#| "'Cancel' to abort the upgrade."
 msgctxt "nsis:BLEACHBIT_RUNNING"
 msgid ""
 "${prodname} is running.\n"
 "Close it and click 'Retry' to continue, or click 'Cancel' to abort the "
 "installation."
 msgstr ""
-"${prodname} مثبّت بالفعل.\n"
-"انقر على 'موافق' لإلغاء تثبيت الإصدار القديم قبل التحديث، أو انقر على "
-"'إلغاء' لإيقاف التحديث."
+"البرنامج ${prodname} قيد التشغيل.\n"
+"أغلقه ثم انقر «إعادة المحاولة» للمتابعة، أو انقر «إلغاء» لإيقاف التثبيت."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:INSTALLER_CAPTION"
@@ -1064,33 +1041,32 @@ msgid ""
 "The next step is building the font cache, during which a black console "
 "window may appear."
 msgstr ""
-"الخطوة التالية هي بناء الذاكرة المؤقتة للخطوط، خلال هذا العملية ستظهر نافذة "
-"لوحة تحكم سوداء."
+"الخطوة التالية بناء ذاكرة الخطوط المؤقتة، وقد تظهر خلالها نافذة أوامر سوداء."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIPRINT2"
 msgid ""
 "It usually finishes in one minute, but sometimes it takes up to ten minutes."
-msgstr "تنتهى العملية غالبًا في نحو دقيقة، لكن أحيانًا قد تستغرق حتى عشر دقائق."
+msgstr "تنتهي عادةً في دقيقة، وقد تستغرق أحيانًا ما يصل إلى عشر دقائق."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ADMIN_ACCOUNT_LOGIN_REQUIRED"
 msgid ""
 "You need to log in with an account that is a member of the administrators "
 "group to continue."
-msgstr "ستحتاج إلى تسجيل الدخول لحساب يعتبر عضوًا في مجموعة المسؤولين للمتابعة."
+msgstr "للمتابعة، سجّل الدخول بحساب ينتمي إلى مجموعة المسؤولين."
 
 #. TRANSLATORS: Message shown on the installation mode page description when admin rights are needed.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ADMIN_CREDENTIALS_REQUIRED"
 msgid "Administrator credentials required."
-msgstr "إدخال بيانات اعتماد المسؤول مطلوب."
+msgstr "يلزم إدخال بيانات اعتماد المسؤول."
 
 #. TRANSLATORS: Message shown on the installation mode page description when admin rights are needed to uninstall.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ADMIN_UNINSTALL_CREDENTIALS_REQUIRED"
 msgid "Administrator credentials required to uninstall."
-msgstr "يلزم وجود صلاحيات المسؤول لإلغاء التثبيت."
+msgstr "يلزم إدخال بيانات اعتماد المسؤول لإلغاء التثبيت."
 
 #. TRANSLATORS: Radio button label. The & sets the keyboard accelerator (hotkey). Place & before the letter that should be the shortcut key.
 #. TRANSLATORS: The character '&' positions the keyboard accelerator key.
@@ -1098,13 +1074,13 @@ msgstr "يلزم وجود صلاحيات المسؤول لإلغاء التثب�
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ALL_USERS"
 msgid "For &anyone who uses this computer (all users)"
-msgstr "لأي &شخص يستخدم هذا الحاسوب (كلّ المستخدمين)"
+msgstr "لكل من &يستخدم هذا الحاسوب (جميع المستخدمين)"
 
 #. TRANSLATORS: Radio button label for Ultra Modern UI (NSIS). Same as MULTIUSER_ALL_USERS but without the & accelerator.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ALL_USERS_UMUI"
 msgid "For anyone who uses this computer (all users)"
-msgstr "لأي شخص يستخدم هذا الحاسوب (كلّ المستخدمين)"
+msgstr "لكل من يستخدم هذا الحاسوب (جميع المستخدمين)"
 
 #. TRANSLATORS: Radio button label. The & sets the keyboard accelerator (hotkey). Place & before the letter that should be the shortcut key. {USER} is a placeholder that will be replaced with the Windows username.
 #. TRANSLATORS: The character '&' positions the keyboard accelerator key.
@@ -1124,13 +1100,13 @@ msgstr "لي وحدي ({USER})"
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ELEVATION_ERROR"
 msgid "Unable to elevate, error {ERROR}."
-msgstr "تعذر التثبيت بامتيازات المسؤول، الخطأ {ERROR}."
+msgstr "تعذّر الحصول على صلاحيات المسؤول، رمز الخطأ {ERROR}."
 
 #. TRANSLATORS: Error message shown in a dialog box when Windows does not support elevation.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_ELEVATION_NOT_SUPPORTED"
 msgid "The operating system doesn't support elevation."
-msgstr "لا يدعم نظام التشغيل امتيازات المسؤول."
+msgstr "نظام التشغيل لا يدعم رفع الصلاحيات."
 
 #. TRANSLATORS: Radio button option for the method of installation. {VERSION} and {FOLDER} are placeholders replaced by the installer with the installed version and folder path.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1148,52 +1124,50 @@ msgstr "الإصدار {VERSION} مثبّت للمستخدم الحالي في �
 msgctxt "nsis:MULTIUSER_INSTALL_HEADER"
 msgid ""
 "Select whether to install $(^NameDA) for all users or for the current user."
-msgstr ""
-"حدّد ما إذا كنت ترغب في تثبيت $(^NameDA) لكلّ المستخدمين أو المستخدم الحالي "
-"فقط."
+msgstr "حدّد هل تريد تثبيت $(^NameDA) لجميع المستخدمين أم للمستخدم الحالي فقط."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_INSTALL_PAGE_SUBTITLE"
 msgid "Choose for which users to install $(^NameDA)."
-msgstr "حدّد المستخدمين الذين ترغب في تثبيت $(^NameDA) لديهم."
+msgstr "اختر المستخدمين الذين سيُثبَّت لهم البرنامج $(^NameDA)."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_INVALID_PARAMS"
 msgid "Invalid combination of parameters."
-msgstr "تشكيلة معاملات غير صالحة."
+msgstr "مجموعة المعاملات غير صالحة."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_LOGON_SERVICE_NOT_RUNNING"
 msgid "Unable to elevate, Secondary Logon service not running."
-msgstr "تعذّر الوصول للصلاحيات، خدمة Secondary Logon لا تعمل."
+msgstr "تعذّر الحصول على صلاحيات المسؤول، لأن خدمة Secondary Logon متوقفة."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_NEW_INSTALLATION_ALL_USERS"
 msgid "Fresh installation for all users."
-msgstr "تثبيت من الصفر لجميع المستخدمين."
+msgstr "تثبيت جديد لجميع المستخدمين."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_NEW_INSTALLATION_CURRENT_USER"
 msgid "Fresh installation for the current user."
-msgstr "تثبيت من الصفر للمستخدم الحالي."
+msgstr "تثبيت جديد للمستخدم الحالي."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_NOT_INSTALLED"
 msgid "There is no installation of $(^NameDA)."
-msgstr "لا توجد تثبيتات لـ$(^NameDA)."
+msgstr "لا يوجد تثبيت للبرنامج $(^NameDA)."
 
 #. TRANSLATORS: Title of the installation mode page in the Windows installer. User selects whether to install for all users or the current user.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_PAGE_TITLE"
 msgid "Choose Users"
-msgstr "اختر المستخدمين"
+msgstr "اختيار المستخدمين"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_REINSTALL_DIFF_VERSION_ALL_USERS"
 msgid ""
 "Uninstall version {OLD_VERSION} and install version {VERSION} for all users."
 msgstr ""
-"إلغاء تثبيت الإصدار {OLD_VERSION} وتثبيت الإصدار {VERSION} لكلّ المستخدمين."
+"إلغاء تثبيت الإصدار {OLD_VERSION} وتثبيت الإصدار {VERSION} لجميع المستخدمين."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_REINSTALL_DIFF_VERSION_CURRENT_USER"
@@ -1206,17 +1180,17 @@ msgstr ""
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_REINSTALL_SAME_VERSION_ALL_USERS"
 msgid "Reinstall version {VERSION} for all users."
-msgstr "إعادة تثبيت {VERSION} لجميع المستخدمين."
+msgstr "إعادة تثبيت الإصدار {VERSION} لجميع المستخدمين."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_REINSTALL_SAME_VERSION_CURRENT_USER"
 msgid "Reinstall version {VERSION} for the current user."
-msgstr "إعادة تثبيت {VERSION} للمستخدم الحالي."
+msgstr "إعادة تثبيت الإصدار {VERSION} للمستخدم الحالي."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_RUN_AS_ADMIN"
 msgid "You need to run this program as an administrator."
-msgstr "ستحتاج لتشغيل هذا البرنامج بصلاحيات المسؤول."
+msgstr "يلزم تشغيل هذا البرنامج بصلاحيات المسؤول."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_UNINSTALL_HEADER"
@@ -1224,13 +1198,13 @@ msgid ""
 "$(^NameDA) is installed both for all users and for the current user.\n"
 "Select which installation to remove."
 msgstr ""
-"تم تثبيت $(^NameDA) لجميع المستخدمين وهذا المستخدم،\n"
-"اختر تثبيتّا لحذفه."
+"البرنامج $(^NameDA) مثبّت لجميع المستخدمين وللمستخدم الحالي معًا.\n"
+"اختر التثبيت الذي تريد إزالته."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:MULTIUSER_UNINSTALL_PAGE_SUBTITLE"
 msgid "Choose for which users to remove $(^NameDA)."
-msgstr "اختر المستخدمين الذين ترغب في حذف $(^NameDA) لديهم."
+msgstr "اختر المستخدمين الذين سيُزال منهم البرنامج $(^NameDA)."
 
 #. TRANSLATORS: Dialog shown when the installer detects an old version of Windows. Instructs the user to click OK to download a compatible version or Cancel to exit.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1240,24 +1214,24 @@ msgid ""
 "compatible version for your system, click OK. To exit the installer, click "
 "Cancel."
 msgstr ""
-"هذا الإصدار من BleachBit يتطلب Windows 10 أو احدث. لتنزيل إصدار متوافق مع "
-"نظامك، انقر على 'موافق'. لمغادرة المثبّت، انقر على 'إلغاء'."
+"يتطلب هذا الإصدار من BleachBit نظام ويندوز 10 أو أحدث. لتنزيل إصدار متوافق مع "
+"نظامك انقر «موافق»، وللخروج من برنامج التثبيت انقر «إلغاء»."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_CORE_DESCRIPTION"
 msgid ""
 "These are the basic files needed for ${prodname} to function (required)."
-msgstr "هذه ملفات أساسية يحتاجها ${prodname} ليعمل (مطلوب)."
+msgstr "الملفات الأساسية التي يحتاجها ${prodname} ليعمل (مطلوبة)."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_CORE_NAME"
 msgid "Core files (required)"
-msgstr "ملفات الأساس (مطلوبة)"
+msgstr "الملفات الأساسية (مطلوبة)"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_DESKTOP_DESCRIPTION"
 msgid "Create a shortcut on the desktop."
-msgstr "قم بإنشاء اختصار على سطح المكتب."
+msgstr "إنشاء اختصار على سطح المكتب."
 
 #. TRANSLATORS: Name of the desktop section in the Windows installer: user selects which desktop items to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1269,17 +1243,17 @@ msgstr "سطح المكتب"
 msgctxt "nsis:SECTION_INTEGRATE_SHRED_DESCRIPTION"
 msgid ""
 "Add an option to delete files from the file context menu in Windows Explorer."
-msgstr "إضافة اختيار لحذف الملفات من قائمة سياق الملف في مدير ملفات Windows."
+msgstr "إضافة أمر إتلاف الملفات إلى قائمة السياق في مستكشف ويندوز."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_INTEGRATE_SHRED_NAME"
 msgid "Integrate Shred"
-msgstr "تضمين التمزيق"
+msgstr "إضافة أمر الإتلاف"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_QUICK_LAUNCH_DESCRIPTION"
 msgid "Create a shortcut on the Quick Launch bar."
-msgstr "إضافة اختصار في شريط التشغيل السريع."
+msgstr "إنشاء اختصار في شريط التشغيل السريع."
 
 #. TRANSLATORS: Name of the quick launch section in the Windows installer: quick launch is a toolbar in the Windows taskbar that allows users to quickly access frequently used programs.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1290,7 +1264,7 @@ msgstr "التشغيل السريع"
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_SHORTCUTS_DESCRIPTION"
 msgid "Create shortcuts to ${prodname}"
-msgstr "أنشئ اختصارات لـ${prodname}"
+msgstr "إنشاء اختصارات لبرنامج ${prodname}"
 
 #. TRANSLATORS: Name of the shortcuts section in the Windows installer: user selects which shortcuts to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1301,19 +1275,19 @@ msgstr "الاختصارات"
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_START_MENU_DESCRIPTION"
 msgid "Create a shortcut in the Start menu."
-msgstr "أنشئ اختصار في قائمة ابدأ."
+msgstr "إنشاء اختصار في قائمة «ابدأ»."
 
 #. TRANSLATORS: Name of the start menu section in the Windows installer: user selects which start menu items to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_START_MENU_NAME"
 msgid "Start menu"
-msgstr "قائمة ابدأ"
+msgstr "قائمة «ابدأ»"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_TRANSLATIONS_DESCRIPTION"
 msgid ""
 "Install language files to use ${prodname} in your preferred local language."
-msgstr "تثبيت ملفات اللغة ليستخدمها ${prodname} في لغتك المحلية المفضّلة."
+msgstr "تثبيت ملفات اللغات لاستخدام ${prodname} بلغتك المفضّلة."
 
 #. TRANSLATORS: Name of the translations section in the Windows installer: user selects which translations to install.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1330,39 +1304,30 @@ msgstr "إضافة برنامج إلغاء التثبيت."
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SHORTCUT_DEBUGGING_TERMINAL"
 msgid "${prodname} Debugging Terminal"
-msgstr "طرفية ${prodname} لتشخيص الأخطاء"
+msgstr "طرفية تشخيص ${prodname}"
 
 #. TRANSLATORS: Shortcut name for a desktop shortcut that runs without UAC elevation (admin privileges).
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SHORTCUT_NO_UAC"
 msgid "${prodname} (No UAC)."
-msgstr "${prodname} (لا UAC)."
+msgstr "${prodname} (دون طلب صلاحيات المسؤول)"
 
 #. TRANSLATORS: Context menu item in Windows Explorer for securely shredding files.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SHRED_SHELL_MENU"
 msgid "Shred with ${prodname}"
-msgstr "تمزيق بواسطة ${prodname}"
+msgstr "إتلاف ببرنامج ${prodname}"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgctxt "nsis:UNINSTALL_TEXT"
-#| msgid ""
-#| "${prodname} will be uninstalled from the following folder.\n"
-#| "Click Uninstall to start the uninstallation.\n"
-#| "WARNING: The uninstaller completely removes the installation directory, "
-#| "including any files (such as custom cleaners) that you may have added or "
-#| "changed."
 msgctxt "nsis:UNINSTALL_TEXT"
 msgid ""
 "${prodname} will be uninstalled from the following folder.\n"
 "Click Uninstall to start the uninstallation.\n"
 "Files you added to this folder, such as custom cleaners, are kept."
 msgstr ""
-"سيتم إلغاء تثبيت ${prodname} من المجلد التالي.\n"
-"انقر على 'إلغاء تثبيت' لبدأ إلغاء التثبيت.\n"
-"تحذير: سيحذف برنامج إلغاء التثبيت دليل التثبيت، الذي يتضمن أي ملفات (مثل "
-"المنظفات المخصّصة) قد تكون أضفتها أو عدلتها."
+"سيُلغى تثبيت ${prodname} من المجلد التالي.\n"
+"انقر «إلغاء التثبيت» للبدء.\n"
+"ستبقى الملفات التي أضفتها إلى هذا المجلد، كأدوات التنظيف المخصّصة."
 
 #. TRANSLATORS: Multi-value variables are explained
 #. in the online documentation. Basically, they are like
@@ -1371,7 +1336,7 @@ msgstr ""
 #. files more concise.
 #: ../bleachbit/Action.py
 msgid "Deep scan does not support multi-value variables."
-msgstr "الفحص العميق لا يدعم المتغيرات متعددة القيم."
+msgstr "الفحص العميق لا يدعم المتغيرات متعددة القيم"
 
 #. TRANSLATORS: A folder link is a symbolic link or a Windows
 #. junction. %s is the path of the link, not its destination.
@@ -1382,6 +1347,8 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"لم يُفحص رابط المجلد هذا لأن البرنامج يعمل بصلاحيات المسؤول : ‎%s\n"
+"شغّل BleachBit دون صلاحيات المسؤول، أو حدّد المجلد الذي يشير إليه الرابط."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1390,7 +1357,7 @@ msgstr ""
 #: ../bleachbit/Action.py
 #, python-format
 msgid "search=\"walk.all\" used with regular file path=\"%s\""
-msgstr "البحث = \"walk.all\" الذي تم استخدامه مع مسار الملف العادي = \"%s\""
+msgstr "استُخدم search=\"walk.all\" مع مسار ملف عادي path=\"%s\""
 
 #. TRANSLATORS: This is a lint-style warning that the CleanerML file
 #. specified a search for glob, but the path specified didn't have any
@@ -1400,19 +1367,19 @@ msgstr "البحث = \"walk.all\" الذي تم استخدامه مع مسار �
 #: ../bleachbit/Action.py
 #, python-format
 msgid "path=\"%s\" is not a glob pattern"
-msgstr "المسار = \"%s\" ليس نمطًا كرويًا"
+msgstr "المسار path=\"%s\" ليس نمط glob"
 
 #. TRANSLATORS: This is the name of a cleaning action. 'Clean' is a verb.
 #. It shows in the log of actions performed.
 #: ../bleachbit/Action.py
 msgid "Clean cookies"
-msgstr "جارٍ محو الكعكات"
+msgstr "تنظيف ملفات تعريف الارتباط"
 
 #. TRANSLATORS: %s is the command line to be executed
 #: ../bleachbit/Action.py
 #, python-format
 msgid "Run external command: %s"
-msgstr "تشغيل أمل خارجي: %s"
+msgstr "تشغيل أمر خارجي : ‎%s"
 
 #. TRANSLATORS: Label in the log for an action that stops a running
 #. process. 'Terminate' is a verb. {name} is the executable name
@@ -1420,12 +1387,12 @@ msgstr "تشغيل أمل خارجي: %s"
 #: ../bleachbit/Action.py
 #, python-brace-format
 msgid "Terminate process: {name}"
-msgstr ""
+msgstr "إنهاء العملية : ‎{name}"
 
 #. TRANSLATORS: This is the name of an action. 'Refresh' is a verb.
 #: ../bleachbit/Action.py
 msgid "Refresh Windows shell"
-msgstr "تحديث واجهة النافذة"
+msgstr "تحديث واجهة ويندوز"
 
 #: ../bleachbit/Bootstrap.py
 msgid ""
@@ -1435,11 +1402,11 @@ msgid ""
 "See more about xhost at https://docs.bleachbit.org/doc/frequently-asked-"
 "questions.html"
 msgstr ""
-"لتشغيل تطبيق واجهة مستخدم رسومية على Wayland بصلاحيات الجذر، اسمح بالوصول "
-"لهذا الأمر:\n"
+"لتشغيل تطبيق ذي واجهة رسومية على Wayland بصلاحيات الجذر، اسمح بالوصول بهذا "
+"الأمر :\n"
 "xhost si:localuser:root\n"
-"تعرف على المزيد حول xhost على https://docs.bleachbit.org/doc/frequently-"
-"asked-questions.html"
+"للمزيد عن xhost راجع https://docs.bleachbit.org/doc/frequently-asked-"
+"questions.html"
 
 #: ../bleachbit/CleanerML.py
 #, python-brace-format
@@ -1447,15 +1414,15 @@ msgid ""
 "Error in handle_cleaner_option() for cleaner id = {cleaner_id}, option "
 "XML={option_xml}"
 msgstr ""
-"خطأ في handle_cleaner_option() للمعرف الأنظف = {cleaner_id} ، الخيار XML = "
-"{option_xml}"
+"خطأ في الدالة handle_cleaner_option()‎ لأداة التنظيف ذات المعرّف {cleaner_id}، "
+"وخيار XML هو {option_xml}"
 
 #. TRANSLATORS: Warning printed to the log. %s expands to the
 #. path of the XML cleaner file that was skipped
 #: ../bleachbit/CleanerML.py
 #, python-format
 msgid "Ignoring cleaner because it is world writable: %s"
-msgstr "تجاهل المنظف لأنه قابل للكتابة على مستوى العالم: %s"
+msgstr "لم تُحمَّل أداة التنظيف لأن أي مستخدم يستطيع تعديلها : ‎%s"
 
 #. TRANSLATORS: Warning printed to the log. %s expands to the
 #. path of the XML cleaner file whose directory is world
@@ -1463,24 +1430,24 @@ msgstr "تجاهل المنظف لأنه قابل للكتابة على مستو
 #: ../bleachbit/CleanerML.py
 #, python-format
 msgid "Ignoring cleaner because its directory is world writable: %s"
-msgstr "تجاهل أداة التنظيف لأن مجلدها قابل للكتابة من قبل الجميع: %s"
+msgstr "لم تُحمَّل أداة التنظيف لأن أي مستخدم يستطيع تعديل مجلدها : ‎%s"
 
 #. TRANSLATORS: Error message printed to the log.
 #. %s expands to the path of the XML cleaner file
 #: ../bleachbit/CleanerML.py
 #, python-format
 msgid "Error reading cleaner: %s"
-msgstr "خطأ في قراءة المنظف: %s"
+msgstr "خطأ في قراءة أداة التنظيف : ‎%s"
 
 #. TRANSLATORS: Cleaner name shown in the list of applications.
 #: ../bleachbit/Cleaner.py
 msgid "System"
-msgstr "النّظام"
+msgstr "النظام"
 
 #. TRANSLATORS: Description of the System cleaner.
 #: ../bleachbit/Cleaner.py
 msgid "The system in general"
-msgstr "النظام بشكل عام"
+msgstr "النظام عمومًا"
 
 #. TRANSLATORS: desktop entries are .desktop files in Linux that
 #. make up the application menu (the menu that shows BleachBit,
@@ -1491,28 +1458,28 @@ msgstr "النظام بشكل عام"
 #. https://specifications.freedesktop.org/menu/latest/index.html#introduction
 #: ../bleachbit/Cleaner.py
 msgid "Broken desktop files"
-msgstr "ملفات سطح المكتب غير الصحيحة"
+msgstr "اختصارات التطبيقات التالفة"
 
 #. TRANSLATORS: Description of the Broken desktop files cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "Delete broken application menu entries and file associations"
-msgstr "احذف مدخلات قائمة البرامج غير العاملة و ارتباطات الملفات غير الصحيحة"
+msgstr "حذف عناصر قائمة التطبيقات وارتباطات الملفات التالفة"
 
 #. TRANSLATORS: Localizations are files supporting specific
 #. languages, so applications appear in Spanish, etc.
 #: ../bleachbit/Cleaner.py
 msgid "Localizations"
-msgstr "التوطينات"
+msgstr "ملفات اللغات"
 
 #. TRANSLATORS: Description of the Localizations cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "Delete files for unwanted languages"
-msgstr "احذف ملفات اللغات و التوطين غير المطلوبة"
+msgstr "حذف ملفات اللغات غير المرغوب فيها"
 
 #. TRANSLATORS: Warning for the Localizations cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "Configure this option in the preferences."
-msgstr "اضبط هذا الخيار في تفضيلات هذا التطبيق."
+msgstr "حدّد إعدادات هذا الخيار في التفضيلات"
 
 #. TRANSLATORS: 'Rotated logs' refers to old system log files.
 #. Linux systems often have a scheduled job to rotate the logs
@@ -1520,22 +1487,22 @@ msgstr "اضبط هذا الخيار في تفضيلات هذا التطبيق."
 #. the oldest log. You could translate this as 'old logs.'
 #: ../bleachbit/Cleaner.py
 msgid "Rotated logs"
-msgstr "السجلات القديمة"
+msgstr "التقارير القديمة"
 
 #. TRANSLATORS: Description of the Rotated logs cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "Delete old system logs"
-msgstr "احذف سجلات النظام القديمة"
+msgstr "حذف تقارير النظام القديمة"
 
 #. TRANSLATORS: Name of a cleaning option. Trash is a noun.
 #: ../bleachbit/Cleaner.py
 msgid "Trash"
-msgstr "المهملات"
+msgstr "سلة المحذوفات"
 
 #. TRANSLATORS: Description of the Trash cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "Empty the trash"
-msgstr "أفرغ سلة المحذوفات"
+msgstr "إفراغ سلة المحذوفات"
 
 #. TRANSLATORS: Name of a cleaning option for system memory.
 #: ../bleachbit/Cleaner.py ../bleachbit/Worker.py
@@ -1545,12 +1512,12 @@ msgstr "الذاكرة"
 #. TRANSLATORS: 'free' means 'unallocated'
 #: ../bleachbit/Cleaner.py
 msgid "Wipe the swap and free memory"
-msgstr "امحِ ذاكرة المبادلة و الذاكرة الفارغة"
+msgstr "محو ذاكرة التبديل والذاكرة غير المستخدمة"
 
 #. TRANSLATORS: Warning for the experimental Memory cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "This option is experimental and may cause system problems."
-msgstr "هذا الخيار لازال قيد التطوير و قد يسبب خللا مؤقتا في النظام."
+msgstr "هذا الخيار تجريبي، وقد يسبب مشكلات في النظام"
 
 #. TRANSLATORS: This is a label for the option to clear the system DNS cache.
 #: ../bleachbit/Cleaner.py
@@ -1570,13 +1537,13 @@ msgstr "سلة المحذوفات"
 #. TRANSLATORS: Description of the Recycle bin cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "Empty the recycle bin"
-msgstr "أفرغ سلة المحذوفات"
+msgstr "إفراغ سلة المحذوفات"
 
 #. TRANSLATORS: Name for cleaning option. 'Update' is an adjective to
 #. describe the kind of uninstallers.
 #: ../bleachbit/Cleaner.py
 msgid "Update uninstallers"
-msgstr "مزيلات التحديثات"
+msgstr "ملفات إلغاء تثبيت التحديثات"
 
 #. TRANSLATORS: Description of cleaning option.
 #: ../bleachbit/Cleaner.py
@@ -1584,13 +1551,13 @@ msgid ""
 "Delete uninstallers for Microsoft updates including hotfixes, service packs, "
 "and Internet Explorer updates"
 msgstr ""
-"احذف مزيلات تنصيب تحديثات ميكروسُفت بما فيها التصليحات السريعة و حزم الخدمة و "
-"تحديثات متصفح الإنترنت \"إكسبلورر\""
+"حذف ملفات إلغاء تثبيت تحديثات مايكروسوفت، ومنها الإصلاحات العاجلة وحزم الخدمة "
+"وتحديثات إنترنت إكسبلورر"
 
 #. TRANSLATORS: Warning shown when selecting an option.
 #: ../bleachbit/Cleaner.py
 msgid "This option may prevent uninstalling some updates."
-msgstr "قد يمنعك هذا الاختيار من إلغاء تثبيت بعض التحديثات."
+msgstr "قد يمنع هذا الخيار إلغاء تثبيت بعض التحديثات"
 
 #. TRANSLATORS: Name of a cleaning option. Clipboard is a noun.
 #: ../bleachbit/Cleaner.py
@@ -1600,7 +1567,7 @@ msgstr "الحافظة"
 #. TRANSLATORS: Description of the Clipboard cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "The desktop environment's clipboard used for copy and paste operations"
-msgstr "حافظة النسخ و اللصق"
+msgstr "حافظة بيئة سطح المكتب المستخدمة في النسخ واللصق"
 
 #. TRANSLATORS: "Custom" is an option allowing the user to specify which
 #. files and folders will be erased.
@@ -1608,22 +1575,22 @@ msgstr "حافظة النسخ و اللصق"
 #. Short label meaning "Custom locations".
 #: ../bleachbit/Cleaner.py ../bleachbit/GuiPreferences.py
 msgid "Custom"
-msgstr "مُخصّص"
+msgstr "المسارات المخصّصة"
 
 #. TRANSLATORS: Description of the Custom cleaning option.
 #: ../bleachbit/Cleaner.py
 msgid "Delete user-specified files and folders"
-msgstr "احذف ملفات و أدلة يعيّنها المستخدم"
+msgstr "حذف ملفات ومجلدات يحددها المستخدم"
 
 #. TRANSLATORS: 'empty' means 'unallocated'
 #: ../bleachbit/Cleaner.py
 msgid "Empty space"
-msgstr "مساحة فارغة"
+msgstr "المساحة المتاحة"
 
 #. TRANSLATORS: 'empty' means 'unallocated'
 #: ../bleachbit/Cleaner.py
 msgid "Wipe empty space to hide deleted files"
-msgstr "محو مساحة القرص الفارغة لإخفاء الملفات المحذوفة"
+msgstr "محو المساحة المتاحة لإخفاء آثار الملفات المحذوفة"
 
 #. TRANSLATORS: 'Empty' means 'unallocated.'
 #. %s expands to a path such as C:\ or /tmp/
@@ -1631,7 +1598,7 @@ msgstr "محو مساحة القرص الفارغة لإخفاء الملفات 
 #: ../bleachbit/Cleaner.py ../bleachbit/CLI.py
 #, python-format
 msgid "Wipe empty space in %s"
-msgstr "محو المساحة الفارغة في %s"
+msgstr "محو المساحة المتاحة في %s"
 
 #. TRANSLATORS: Progress message shown typically on startup.
 #. 'Native' refers to the .xml cleaners designed for this application,
@@ -1641,7 +1608,7 @@ msgstr "محو المساحة الفارغة في %s"
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/Cleaner.py
 msgid "Loading native cleaners…"
-msgstr "جارٍ تحميل المنظفات الأصلية…"
+msgstr "جارٍ تحميل أدوات التنظيف المضمّنة…"
 
 #. TRANSLATORS: Progress message shown typically on startup.
 #. 'Importing' is a present participle.
@@ -1649,34 +1616,33 @@ msgstr "جارٍ تحميل المنظفات الأصلية…"
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/Cleaner.py
 msgid "Importing cleaners from Winapp2.ini…"
-msgstr "جارٍ استيراد المنظفات من Winapp2.ini…"
+msgstr "جارٍ استيراد أدوات التنظيف من Winapp2.ini…"
 
 #. TRANSLATORS: %s is the path of the drive whose empty space will be wiped.
 #: ../bleachbit/Cleaner.py
 #, python-format
 msgid "Wipe empty space %s"
-msgstr "محو المساحة الفارغة %s"
+msgstr "محو المساحة المتاحة في %s"
 
 #. TRANSLATORS: Error shown on CLI, and %s is the name of a cleaning action
 #: ../bleachbit/CLI.py
 #, python-format
 msgid "not a valid cleaner: %s"
-msgstr "منظّف غير صالح: %s"
+msgstr "أداة تنظيف غير صالحة : %s"
 
 #. TRANSLATORS: Error shown on CLI, and %s is the name of a cleaning action
 #: ../bleachbit/CLI.py
 #, python-format
 msgid "Wildcard characters are not allowed in --except: %s"
-msgstr "لا يسمح --except باستخدام حروف البدل: %s"
+msgstr "لا يُسمح بحروف البدل في الخيار ‎--except : %s"
 
 #. TRANSLATORS: Command-line warning. %s is a cleaner ID,
 #. such as firefox. All options for this cleaner are skipped.
 #. Do not translate variables.
 #: ../bleachbit/CLI.py
-#, fuzzy, python-format
-#| msgid "Error reading cleaner: %s"
+#, python-format
 msgid "Skipping cleaner %s"
-msgstr "خطأ في قراءة المنظف: %s"
+msgstr "تخطّي أداة التنظيف %s"
 
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
@@ -1685,97 +1651,97 @@ msgstr "خطأ في قراءة المنظف: %s"
 #. https://www.bleachbit.org/documentation/command-line
 #: ../bleachbit/CLI.py
 msgid "usage: %prog [options] cleaner.option1 [cleaner.option2 ...]"
-msgstr "الاستخدام: %prog [خيارات] خيار.المنظف1 [خيار.المنظف2 …]"
+msgstr "%prog [الخيارات] أداة_التنظيف.الخيار1 [أداة_التنظيف.الخيار2 ...]"
 
 #. TRANSLATORS: Help for the --list-cleaners command on the CLI,
 #. and 'list' is a verb
 #: ../bleachbit/CLI.py
 msgid "list cleaners"
-msgstr "اسرد المنظفّات"
+msgstr "عرض قائمة أدوات التنظيف"
 
 #. TRANSLATORS: Help for the --preview command on the CLI,
 #. and 'preview' is a verb
 #: ../bleachbit/CLI.py
 msgid "preview files to be deleted and other changes"
-msgstr "استعرض الملفات المُزمع حذفها و التغييرات الأخرى"
+msgstr "معاينة الملفات التي ستُحذف والتغييرات الأخرى"
 
 #. TRANSLATORS: Help for the --clean command on the CLI
 #: ../bleachbit/CLI.py
 msgid "run cleaners to delete files and make other permanent changes"
-msgstr "شغّل المنظفات لحذف الملفات و إحداث تغييرات أخرى دائمة"
+msgstr "تشغيل أدوات التنظيف لحذف الملفات وإجراء تغييرات دائمة أخرى"
 
 #. TRANSLATORS: Help for the --shred command on the CLI,
 #. and 'shred' is a verb
 #: ../bleachbit/CLI.py
 msgid "shred specific files or folders"
-msgstr "امحُ ملفات أو أدلّة بعينها"
+msgstr "إتلاف ملفات أو مجلدات محددة"
 
 #. TRANSLATORS: Help for the --wipe-empty-space
 #. command on the CLI, and 'wipe' is a verb
 #: ../bleachbit/CLI.py
 msgid "wipe empty space in the given paths"
-msgstr "محو المساحة الفارغة في المسارات المحددة"
+msgstr "محو المساحة المتاحة في المسارات المحددة"
 
 #. TRANSLATORS: Help for the --overwrite option on the CLI,
 #. and 'overwrite' is a verb
 #: ../bleachbit/CLI.py
 msgid "overwrite files to hide contents"
-msgstr "اطمس الملفات لمحو محتواها"
+msgstr "الكتابة فوق الملفات لإخفاء محتواها"
 
 #. TRANSLATORS: Help for the --gui option on the CLI,
 #. and 'launch' is a verb
 #: ../bleachbit/CLI.py
 msgid "launch the graphical interface"
-msgstr "شغّل الواجهة الرسومية"
+msgstr "تشغيل الواجهة الرسومية"
 
 #. TRANSLATORS: Help for the --preset option on the CLI,
 #. and 'use' is a verb, referring to enabling options set earlier.
 #: ../bleachbit/CLI.py
 msgid "use options set in the graphical interface"
-msgstr "طبّق الإعدادات المعيّنة في الواجهة الرسومية"
+msgstr "استخدام الخيارات المحددة في الواجهة الرسومية"
 
 #. TRANSLATORS: Help for the --all-but-warning option on the CLI,
 #. and 'enable' is a verb.
 #: ../bleachbit/CLI.py
 msgid "enable all options that do not have a warning"
-msgstr "تمكين جميع الخيارات التي لا تحتوي على تحذير"
+msgstr "تفعيل جميع الخيارات التي لا تحمل تحذيرًا"
 
 #. TRANSLATORS: Help for the --except option on the CLI,
 #. and 'exclude' is a verb.
 #: ../bleachbit/CLI.py
 msgid "exclude cleaner options (can be repeated, comma-separated)"
-msgstr "استبعاد اختيارات المنظف (يمكن استبداله، يُفصل بفاصلة)"
+msgstr "استثناء خيارات من أدوات التنظيف (يمكن تكراره، مع الفصل بفواصل)"
 
 #. TRANSLATORS: Help for the --debug option on the CLI,
 #. and 'set' is a verb.
 #: ../bleachbit/CLI.py
 msgid "set log level to verbose"
-msgstr "تعيين مستوى السجل إلى مطول"
+msgstr "جعل التقارير مفصّلة"
 
 #. TRANSLATORS: Help for --debug-log option on the CLI.
 #: ../bleachbit/CLI.py
 msgid "log debug messages to file"
-msgstr "تسجيل رسائل التصحيح إلى ملف"
+msgstr "تسجيل رسائل التنقيح في ملف"
 
 #. TRANSLATORS: Help for --sysinfo option on the CLI.
 #: ../bleachbit/CLI.py
 msgid "show system information"
-msgstr "أظهر معلومات النظام"
+msgstr "عرض معلومات النظام"
 
 #. TRANSLATORS: Help for --version option on the CLI.
 #: ../bleachbit/CLI.py
 msgid "output version information and exit"
-msgstr "اطبع رقم الإصدار ثم اخرج"
+msgstr "عرض معلومات الإصدار ثم الخروج"
 
 #. TRANSLATORS: Help for --no-uac option on the CLI.
 #: ../bleachbit/CLI.py
 msgid "do not prompt for administrator privileges"
-msgstr "لا تطلب صلاحيات إدارية"
+msgstr "عدم طلب صلاحيات المسؤول"
 
 #. TRANSLATORS: Help for --update-winapp2 command on the CLI.
 #: ../bleachbit/CLI.py
 msgid "update winapp2.ini, if a new version is available"
-msgstr "حدّث ملف winapp2.ini إن كانت توجد منه إصدارة أحدث"
+msgstr "تحديث winapp2.ini إن توفّر إصدار جديد"
 
 #. TRANSLATORS: Error message shown on CLI.
 #: ../bleachbit/CLI.py
@@ -1783,46 +1749,46 @@ msgid ""
 "Specify only one of these commands: --list-cleaners, --wipe-empty-space, --"
 "preview, --clean, --shred"
 msgstr ""
-"حدد أحد هذه الأوامر فقط: --list-cleaners, --wipe-empty-space, --preview, --"
-"clean, --shred"
+"حدّد أمرًا واحدًا فقط من هذه الأوامر : --list-cleaners, --wipe-empty-space, --"
+"preview, --clean, --shred"
 
 #. TRANSLATORS: Log message on the CLI.
 #: ../bleachbit/CLI.py
 msgid "Checking online for updates to winapp2.ini"
-msgstr "التحقق عبر الإنترنت من وجود تحديثات لـ winapp2.ini"
+msgstr "التحقق من وجود تحديثات لملف winapp2.ini على الإنترنت"
 
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
 msgid "No directories given for --wipe-empty-space"
-msgstr "لم يتم إعطاء مسارات لـ --wipe-free-space"
+msgstr "لم تُحدَّد مجلدات للخيار ‎--wipe-empty-space"
 
 #. TRANSLATORS: Log message on the CLI.
 #: ../bleachbit/CLI.py
 msgid "Wiping empty space can take a long time."
-msgstr "يمكن أن يستغرق محو المساحة الفارغة وقتًا طويلاً."
+msgstr "قد يستغرق محو المساحة المتاحة وقتًا طويلًا."
 
 #. TRANSLATORS: Error message on the CLI. %s is the path to wipe.
 #. TRANSLATORS: Error message in the log. %s is the path to wipe.
 #: ../bleachbit/CLI.py ../bleachbit/Wipe.py
 #, python-format
 msgid "Path to wipe must be an existing directory: %s"
-msgstr "يجب أن يكون مسار المحو دليلًا موجودًا: %s"
+msgstr "يجب أن يكون مسار المحو مجلدًا موجودًا : %s"
 
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
 msgid "No operations selected. Specify cleaner options."
-msgstr "لم يتم تحدّيد عمليات. حدّد خيارات المنظف."
+msgstr "لم تُحدَّد أي عملية. حدّد خيارات أدوات التنظيف."
 
 #. TRANSLATORS: '--overwrite' and '--clean' are command line options
 #: ../bleachbit/CLI.py
 msgid "--overwrite is intended only for use with --clean"
-msgstr "-- الكتابة فوقية مخصصة للاستخدام فقط مع --clean"
+msgstr "الخيار ‎--overwrite مخصّص للاستخدام مع ‎--clean فقط"
 
 #. TRANSLATORS: This is the label in the log indicating a path
 #. was skipped because it matches the keep list
 #: ../bleachbit/Command.py
 msgid "Skip"
-msgstr "تُخطّي"
+msgstr "مُتخطًّى"
 
 #. TRANSLATORS: Label in the log indicating a path will be deleted
 #. (for previews) or was actually deleted (clean mode).
@@ -1836,37 +1802,37 @@ msgid ""
 "At least one file was locked by another process, so its contents could not "
 "be overwritten. It will be marked for deletion upon system reboot."
 msgstr ""
-"تم تأمين قفل واحد على الأقل من خلال عملية أخرى، لذلك لا يمكن الكتابة فوق "
-"محتوياته. سيتم تعليمه ليتم حذفه عند إعادة تشغيل النظام."
+"كان ملف واحد على الأقل قيد الاستخدام في عملية أخرى، فتعذّرت الكتابة فوق محتواه، "
+"وسيُحذف عند إعادة تشغيل النظام."
 
 #. TRANSLATORS: Label in the log when the file will be deleted
 #. when the system reboots. 'Mark' is a verb.
 #: ../bleachbit/Command.py
 msgid "Mark for deletion"
-msgstr "أُشِّر للحذف"
+msgstr "يُحذف عند إعادة التشغيل"
 
 #. TRANSLATORS: The file will be truncated to 0 bytes in length
 #: ../bleachbit/Command.py
 msgid "Truncate"
-msgstr "قطع"
+msgstr "تفريغ المحتوى"
 
 #. TRANSLATORS: A label of a command to delete a Windows registry key
 #: ../bleachbit/Command.py
 msgid "Delete registry key"
-msgstr "احذف مفتاح السجّل"
+msgstr "حذف مفتاح من السجل"
 
 #. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
 #. 'Abort' is a verb.
 #: ../bleachbit/Constant.py ../bleachbit/GuiWindow.py
 msgid "Abort"
-msgstr "إلغاء"
+msgstr "إيقاف"
 
 #. TRANSLATORS: This is the name of a cleaning action. 'Clean' is a verb.
 #. It shows in the log of actions that would be performed (preview mode) or
 #. in the log of actions that are performed (clean mode).
 #: ../bleachbit/Constant.py
 msgid "Clean file"
-msgstr "نظّف الملف"
+msgstr "تنظيف الملف"
 
 #. TRANSLATORS: This message is used in three places (1) label at top of the
 #. preferences dialog (2) confirmation dialog when enabling the cleaning option
@@ -1880,17 +1846,17 @@ msgid ""
 "on traditional hard drives. On solid-state drives, it is less reliable, and "
 "frequent use contributes to wear."
 msgstr ""
-"محو المساحة الفارغة يحذف أثار الملفات المحذوفة بلا تمزيق، لكنه لن يقوم "
-"بتفريغ أي مساحة إضافية على القرص. قد تستغرق العملية وقتًا طويلًا، وقد تبطئ من "
-"حاسوبك مؤقتًا. أنها ليست ضرورية إذا كان قرصك محميًا بتشفير كامل للقرص. يُفضل "
-"الاستخدام على أقراص صلبة تقليدية . على الأقراص ذات الحالة الثابتة ، تُعتبر "
-"غير فعّالة، وقد يؤدي الاستخدام الدوري لها إلى تلف للقرص."
+"محو المساحة المتاحة يزيل آثار الملفات التي حُذفت دون إتلاف، لكنه لا يحرّر مساحة "
+"إضافية على القرص. وقد تستغرق العملية وقتًا طويلًا جدّا، وقد تبطئ حاسوبك مؤقتًا، "
+"ولا حاجة إليها إن كان قرصك محميّا بتشفير كامل. وتعمل هذه الطريقة على أفضل وجه "
+"في الأقراص الصلبة التقليدية، أما في أقراص الحالة الثابتة فهي أقل موثوقية، "
+"وتكرار استخدامها يسهم في استهلاك القرص."
 
 #. TRANSLATORS: Error message shown in the infobar or notice shown in a tooltip.
 #. Expert mode is an option in the preferences to relax guardrails.
 #: ../bleachbit/Constant.py
 msgid "This option requires expert mode. Enable it in Preferences."
-msgstr "هذا الاختيار يتطلب وضع الخبير. تستطيع تفعيله في التفضيلات."
+msgstr "هذا الخيار يتطلب الوضع المتقدم، ففعّله من التفضيلات"
 
 #. TRANSLATORS: Warning in the log when shredding a file could not
 #. overwrite its contents. %(path)s is the file path; %(error)s is
@@ -1898,25 +1864,25 @@ msgstr "هذا الاختيار يتطلب وضع الخبير. تستطيع ت�
 #: ../bleachbit/FileUtilities.py
 #, python-format
 msgid "Could not overwrite the contents of %(path)s: %(error)s"
-msgstr ""
+msgstr "تعذّرت الكتابة فوق محتوى %(path)s : ‎%(error)s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
 #, python-format
 msgid "Directory is not empty: %s"
-msgstr "الدليل ليس فارغًا: %s"
+msgstr "المجلد ليس فارغًا : ‎%s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
 #, python-format
 msgid "Skipping mount point: %s"
-msgstr "تخطي نقطة التحميل: %s"
+msgstr "تخطّي نقطة الربط : ‎%s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
 #, python-format
 msgid "Device or resource is busy: %s"
-msgstr "الجهاز أو المورد مشغول: %s"
+msgstr "الجهاز أو المورد مشغول : ‎%s"
 
 #. TRANSLATORS: %s is the folder's current path, with
 #. the temporary name assigned during shredding.
@@ -1925,20 +1891,20 @@ msgstr "الجهاز أو المورد مشغول: %s"
 msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
-msgstr ""
+msgstr "تعذّرت إعادة الاسم الأصلي للمجلد بعد إخفاق حذفه، والمجلد الآن في : ‎%s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
 #, python-format
 msgid "Special file type cannot be deleted: %s"
-msgstr "لا يمكن حذف الملف ذو نوع خاص: %s"
+msgstr "لا يمكن حذف ملف من نوع خاص : ‎%s"
 
 #. TRANSLATORS: This is a warning log message. %s is the directory path.
 #: ../bleachbit/FileUtilities.py
 #, python-format
 msgid ""
 "The environment variable TMP refers to a directory that does not exist: %s"
-msgstr "يشير متغير البيئة TMP إلى دليل غير موجود: %s"
+msgstr "متغير البيئة TMP يشير إلى مجلد غير موجود : ‎%s"
 
 #. TRANSLATORS: Title of the font check dialog
 #: ../bleachbit/FontCheckDialog.py
@@ -1948,50 +1914,50 @@ msgstr "فحص الخط"
 #. TRANSLATORS: Button label in the font check dialog
 #: ../bleachbit/FontCheckDialog.py
 msgid "Text is okay"
-msgstr "النص واضح"
+msgstr "النص سليم"
 
 #. TRANSLATORS: Button label in the font check dialog. This is one of
 #. three buttons the user can click to report how the text appears.
 #. The user clicks this if the text is readable but appears fuzzy.
 #: ../bleachbit/FontCheckDialog.py
 msgid "Text is blurry"
-msgstr "النص ضبابي"
+msgstr "النص غير واضح"
 
 #. TRANSLATORS: Button label in the font check dialog in case the font
 #. looks like an alien language. This is one of three buttons the user
 #. can click to report how the text appears.
 #: ../bleachbit/FontCheckDialog.py
 msgid "Text is unrecognizable"
-msgstr "لا استطيع التعرف على النص"
+msgstr "النص غير مقروء"
 
 #. TRANSLATORS: Question shown in the font check dialog displayed
 #. on startup on Windows. There are bugs that for some users the
 #. font is blurry or resembles an alien language.
 #: ../bleachbit/FontCheckDialog.py
 msgid "Does all the text in this window look okay?"
-msgstr "هل النص واضح في هذه النافذة؟"
+msgstr "هل تظهر نصوص هذه النافذة كلها سليمة؟"
 
 #. TRANSLATORS: Title of a file chooser dialog.
 #: ../bleachbit/GuiApplication.py
 msgid "Choose files to shred"
-msgstr "اختر ملفات لمحوها"
+msgstr "اختيار ملفات لإتلافها"
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py
 msgid "Choose folder to shred"
-msgstr "اختيار مجلدا لمحو محتواه"
+msgstr "اختيار مجلد لإتلافه"
 
 #. TRANSLATORS: Button label in a folder chooser dialog.
 #. TRANSLATORS: Label for the Delete button in the file choose dialog
 #. and delete confirmation dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiBasic.py
 msgid "_Delete"
-msgstr "_احذف"
+msgstr "_حذف"
 
 #. TRANSLATORS: Warning log message when attempting to paste files/folders to shred.
 #: ../bleachbit/GuiApplication.py
 msgid "No paths found in clipboard."
-msgstr "لم يتم العثور على أي مسارات في الحافظة."
+msgstr "لا توجد مسارات في الحافظة"
 
 #. TRANSLATORS: "Shred" means securely delete. %s is the
 #. path of a symbolic link or Windows junction.
@@ -2001,22 +1967,24 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"تعذّرت تهيئة الإعدادات لأن هذا المسار رابط مجلد : ‎%s\n"
+"أعد تشغيل BleachBit دون صلاحيات المسؤول ثم حاول مجددًا."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
 msgid "Choose a folder"
-msgstr "اختر مجلّدًا"
+msgstr "اختيار مجلد"
 
 #. TRANSLATORS: Button label in a folder chooser dialog.
 #. Underscore is for accelerator key.
 #: ../bleachbit/GuiApplication.py
 msgid "_OK"
-msgstr "_حسنا"
+msgstr "_موافق"
 
 #. TRANSLATORS: Title of the 'About' dialog.
 #: ../bleachbit/GuiApplication.py
 msgid "Program to clean unnecessary files"
-msgstr "برنامج لتنظيف الملفات غير الضرورية"
+msgstr "برنامج لتنظيف الملفات الفائضة"
 
 #. TRANSLATORS: License text shown in the 'About' dialog.
 #: ../bleachbit/GuiApplication.py
@@ -2024,7 +1992,7 @@ msgid ""
 "GNU General Public License version 3 or later.\n"
 "See https://www.gnu.org/licenses/gpl-3.0.txt"
 msgstr ""
-"رخصة جنو العمومية الإصدار 3 أو أحدث.\n"
+"رخصة غنو العمومية، الإصدار 3 أو أي إصدار لاحق.\n"
 "راجع https://www.gnu.org/licenses/gpl-3.0.txt"
 
 #. TRANSLATORS: Maintain the names of translators here.
@@ -2034,18 +2002,8 @@ msgstr ""
 #: ../bleachbit/GuiApplication.py
 msgid "translator-credits"
 msgstr ""
-"Launchpad Contributions: \n"
-"Ahmad Gharbeia أحمد غربية https://launchpad.net/~gharbeia \n"
-"Bilal BOUDJELLAL https://launchpad.net/~bilux \n"
-"Fcmam5 https://launchpad.net/~fcmam5 \n"
-"Fethi DILMI https://launchpad.net/~addictcook \n"
-"MaXeR https://launchpad.net/~themaxer \n"
-"Mohammad Juma https://launchpad.net/~mohammad-ahmad-juma \n"
-"Nizar Kerkeni https://launchpad.net/~nizarus \n"
-"kabdelhady https://launchpad.net/~kabdelhady \n"
-"mohammed ait laarebi https://launchpad.net/~gionmed025 \n"
-"https://hosted.weblate.org/user/naminio201/~abdelbasset jabrane \n"
-"Mohammad Nour https://launchpad.net/~mnoNoor"
+"هشام بن عبدالعزيز بن هليّل\n"
+"‏hisham.holail@gmail.com"
 
 #. TRANSLATORS: Title of the system information dialog.
 #: ../bleachbit/GuiApplication.py
@@ -2056,7 +2014,7 @@ msgstr "معلومات النظام"
 #. replace the username with a placeholder.
 #: ../bleachbit/GuiApplication.py
 msgid "Anonymize"
-msgstr "جهّل"
+msgstr "إخفاء اسم المستخدم"
 
 #. TRANSLATORS: Label for the Cancel button in several dialog windows:
 #. file chooser, folder choose, delete confirmation, and warning dialogs.
@@ -2068,7 +2026,7 @@ msgstr "_إلغاء"
 #. TRANSLATORS: This is a label for the Open button in a file chooser dialog.
 #: ../bleachbit/GuiBasic.py
 msgid "_Open"
-msgstr "_افتح"
+msgstr "_فتح"
 
 #. TRANSLATORS: Title of the delete confirmation dialog.
 #: ../bleachbit/GuiBasic.py
@@ -2083,9 +2041,9 @@ msgid ""
 "Use this to hide your use of BleachBit or to reset its settings. The next "
 "time you start BleachBit, the settings will initialize to default values."
 msgstr ""
-"تقوم هذه الوظيفة بحذف جميع إعدادات BleachBit ثم إنهاء التطبيق. استخدم هذا "
-"لإخفاء استخدامك لبرنامج BleachBit أو لإعادة ضبط إعداداته. في المرة التالية "
-"التي تبدأ فيها تشغيل BleachBit ، ستتم تهيئة الإعدادات على القيم الافتراضية."
+"يحذف هذا الأمر جميع إعدادات BleachBit ثم يغلق البرنامج. استخدمه لإخفاء أثر "
+"استخدامك للبرنامج، أو لإعادة إعداداته إلى وضعها الافتراضي. وعند تشغيل "
+"BleachBit في المرة القادمة ستعود الإعدادات إلى قيمها الافتراضية."
 
 #. TRANSLATORS: This message appears in a dialog window when the user
 #. asks the user to confirm deleting files when a preview was run.
@@ -2095,14 +2053,14 @@ msgid ""
 "operations?  The actual files that will be deleted may have changed since "
 "you ran the preview."
 msgstr ""
-"أمتأكد من أنك تريد حذف الملفات نهائيا وفق العمليات المختارة؟ الملفات المُزمع "
-"حذفها ربما تكون قد تغيرت منذ تشغيلك المعاينة."
+"هل تريد بالتأكيد حذف الملفات نهائيّا وفق العمليات المحددة؟ قد تكون الملفات "
+"التي ستُحذف فعليّا تغيّرت منذ إجراء المعاينة."
 
 #. TRANSLATORS: This message appears in a dialog window when the user
 #. asks the user to confirm deleting files when no preview was run.
 #: ../bleachbit/GuiBasic.py
 msgid "Are you sure you want to permanently delete these files?"
-msgstr "أمتأكد من أنك تريد حذف هذه الملفات نهائيا؟"
+msgstr "هل تريد بالتأكيد حذف هذه الملفات نهائيّا؟"
 
 #. TRANSLATORS: Check button shown in the confirm delete dialog.
 #. If unchecked, then it will not confirm next time.
@@ -2110,7 +2068,7 @@ msgstr "أمتأكد من أنك تريد حذف هذه الملفات نهائ�
 #. Ask for confirmation before deleting items.
 #: ../bleachbit/GuiBasic.py ../bleachbit/GuiPreferences.py
 msgid "Confirm before delete"
-msgstr "موافقة قبل الحذف"
+msgstr "التأكيد قبل الحذف"
 
 #. TRANSLATORS: Title of a warning dialog. %(option)s is the name
 #. of the option being enabled (e.g. "shred files").
@@ -2124,13 +2082,13 @@ msgstr "تفعيل %(option)s"
 #: ../bleachbit/GuiBasic.py
 #, python-format
 msgid "Remember my choice for %(option)s"
-msgstr "تذكر اختياري لـ%(option)s"
+msgstr "تذكّر اختياري بشأن %(option)s"
 
 #. TRANSLATORS: Button label in a warning dialog to confirm enabling an option.
 #. The underscore is the accelerator key.
 #: ../bleachbit/GuiBasic.py
 msgid "_Enable anyway"
-msgstr "_تفعيل على أي حال"
+msgstr "_التفعيل رغم ذلك"
 
 #. TRANSLATORS: This is an error message shown to root users.
 #. %s expands to a web URL.
@@ -2141,7 +2099,7 @@ msgid ""
 "browser:\n"
 "%s"
 msgstr ""
-"حيث أنك تُشغّل بصلاحية الجذر، افتح الرابط التالي يدويا في متصف الوِب:\n"
+"لأنك تشغّل البرنامج بصلاحيات الجذر، يُرجى فتح هذا الرابط يدويّا في متصفح ويب :\n"
 "%s"
 
 #. TRANSLATORS: The question appears in a confirmation dialog.
@@ -2149,14 +2107,14 @@ msgstr ""
 #: ../bleachbit/GuiBasic.py
 #, python-format
 msgid "Open web browser to %s?"
-msgstr "أتريد فتح المتصفح بالرابط %s؟"
+msgstr "هل تريد فتح %s في متصفح الويب؟"
 
 #. TRANSLATORS: Title of a confirmation dialog.
 #. TRANSLATORS: Title of confirmation dialog for deleting orphaned wipe files.
 #. TRANSLATORS: Title of confirmation dialog for repairing folder permissions.
 #: ../bleachbit/GuiBasic.py ../bleachbit/GuiWindow.py
 msgid "Confirm"
-msgstr "اِعْتَمَد"
+msgstr "تأكيد"
 
 #. TRANSLATORS: Option in combo box to choose to stop after a number
 #. of files have been generated.
@@ -2172,7 +2130,7 @@ msgstr "عدد الملفات"
 #. "MB".
 #: ../bleachbit/GuiChaff.py
 msgid "Size (MB)"
-msgstr "الحجم (م.ب)"
+msgstr "الحجم (ميغابايت)"
 
 #. TRANSLATORS: Option in combo box to choose to stop when free space
 #. reaches a certain percentage.
@@ -2180,14 +2138,14 @@ msgstr "الحجم (م.ب)"
 #. placeholder.
 #: ../bleachbit/GuiChaff.py
 msgid "Free space (%)"
-msgstr "مساحة القرص الفارغة (%)"
+msgstr "المساحة المتاحة (%)"
 
 #. TRANSLATORS: Used for (1) label for folder chooser button and
 #. (2) error message shown in the infobar when the folder has not
 #. been set. 'Select' is a verb.
 #: ../bleachbit/GuiChaff.py
 msgid "Select destination folder"
-msgstr "إختر المجلد الوجهة"
+msgstr "حدّد مجلد الحفظ"
 
 #. TRANSLATORS: Progress message shown while deleting chaff files.
 #. 'Deleting files' is a present participle.
@@ -2202,32 +2160,33 @@ msgstr "جارٍ حذف الملفات…"
 #: ../bleachbit/GuiChaff.py
 #, python-brace-format
 msgid "Error deleting chaff files: {error}"
-msgstr "حدث خطأ أثناء حذف ملفات القش: {error}"
+msgstr "خطأ في حذف الملفات الوهمية : ‎{error}"
 
 #. TRANSLATORS: Error message shown when chaff file generation fails.
 #. The placeholder is for the technical error details.
 #: ../bleachbit/GuiChaff.py
 #, python-brace-format
 msgid "Error generating chaff: {error}"
-msgstr "تعذر إنشاء القش: {error}"
+msgstr "خطأ في إنشاء الملفات الوهمية : ‎{error}"
 
 #. TRANSLATORS: Title for dialog window.
 #. Digital chaff is like physical chaff that airplanes use to protect themselves
 #. from radar-guided missiles. For more explanation, see the online documentation.
 #: ../bleachbit/GuiChaff.py
 msgid "Make chaff"
-msgstr "جعل شاف"
+msgstr "إنشاء ملفات وهمية"
 
 #. TRANSLATORS: Label at the top of the chaff dialog
 #: ../bleachbit/GuiChaff.py
 msgid "Make randomly-generated messages inspired by documents."
-msgstr "قم بإنشاء رسائل عشوائية مستوحاة من المستندات."
+msgstr ""
+"إنشاء ملفات تحوي رسائل عشوائية تحاكي مستندات حقيقية، لتضليل من يفتّش في ملفاتك"
 
 #. TRANSLATORS: Label for the inspiration combo box.
 #. 'Inspiration' is a choice of documents from which random text will be generated.
 #: ../bleachbit/GuiChaff.py
 msgid "Inspiration"
-msgstr "الهام"
+msgstr "النصوص المرجعية"
 
 #: ../bleachbit/GuiChaff.py
 msgid "2600 Magazine"
@@ -2235,13 +2194,13 @@ msgstr "مجلة 2600"
 
 #: ../bleachbit/GuiChaff.py
 msgid "Hillary Clinton's emails"
-msgstr "رسائل البريد الإلكتروني لهيلاري كلينتون"
+msgstr "رسائل هيلاري كلينتون الإلكترونية"
 
 #. TRANSLATORS: Label for the combo box that selects when to stop
 #. generating chaff files.
 #: ../bleachbit/GuiChaff.py
 msgid "Stop after"
-msgstr "توقف بعد"
+msgstr "التوقف بعد"
 
 #. TRANSLATORS: Label for the combo box that selects what to do
 #. when chaff generation is finished.
@@ -2253,12 +2212,12 @@ msgstr "عند الانتهاء"
 #. files without shredding them.
 #: ../bleachbit/GuiChaff.py
 msgid "Delete without shredding"
-msgstr "احذف بدون تمزيق"
+msgstr "حذف دون إتلاف"
 
 #. TRANSLATORS: Option in combo box to keep generated chaff files.
 #: ../bleachbit/GuiChaff.py
 msgid "Do not delete"
-msgstr "لا تحذف"
+msgstr "عدم الحذف"
 
 #. TRANSLATORS: This is a label in a dialog shown when the user
 #. clicks the button to download models for chaff generation.
@@ -2269,31 +2228,31 @@ msgstr "لا تحذف"
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiChaff.py
 msgid "Downloading inspiration content…"
-msgstr "جارٍ تحميل المرجعيات…"
+msgstr "جارٍ تنزيل النصوص المرجعية…"
 
 #. TRANSLATORS: Button label in a dialog window to start making
 #. chaff files.
 #: ../bleachbit/GuiChaff.py
 msgid "Make files"
-msgstr "اصنع ملفات"
+msgstr "إنشاء الملفات"
 
 #. TRANSLATORS: Error message shown when downloading
 #. chaff models failed.
 #: ../bleachbit/GuiChaff.py
 msgid "Download failed"
-msgstr "فشل التنزيل"
+msgstr "تعذّر التنزيل"
 
 #. TRANSLATORS: Notification shown in an infobar when
 #. chaff file generation is aborted by the user.
 #: ../bleachbit/GuiChaff.py
 msgid "Chaff generation aborted"
-msgstr "تم إيقاف إنشاء القش"
+msgstr "أُوقف إنشاء الملفات الوهمية"
 
 #. TRANSLATORS: Notification shown in an infobar when chaff file generation
 #. is complete.
 #: ../bleachbit/GuiChaff.py
 msgid "Chaff generation complete"
-msgstr "اكتمل إنشاء القش"
+msgstr "اكتمل إنشاء الملفات الوهمية"
 
 #. TRANSLATORS: Progress message shown while generating chaff files.
 #. 'Generating' is a present participle.
@@ -2306,7 +2265,7 @@ msgstr "جارٍ إنشاء الملفات…"
 #. TRANSLATORS: Instruction label in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
 msgid "Select the cookies to keep when cleaning cookies across browsers."
-msgstr "اختر كعكات لإبقائها عند تنظيف الكعكات عبر المتصفحات."
+msgstr "حدّد ملفات تعريف الارتباط التي يُحتفظ بها عند تنظيفها في جميع المتصفحات"
 
 #. TRANSLATORS: This is a notice in the cookie manager about supported
 #. cookie types. The hyperlink points to the documentation website.
@@ -2318,31 +2277,31 @@ msgid ""
 "Only cookies are preserved. Site data is always deleted. <a "
 "href='{url}'>Learn more</a>"
 msgstr ""
-"يتم الحفاظ على الكعكات فقط، تُحذَف بيانات الموقع دائمًا. <a href='{url}'>تعرف "
-"على المزيد</a>"
+"يُحتفظ بملفات تعريف الارتباط وحدها، أما بيانات المواقع فتُحذف دائمًا. <a href='"
+"{url}'>مزيد من المعلومات</a>"
 
 #. TRANSLATORS: Label for the search entry in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
 msgid "Search:"
-msgstr "البحث:"
+msgstr "البحث"
 
 #. TRANSLATORS: Placeholder text in the search entry in the manage cookies dialog.
 #. 'Filter' is a verb meaning to narrow down the list by typing.
 #: ../bleachbit/GuiCookie.py
 msgid "Filter cookies..."
-msgstr "رشّح الكعكات…"
+msgstr "تصفية ملفات تعريف الارتباط…"
 
 #. TRANSLATORS: Toggle button label in the manage cookies dialog.
 #. "Show" is a command (imperative).
 #. 'Selected' refers to selected cookies (the noun "cookies" is implied).
 #: ../bleachbit/GuiCookie.py
 msgid "Show Selected"
-msgstr "اظهر المحدّد"
+msgstr "عرض المحدد"
 
 #. TRANSLATORS: Tooltip for the "Show Selected" toggle button.
 #: ../bleachbit/GuiCookie.py
 msgid "Only show cookies that are currently selected"
-msgstr "ستظهر فقط الكعكات التي تم تحديدها"
+msgstr "عرض ملفات تعريف الارتباط المحددة فقط"
 
 #. TRANSLATORS: Warning in the manage cookies dialog when the
 #. saved list is damaged or cannot be opened. Selected cookies
@@ -2352,12 +2311,14 @@ msgid ""
 "The list of cookies to keep could not be read, so cookies will not be "
 "deleted. Change the selection to save a new list."
 msgstr ""
+"تعذّرت قراءة قائمة ملفات تعريف الارتباط المستثناة، فلن تُحذف ملفات تعريف "
+"الارتباط. غيّر التحديد لحفظ قائمة جديدة."
 
 #. TRANSLATORS: Column header in the manage cookies dialog.
 #. 'Host' is a noun meaning the website hostname (domain name) of the cookie.
 #: ../bleachbit/GuiCookie.py
 msgid "Host"
-msgstr "المضيف"
+msgstr "الموقع"
 
 #. TRANSLATORS: Button label in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
@@ -2376,28 +2337,27 @@ msgstr "إلغاء تحديد الكل"
 #. Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiCookie.py
 msgid "Loading cookies…"
-msgstr "جارٍ تحميل الكعكات…"
+msgstr "جارٍ تحميل ملفات تعريف الارتباط…"
 
 #: ../bleachbit/GuiPreferences.py
 msgid ""
 "Expert mode enables advanced features and relaxes guardrails. Use extra "
 "caution in expert mode."
 msgstr ""
-"يتيح لك وضع الخبير استخدام المزايا المتقدمة وإرخاء الحماية. كُن اكثر حذرًا في "
-"وضع الخبير."
+"يتيح الوضع المتقدم مزايا إضافية ويخفف قيود الحماية، فتوخَّ الحذر عند استخدامه."
 
 #. TRANSLATORS: Used both as (1) a checkbox label in the preferences dialog
 #. to bypass some safety guardails for advanced users and (2) the title of
 #. dialog asking to confirm this choice.
 #: ../bleachbit/GuiPreferences.py
 msgid "Expert mode"
-msgstr "وضع الخبير"
+msgstr "الوضع المتقدم"
 
 #. TRANSLATORS: Notice shown in an infobar after changing a preference
 #. that requires starting the application to be effective.
 #: ../bleachbit/GuiPreferences.py
 msgid "Restart BleachBit for full effect."
-msgstr "إعادة تشغيل BleachBit للتطبيق الشامل."
+msgstr "أعد تشغيل BleachBit ليسري التغيير كاملًا"
 
 #. TRANSLATORS: Title for the preferences dialog
 #. TRANSLATORS: This menu item opens a dialog where the user can
@@ -2409,7 +2369,7 @@ msgstr "التفضيلات"
 #. TRANSLATORS: Sidebar label for the general settings page of the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "General"
-msgstr "عامّ"
+msgstr "عام"
 
 #. TRANSLATORS: Sidebar label for the software updates page of the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2426,28 +2386,28 @@ msgstr "اللغات"
 #. (not deleted) during cleaning.
 #: ../bleachbit/GuiPreferences.py
 msgid "Keep list"
-msgstr "قائمة الإبقاء"
+msgstr "قائمة الاستثناء"
 
 #. TRANSLATORS: Sidebar label for the drives page of the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Drives"
-msgstr "السوّاقات"
+msgstr "محركات الأقراص"
 
 #. TRANSLATORS: Notice shown in an infobar when toggling
 #. dark mode on Linux.
 #: ../bleachbit/GuiPreferences.py
 msgid "Some GTK themes do not support both light and dark modes."
-msgstr "بعض سمات GTK لا تدعم الوضع الداكن والفاتح معًا."
+msgstr "بعض سمات GTK لا تدعم الوضعين الفاتح والداكن معًا"
 
 #. TRANSLATORS: Success message shown in the infobar.
 #: ../bleachbit/GuiPreferences.py
 msgid "Warning confirmations reset."
-msgstr "تم إعادة تعيين تأكيدات التحذير."
+msgstr "أُعيد تعيين تأكيدات التحذير"
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Check periodically for software updates via the Internet"
-msgstr "التمس دوريا التحديث للبرنامج عبر الإنترنت"
+msgstr "التحقق دوريّا من وجود تحديثات للبرنامج على الإنترنت"
 
 #. TRANSLATORS: Tooltip for the online updates checkbox in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2455,40 +2415,39 @@ msgid ""
 "If an update is found, you will be given the option to view information "
 "about it.  Then, you may manually download and install the update."
 msgstr ""
-"إن وُجِدَت تحديثا فستُخيّر لمطالعة معلومات عنه، و يمكنك تنزيل التحديث يدويا و "
-"تنصيبه."
+"عند العثور على تحديث يمكنك الاطلاع على معلوماته، ثم تنزيله وتثبيته يدويّا."
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Check for new beta releases"
-msgstr "التمس صدور إصدارات تجريبية حديثة"
+msgstr "التحقق من صدور إصدارات تجريبية"
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #. Winapp2.ini is a set of cleaning rules from this project:
 #. https://github.com/MoscaDotTo/Winapp2
 #: ../bleachbit/GuiPreferences.py
 msgid "Download and update cleaners from community (winapp2.ini)"
-msgstr "نزّل و حدّث المنظفّات التي يساهم بها الآخرون (ملف winapp2.ini)"
+msgstr "تنزيل أدوات التنظيف التي يسهم بها المجتمع وتحديثها (winapp2.ini)"
 
 #. TRANSLATORS: Checkbutton label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Auto-detect language"
-msgstr "الكشف التلقائي عن اللغة"
+msgstr "اكتشاف اللغة تلقائيّا"
 
 #. TRANSLATORS: Tooltip explaining the auto-detect language option.
 #: ../bleachbit/GuiPreferences.py
 msgid "Automatically detect the system language"
-msgstr "اكتشاف لغة النظام تلقائياً"
+msgstr "اكتشاف لغة النظام تلقائيّا"
 
 #. TRANSLATORS: Label for the language selection dropdown.
 #: ../bleachbit/GuiPreferences.py
 msgid "Language:"
-msgstr "اللغة:"
+msgstr "اللغة"
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Overwrite contents of files to prevent recovery"
-msgstr "الكتابة فوق محتويات الملفات لمنع الاسترداد"
+msgstr "الكتابة فوق محتوى الملفات لمنع استردادها"
 
 #. TRANSLATORS: Tooltip for the shred checkbox in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2496,13 +2455,13 @@ msgid ""
 "Overwriting is ineffective on some file systems and with certain BleachBit "
 "operations.  Overwriting is significantly slower."
 msgstr ""
-"الطمس بالكتابة فوق الملفات غير فعّال في بعض نظم الملفات ومع عمليات معينة لـ "
-"BleachBit. كما أن سرعة الطمس أبطأ بقدر ملحوظ."
+"الكتابة فوق الملفات غير مجدية في بعض أنظمة الملفات ومع بعض عمليات BleachBit، "
+"كما أنها أبطأ بكثير."
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Exit after cleaning"
-msgstr "خروج بعد التنظيف"
+msgstr "الخروج بعد التنظيف"
 
 #. TRANSLATORS: Button label in the preferences. 'Reset' is a verb.
 #: ../bleachbit/GuiPreferences.py
@@ -2515,14 +2474,12 @@ msgstr "إعادة تعيين تأكيدات التحذير"
 #. the list of cleaners.
 #: ../bleachbit/GuiPreferences.py
 msgid "Hide irrelevant cleaners"
-msgstr "إخفاء المنظفات غير ذات الصلة"
+msgstr "إخفاء أدوات التنظيف للبرامج غير المثبّتة"
 
 #. TRANSLATORS: Checkbox label in the preferences.
 #: ../bleachbit/GuiPreferences.py
 msgid "Use IEC sizes (1 KiB = 1024 bytes) instead of SI (1 kB = 1000 bytes)"
-msgstr ""
-"استخدم أحجام IEC (1 كيلو بايت = 1024 بايت) بدلاً من SI (1 كيلو بايت = 1000 "
-"بايت)"
+msgstr "اعتماد 1024 بايت للكيلوبايت وفق IEC، بدلًا من 1000 بايت وفق SI"
 
 #. TRANSLATORS: Section title on the preferences updates page.
 #: ../bleachbit/GuiPreferences.py
@@ -2545,7 +2502,7 @@ msgstr "الواجهة"
 #. between application launches.
 #: ../bleachbit/GuiPreferences.py
 msgid "Remember window geometry"
-msgstr "تذكر هندسة النافذة"
+msgstr "تذكّر حجم النافذة وموضعها"
 
 #. TRANSLATORS: Checkbox label to enable dark mode in the UI.
 #: ../bleachbit/GuiPreferences.py
@@ -2556,25 +2513,25 @@ msgstr "الوضع الداكن"
 #. for the application interface.
 #: ../bleachbit/GuiPreferences.py
 msgid "Windows 10 theme"
-msgstr "سمة Windows 10"
+msgstr "سمة ويندوز 10"
 
 #. TRANSLATORS: Checkbox label to use the Fontconfig text rendering backend
 #. instead of the default Windows renderer. The option may improve blurry text.
 #. Fontconfig, which is software, is a proper noun.
 #: ../bleachbit/GuiPreferences.py
 msgid "Use Fontconfig text rendering backend"
-msgstr "استخدم Fontconfig كبنية خلفية لعرض النص"
+msgstr "استخدام محرّك Fontconfig لعرض النصوص"
 
 #. TRANSLATORS: Tooltip for the fontconfig text rendering checkbox in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "May fix blurry or unreadable text. Requires restart."
-msgstr "قد يُصلح النص الضبابي أو الغير قابل للقراءة. يتطلب إعادة التشغيل."
+msgstr "قد يعالج النصوص غير الواضحة أو غير المقروءة، ويتطلب إعادة التشغيل"
 
 #. TRANSLATORS: Section title on the preferences general page,
 #. labelling options for OS integration and advanced/developer features.
 #: ../bleachbit/GuiPreferences.py
 msgid "Integration and advanced"
-msgstr "التكامل ومتقدم"
+msgstr "التكامل والخيارات المتقدمة"
 
 #. TRANSLATORS: Checkbox label in the preferences dialog.
 #. 'Shred' means securely delete a file to prevent data recovery.
@@ -2582,7 +2539,7 @@ msgstr "التكامل ومتقدم"
 #. 'KDE Plasma' is a Linux desktop environment (proper noun, do not translate).
 #: ../bleachbit/GuiPreferences.py
 msgid "Add the shred context menu to KDE Plasma"
-msgstr "إضافة خيار \"المحي\" إلى قائمة السياق في KDE Plasma"
+msgstr "إضافة أمر الإتلاف إلى قائمة السياق في KDE Plasma"
 
 #. TRANSLATORS: Checkbox label to show diagnostic log messages for
 #. troubleshooting.
@@ -2597,31 +2554,31 @@ msgstr "عرض رسائل التنقيح"
 #. is a folder anywhere on C:.
 #: ../bleachbit/GuiPreferences.py
 msgid "Choose a writable folder for each drive for which to wipe empty space."
-msgstr "اختر مجلدًا قابلًا للكتابة في كل محرك أقراص مما تريد محو مساحته الفارغة."
+msgstr "اختر مجلدًا قابلًا للكتابة في كل محرك أقراص تريد محو مساحته المتاحة"
 
 #. TRANSLATORS: In the preferences dialog, this button adds a path to
 #. the list of paths
 #: ../bleachbit/GuiPreferences.py
 msgctxt "button"
 msgid "Add"
-msgstr "أضف"
+msgstr "إضافة"
 
 #. TRANSLATORS: In the preferences dialog, this button removes a path
 #. from the list of paths
 #: ../bleachbit/GuiPreferences.py
 msgctxt "button"
 msgid "Remove"
-msgstr "أزِل"
+msgstr "إزالة"
 
 #. TRANSLATORS: Section title on the preferences languages page.
 #: ../bleachbit/GuiPreferences.py
 msgid "BleachBit interface language"
-msgstr "لغة واجهة BleachBit"
+msgstr "لغة واجهة البرنامج"
 
 #. TRANSLATORS: Section title on the preferences languages page.
 #: ../bleachbit/GuiPreferences.py
 msgid "Language files to keep when cleaning applications"
-msgstr "ملفات لغة لإبقائها عند تنظيف التطبيقات"
+msgstr "ملفات اللغات التي يُحتفظ بها عند تنظيف التطبيقات"
 
 #. TRANSLATORS: Column header in the languages treeview.
 #. This column controls whether to keep the language.
@@ -2647,22 +2604,22 @@ msgstr "الاسم"
 #. TRANSLATORS: Error message shown in the infobar.
 #: ../bleachbit/GuiPreferences.py
 msgid "This path already exists in the keep list."
-msgstr "هذا المسار موجود بالفعل في قائمة الإبقاء."
+msgstr "هذا المسار موجود في قائمة الاستثناء"
 
 #. TRANSLATORS: Error message shown in the infobar.
 #: ../bleachbit/GuiPreferences.py
 msgid "This path already exists in the custom list."
-msgstr "هذا المسار موجود بالفعل في القائمة المخصصة."
+msgstr "هذا المسار موجود في القائمة المخصّصة"
 
 #. TRANSLATORS: Error message shown in the infobar.
 #: ../bleachbit/GuiPreferences.py
 msgid "This path is protected. To bypass protection, enable expert mode."
-msgstr "هذا المسار محمي. لتخطي الحماية، فعّل وضع الخبير."
+msgstr "هذا المسار محميّ، ولتجاوز الحماية فعّل الوضع المتقدم"
 
 #. TRANSLATORS: Title of warning dialog shown when adding a protected path.
 #: ../bleachbit/GuiPreferences.py
 msgid "Protected Path"
-msgstr "مسار محمي"
+msgstr "مسار محميّ"
 
 #. TRANSLATORS: Noun used as a column header in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
@@ -2672,61 +2629,61 @@ msgstr "ملف"
 #. TRANSLATORS: Noun used as a column header in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Folder"
-msgstr "مجلّد"
+msgstr "مجلد"
 
 #. TRANSLATORS: %s is a file or folder path that was just added
 #: ../bleachbit/GuiPreferences.py
 #, python-format
 msgid "Added: %s"
-msgstr "تم إضافة: %s"
+msgstr "أُضيف : ‎%s"
 
 #. TRANSLATORS: %s is a file or folder path that was just removed
 #: ../bleachbit/GuiPreferences.py
 #, python-format
 msgid "Removed: %s"
-msgstr "تمت إزالة: %s"
+msgstr "أُزيل : ‎%s"
 
 #. TRANSLATORS: Notice label at the top of the keeplist (whitelist)
 #. page in the preferences dialog.
 #. "Paths" is used generically to refer to both files and folders.
 #: ../bleachbit/GuiPreferences.py
 msgid "These paths will not be deleted or modified."
-msgstr "لا يمكن حذف و لا تعديل ما في هذه المسارات."
+msgstr "لن تُحذف هذه المسارات ولن تُعدَّل"
 
 #. TRANSLATORS: Notice label at the top of the custom (delete)
 #. page in the preferences dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "These locations can be selected for deletion."
-msgstr "المواضع التالية يمكن حذفها."
+msgstr "يمكن تحديد هذه المسارات لحذفها"
 
 #. TRANSLATORS: Column header in the preferences dialog showing whether
 #. the item is a file or folder.
 #: ../bleachbit/GuiPreferences.py
 msgid "Type"
-msgstr "نوع"
+msgstr "النوع"
 
 #. TRANSLATORS: In the tree view "Path" is used generically to refer to a
 #. file, a folder, or a pattern describing either
 #: ../bleachbit/GuiPreferences.py
 msgid "Path"
-msgstr "مسار"
+msgstr "المسار"
 
 #. TRANSLATORS: Title of a file chooser dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid "Choose a file"
-msgstr "اختر ملفا"
+msgstr "اختيار ملف"
 
 #. TRANSLATORS: Button label in the preferences for adding a file.
 #: ../bleachbit/GuiPreferences.py
 msgctxt "button"
 msgid "Add file"
-msgstr "أضف ملفا"
+msgstr "إضافة ملف"
 
 #. TRANSLATORS: Button label in the preferences for adding a folder.
 #: ../bleachbit/GuiPreferences.py
 msgctxt "button"
 msgid "Add folder"
-msgstr "أضف مجلدا"
+msgstr "إضافة مجلد"
 
 #. TRANSLATORS: "Expert Mode" is the name of a feature/setting found in
 #. Preferences. Keep it consistent with the translation of "Expert Mode"
@@ -2737,7 +2694,8 @@ msgid ""
 "One or more selected cleaning options have warnings and require Expert Mode "
 "to clean. Enable it in preferences."
 msgstr ""
-"تم منع استخدام اختيار تنظيف أو اكثر لتطلبه وضع الخبير، فعّله في التفضيلات."
+"بعض خيارات التنظيف المحددة تحمل تحذيرات، ولا تُنفَّذ إلا في الوضع المتقدم، ففعّله "
+"من التفضيلات"
 
 #. TRANSLATORS: "Expert Mode" is the name of a feature/setting found in
 #. Preferences. Keep it consistent with the translation of "Expert Mode"
@@ -2747,9 +2705,7 @@ msgstr ""
 msgid ""
 "Delete confirmation is disabled but expert mode is not enabled. Enable "
 "Expert Mode in preferences to skip delete confirmations."
-msgstr ""
-"تأكيد الحذف معطّل لكن وضع الخبير غير مفعّل. فعّل وضع الخبير في الإعدادات لتخطي "
-"تأكيدات الحذف."
+msgstr "تأكيد الحذف معطّل، لكن تخطّيه يتطلب تفعيل الوضع المتقدم من التفضيلات"
 
 #. TRANSLATORS: First-start hint for Linux users shown in
 #. the log on the main screen.
@@ -2757,15 +2713,14 @@ msgstr ""
 msgid ""
 "Access the application menu by clicking the hamburger icon on the title bar."
 msgstr ""
-"يمكنك الوصول إلى قائمة التطبيق من خلال النقر على أيقونة الهامبرغر الموجودة "
-"على شريط العنوان."
+"للوصول إلى قائمة التطبيق انقر أيقونة القائمة ذات الخطوط الثلاثة في شريط "
+"العنوان"
 
 #. TRANSLATORS: First-start hint for Windows users shown in
 #. the log on the main screen.
 #: ../bleachbit/GuiStartup.py
 msgid "Access the application menu by clicking the logo on the title bar."
-msgstr ""
-"قم بالوصول إلى قائمة التطبيق بالنقر فوق الشعار الموجود على شريط العنوان."
+msgstr "للوصول إلى قائمة التطبيق انقر الشعار في شريط العنوان"
 
 #. TRANSLATORS: Warning shown on startup when running BleachBit as root on Linux.
 #. It means, for example, that cleaning a browser will clean root's browser data.
@@ -2775,16 +2730,15 @@ msgid ""
 "parts of the system, and references to the user profile folder will clean "
 "only the root account."
 msgstr ""
-"أنت تقوم بتشغيل الـ BleachBit بامتيازات إدارية لتنظيف الأجزاء المشتركة من "
-"النظام، وستقوم الإشارات إلى مجلد ملف تعريف المستخدم بتنظيف حساب الجذر فقط."
+"أنت تشغّل BleachBit بصلاحيات إدارية لتنظيف الأجزاء المشتركة من النظام، وتنظيف "
+"مجلد المستخدم سيقتصر على حساب الجذر."
 
 #. TRANSLATORS: Warning shown on startup on Windows.
 #: ../bleachbit/GuiStartup.py
 msgid ""
 "Run BleachBit with administrator privileges to improve the accuracy of "
 "overwriting the contents of files."
-msgstr ""
-"قم بتشغيل BleachBit بامتيازات المسؤول لتحسين دقة الكتابة فوق محتويات الملفات."
+msgstr "شغّل BleachBit بصلاحيات المسؤول لتحسين دقة الكتابة فوق محتوى الملفات"
 
 #. TRANSLATORS: Warning shown on startup on Windows when elevated
 #. with different account. It means, for example, that cleaning a
@@ -2795,9 +2749,9 @@ msgid ""
 "the system. User-specific paths will refer to the administrator account, so "
 "to clean your profile, run BleachBit again as a standard user."
 msgstr ""
-"لقد شغلت التطبيق عبر حساب مختلف بصلاحيات المسؤول لتنظيف أجزاء مشتركة في "
-"النظام. أصبحت تشير المسارات الخاصة بالمستخدم إلى حساب المسؤول، لذا لتنظيف "
-"ملفك الشخصي، شغّل BleachBit مرة أخرى كمستخدم عادي."
+"شغّلت البرنامج بصلاحيات المسؤول من حساب آخر لتنظيف الأجزاء المشتركة من النظام، "
+"فستشير مسارات المستخدم إلى حساب المسؤول. ولتنظيف حسابك أنت شغّل BleachBit "
+"مجددًا بحساب مستخدم عادي."
 
 #. TRANSLATORS: Warning shown on startup on Windows when running
 #. unofficial Microsoft Store version. Advises user to get genuine
@@ -2808,8 +2762,8 @@ msgid ""
 "genuine version at https://www.bleachbit.org where it is always free of "
 "charge."
 msgstr ""
-"لا توجد نسخة مصرحة من BleachBit في متجر مايكروسوفت . احصل على النسخة "
-"الحقيقية من https://www.bleachbit.org حيث ستكون دوما مجانا ."
+"لا يوجد إصدار رسمي من BleachBit في متجر مايكروسوفت. احصل على الإصدار الأصلي من "
+"موقعه، وهو مجاني دائمًا : https://www.bleachbit.org"
 
 #. TRANSLATORS: Startup warning on macOS when the application
 #. lacks Full Disk Access. "Full Disk Access", "System
@@ -2823,12 +2777,17 @@ msgid ""
 "To fix this, open System Settings > Privacy & Security > Full Disk Access, "
 "turn on BleachBit, and then restart BleachBit."
 msgstr ""
+"قد لا يملك BleachBit إذن «الوصول الكامل إلى القرص»، ومن دونه يمنع macOS "
+"الوصول إلى بعض الملفات، ولن تعمل بعض أدوات التنظيف.\n"
+"\n"
+"لحل ذلك، افتح «إعدادات النظام» > «الخصوصية والأمن» > «الوصول الكامل إلى القرص»"
+"، وفعّل BleachBit، ثم أعد تشغيله."
 
 #. TRANSLATORS: Column header indicating whether the cleaner is active/enabled.
 #. Used in the tree view on the main screen.
 #: ../bleachbit/GuiTreeModels.py
 msgid "Active"
-msgstr "نشِط"
+msgstr "مفعّل"
 
 #. TRANSLATORS: Column header for the size of the cleaner.
 #. Used in the tree view on the main screen.
@@ -2836,19 +2795,19 @@ msgstr "نشِط"
 #. would clean (preview mode) or did clean (cleaning mode).
 #: ../bleachbit/GuiTreeModels.py
 msgid "Size"
-msgstr "حجم"
+msgstr "الحجم"
 
 #. TRANSLATORS: Warning shown in the infobar.
 #: ../bleachbit/GuiTreeModels.py
 msgid "This option is protected. To bypass protection, enable expert mode."
-msgstr "هذا الاختيار محمي، لتخطي الحماية، فعّل وضع الخبير."
+msgstr "هذا الخيار محميّ، ولتجاوز الحماية فعّل الوضع المتقدم"
 
 #. TRANSLATORS: %(cleaner) may be Firefox, System, etc.
 #. %(option) may be cache, logs, cookies, etc.
 #: ../bleachbit/GuiTreeModels.py
 #, python-format
 msgid "%(cleaner)s - %(option)s"
-msgstr "%(cleaner)s - %(option)s"
+msgstr "‏%(cleaner)s - %(option)s"
 
 #. TRANSLATORS: Error message shown in the log on the main window.
 #. %(file)s is the configuration file path. %(options)s is a
@@ -2858,13 +2817,13 @@ msgstr "%(cleaner)s - %(option)s"
 #, python-format
 msgid ""
 "Removed invalid values from the configuration file %(file)s: %(options)s"
-msgstr ""
+msgstr "أُزيلت قيم غير صالحة من ملف الإعدادات %(file)s : ‎%(options)s"
 
 #. TRANSLATORS: Title of the dialog shown when the settings
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "تعذّرت قراءة الإعدادات"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2887,31 +2846,45 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"لم يتمكن BleachBit من قراءة ملف الإعدادات، لذا أُوقف التنظيف مؤقتًا.\n"
+"\n"
+"إن كنت أضفت ملفات أو مجلدات إلى قائمة الاستثناء (عناصر لا تُحذف أبدًا)، فقد "
+"يحذفها التنظيف الآن. وإن لم تُعِدّ قائمة استثناء من قبل فهذا التحذير لا يعنيك.\n"
+"\n"
+"انقر زر «إعادة تعيين الإعدادات» لإعادة تسمية ملف الإعدادات الحالي واستعادة "
+"القيم الافتراضية، ولن يبدأ التنظيف بذلك.\n"
+"\n"
+"انقر زر «التنظيف هذه المرة» للسماح بالتنظيف في هذه الجلسة دون إعادة تعيين "
+"إعداداتك، وستُطبَّق القيم الافتراضية على الإعدادات التي تعذّرت قراءتها. وإن ظل "
+"الملف غير مقروء بعد إعادة تشغيل BleachBit، فسيظهر هذا التحذير عند محاولتك "
+"التنظيف في المرة القادمة.\n"
+"\n"
+"إن أصلحت ملف الإعدادات بنفسك، فأعد تشغيل BleachBit لتحميله."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_إعادة تعيين الإعدادات"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "_التنظيف هذه المرة"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "تعذّرت إعادة تعيين الإعدادات : ‎%s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr ""
+msgstr "تعذّرت قراءة ملف الإعدادات بعد إعادة تعيينها : ‎%s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -2921,18 +2894,20 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"أُعيدت الإعدادات إلى قيمها الافتراضية، وغُيّر اسم ملف الإعدادات السابق إلى :\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "أُعيدت الإعدادات إلى قيمها الافتراضية"
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
 #: ../bleachbit/GuiWindow.py
 msgid "Wait for the current operation to finish."
-msgstr ""
+msgstr "انتظر حتى تنتهي العملية الجارية"
 
 #. TRANSLATORS: Error message shown when a cleaner option
 #. cannot be used because expert mode is disabled.
@@ -2941,40 +2916,40 @@ msgstr ""
 #, python-format
 msgid ""
 "%(cleaner)s - %(option)s cannot be cleaned because expert mode is disabled."
-msgstr "لا يمكن مسح %(cleaner)s - %(option)s لأن وضع الخبير معطّل."
+msgstr "لا يمكن تنظيف %(cleaner)s - %(option)s لأن الوضع المتقدم معطّل"
 
 #. TRANSLATORS: Error message shown in the infobar when the user clicks
 #. the preview or clean button without selecting any cleaner options.
 #: ../bleachbit/GuiWindow.py
 msgid "You must select an operation"
-msgstr "يجب أن تختار عملية"
+msgstr "يجب تحديد عملية واحدة على الأقل"
 
 #. TRANSLATORS: Status message shown on the progress bar and in a popup
 #. notification.
 #: ../bleachbit/GuiWindow.py
 msgid "Done."
-msgstr "تم."
+msgstr "انتهى"
 
 #. TRANSLATORS: Button label on the headerbar and context menu item
 #. in the treeview.
 #. 'Preview' is a verb.
 #: ../bleachbit/GuiWindow.py
 msgid "Preview"
-msgstr "عاين"
+msgstr "معاينة"
 
 #. TRANSLATORS: Button label on the headerbar and context menu item
 #. in the treeview.
 #. 'Clean' is a verb.
 #: ../bleachbit/GuiWindow.py
 msgid "Clean"
-msgstr "نظّف"
+msgstr "تنظيف"
 
 #. TRANSLATORS: Button in tree view's context menu to open the cookie
 #. manager.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
 #: ../bleachbit/GuiWindow.py
 msgid "Manage cookies to keep…"
-msgstr "إدارة الكعكات لإبقاء…"
+msgstr "إدارة ملفات تعريف الارتباط المستثناة…"
 
 #. TRANSLATORS: Context menu item in the tree view that opens the preferences dialog.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
@@ -2987,20 +2962,20 @@ msgstr "إدارة المسارات المخصّصة…"
 #. the cleaning options (e.g., Firefox - Cache).
 #: ../bleachbit/GuiWindow.py
 msgid "Preview files in the selected operations (without deleting any files)"
-msgstr "عاين الملفات في العمليات المختارة (بلا حذف أية ملفات)"
+msgstr "معاينة الملفات في العمليات المحددة (دون حذف أي ملف)"
 
 #. TRANSLATORS: Tooltip for the clean button on the headerbar.
 #. 'Clean' is a verb, and 'operations' are cleaning options (e.g.,
 #. Firefox - Cache).
 #: ../bleachbit/GuiWindow.py
 msgid "Clean files in the selected operations"
-msgstr "نظّف الملفات في العمليات المختارة"
+msgstr "تنظيف الملفات في العمليات المحددة"
 
 #. TRANSLATORS: Tooltip for the abort button on the headerbar,
 #. and 'abort' ia a verb.
 #: ../bleachbit/GuiWindow.py
 msgid "Abort the preview or cleaning process"
-msgstr "إلغاء المعاينة أو عملية التنظيف"
+msgstr "إيقاف المعاينة أو التنظيف"
 
 #. TRANSLATORS: Button in headerbar to update the application.
 #. 'Update' is a verb.
@@ -3012,12 +2987,12 @@ msgstr "تحديث"
 #. 'Update' is a verb.
 #: ../bleachbit/GuiWindow.py
 msgid "Update BleachBit to the latest version"
-msgstr "قم بتحديث BleachBit إلى أحدث إصدار"
+msgstr "تحديث البرنامج إلى أحدث إصدار"
 
 #. TRANSLATORS: Hint shown when starting in fullscreen mode.
 #: ../bleachbit/GuiWindow.py
 msgid "Press F11 to exit fullscreen mode."
-msgstr "إضغط F11 للخروج من وضع ملء الشاشة."
+msgstr "اضغط F11 للخروج من وضع ملء الشاشة"
 
 #. TRANSLATORS: This message is shown when orphaned temporary files
 #. from an interrupted disk wipe operation are detected.
@@ -3026,8 +3001,8 @@ msgid ""
 "BleachBit detected leftover files from an interrupted disk wipe operation. "
 "Would you like to preview them with an option to delete them?"
 msgstr ""
-"رصَد BleachBit بيانات متروكة من عملية محو قرص مقطوعة. هل ترغب في معانية تلك "
-"الملفات مع اختيار لحذفها؟"
+"اكتشف BleachBit ملفات متبقية من عملية محو قرص لم تكتمل. هل تريد معاينتها مع "
+"إمكانية حذفها؟"
 
 #. TRANSLATORS: This message is shown on Windows when the configuration
 #. folder (%APPDATA%\BleachBit) has broken file permissions that prevent
@@ -3037,14 +3012,14 @@ msgstr ""
 msgid ""
 "BleachBit detected a permissions issue with its configuration folder (%s). "
 "Would you like to repair it?"
-msgstr ""
+msgstr "اكتشف BleachBit مشكلة في أذونات مجلد إعداداته (%s). هل تريد إصلاحها؟"
 
 #. TRANSLATORS: Message shown in the log after repairing
 #. folder permissions. %s is the folder path.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Repaired permissions for %s."
-msgstr ""
+msgstr "أُصلحت الأذونات في %s"
 
 #. TRANSLATORS: Message shown in the log when repairing
 #. folder permissions did not fully succeed. %s is the
@@ -3052,54 +3027,52 @@ msgstr ""
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not fully repair permissions for %s."
-msgstr ""
+msgstr "تعذّر إصلاح الأذونات في %s كاملة"
 
 #. TRANSLATORS: Error message shown when checking for updates fails.
 #. %s is the error details.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Error when checking for updates: %s"
-msgstr "خطأ أثناء التحقق من وجود تحديثات: %s"
+msgstr "خطأ في أثناء التحقق من التحديثات : ‎%s"
 
 #: ../bleachbit/Memory.py
 msgid ""
 "The command 'swapon -s' failed, so falling back to /proc/swaps for swap "
 "information."
-msgstr ""
-"فشل الأمر \"swapon -s\" ، لذا العودة إلى /proc/swaps للحصول على معلومات "
-"المبادلة."
+msgstr "أخفق الأمر «swapon -s»، فستُقرأ معلومات التبديل من ‎/proc/swaps"
 
 #: ../bleachbit/Memory.py
 msgid "Disabling swap."
-msgstr "تعطيل المبادلة."
+msgstr "تعطيل التبديل"
 
 #: ../bleachbit/Memory.py
 msgid "Re-enabling swap."
-msgstr "إعادة تفعيل المبادلة."
+msgstr "إعادة تفعيل التبديل"
 
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Setting nice value %d for this process."
-msgstr "تعيين قيمة لطيفة%d لهذه العملية."
+msgstr "تعيين قيمة nice لهذه العملية إلى %d"
 
 #. TRANSLATORS: Debug message when a process gives up root/admin privileges.
 #. %(pid)d is the integer process ID; %(uid)d is the integer user ID to switch to.
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Dropping privileges of process ID %(pid)d to user ID %(uid)d."
-msgstr "إسقاط امتيازات معرف العملية %(pid)d لمعرف المستخدم %(uid)d."
+msgstr "خفض صلاحيات العملية ذات المعرّف %(pid)d إلى المستخدم ذي المعرّف %(uid)d"
 
 #. TRANSLATORS: The variable is a quantity like 5kB
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Allocating and wiping %s of memory."
-msgstr "تخصيص%s من الذاكرة ومحوها."
+msgstr "حجز %s من الذاكرة ومحوها"
 
 #. TRANSLATORS: The variable is a quantity like 5kB
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Freeing %s of memory."
-msgstr "تحرير%s من الذاكرة."
+msgstr "تحرير %s من الذاكرة"
 
 #. TRANSLATORS: This is a debugging message that the parent process
 #. is waiting for the child process. %(parent_pid)d is the parent
@@ -3110,8 +3083,8 @@ msgid ""
 "The function wipe_memory() with process ID %(parent_pid)d is waiting for "
 "child process ID %(child_pid)d."
 msgstr ""
-"تنتظر الوظيفة wipe_memory() مع معرف العملية %(parent_pid)d معرف العملية "
-"الفرعية %(child_pid)d."
+"الدالة wipe_memory()‎ ذات معرّف العملية %(parent_pid)d تنتظر العملية الفرعية "
+"ذات المعرّف %(child_pid)d"
 
 #. TRANSLATORS: Debug message. 'Found' is a past tense verb (short for
 #. "Found [that] the UUID for swap device ..."). %(device)s is the device
@@ -3120,56 +3093,56 @@ msgstr ""
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Found UUID for swap device %(device)s is %(uuid)s."
-msgstr "UUID الذي تم العثور عليه لملف المبادلة %(device)s هو %(uuid)s."
+msgstr "معرّف UUID لجهاز التبديل %(device)s هو %(uuid)s"
 
 #. TRANSLATORS: The variable is a quantity like 5kB
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Physical free memory is %s."
-msgstr "الذاكرة الفعلية الخالية %s."
+msgstr "الذاكرة الفعلية المتاحة : ‎%s"
 
 #. TRANSLATORS: The variable is a device like /dev/sda2
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Wiping the swap device %s."
-msgstr "محو جهاز المبادلة %s."
+msgstr "محو جهاز التبديل %s"
 
 #. TRANSLATORS: The variable is a device like /dev/sda2
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Reinitializing the swap device %s."
-msgstr "إعادة تهيئة جهاز المبادلة %s."
+msgstr "إعادة تهيئة جهاز التبديل %s"
 
 #. TRANSLATORS: The variable is a device like /dev/sda2
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "Detected these swap devices: %s"
-msgstr "تم الكشف عن أجهزة التبديل التالية: %s"
+msgstr "أجهزة التبديل المكتشفة : ‎%s"
 
 #: ../bleachbit/Memory.py
 #, python-format
 msgid "The child memory-wiping process returned code %d."
-msgstr "قامت عملية محو ذاكرة الطفل بإرجاع الرمز %d."
+msgstr "أعادت عملية محو الذاكرة الفرعية الرمز %d"
 
 #: ../bleachbit/Network.py
 #, python-format
 msgid "Downloading URL failed: %s"
-msgstr "فشل تحميل الرابط: %s"
+msgstr "تعذّر تنزيل الرابط : ‎%s"
 
 #: ../bleachbit/Options.py
 #, python-format
 msgid "Disk was full when writing configuration to file: %s"
-msgstr "كان القرص ممتلئًا عند كتابة التكوين إلى الملف: %s"
+msgstr "امتلأ القرص في أثناء كتابة الإعدادات في الملف : ‎%s"
 
 #: ../bleachbit/Options.py
 #, python-format
 msgid "Permission denied when writing configuration to file: %s"
-msgstr "تم رفض الإذن عند كتابة التكوين إلى الملف: %s"
+msgstr "رُفض الإذن عند كتابة الإعدادات في الملف : ‎%s"
 
 #: ../bleachbit/Options.py
 #, python-format
 msgid "Error checking whether path exists: %s"
-msgstr "خطأ في التحقق من وجود المسار: %s"
+msgstr "خطأ في التحقق من وجود المسار : ‎%s"
 
 #. TRANSLATORS: %s is a ISO language code of two or three letters.
 #. "Preserving" means the language's localization files will be
@@ -3177,11 +3150,11 @@ msgstr "خطأ في التحقق من وجود المسار: %s"
 #: ../bleachbit/Options.py
 #, python-format
 msgid "Automatically preserving language %s."
-msgstr "الاحتفاظ باللغة تلقائيًا %s."
+msgstr "الإبقاء على اللغة %s تلقائيّا"
 
 #: ../bleachbit/Options.py
 msgid "Error when setting the default drives to shred."
-msgstr "خطأ عند تعيين محركات الأقراص الافتراضية لتمزيقها."
+msgstr "خطأ في تعيين محركات الأقراص الافتراضية للمحو"
 
 #. TRANSLATORS: Warning shown when user tries to add a protected path.
 #. %(path)s is the path, %(files)d is number of files, %(size)s is human-readable size
@@ -3197,11 +3170,11 @@ msgid ""
 "\n"
 "Are you sure you want to add this path?"
 msgstr ""
-"تحذير: قد يحتوي '%(path)s' على ملفات هامة:\n"
+"تحذير : قد يحتوي «%(path)s» على ملفات مهمة.\n"
 "\n"
-"التأثير:%(files)d ملفًا، %(size)s\n"
+"التأثير : ‎%(files)d ملف، %(size)s\n"
 "\n"
-"هل ترغب في إضافة هذا المسار؟"
+"هل تريد بالتأكيد إضافة هذا المسار؟"
 
 #. TRANSLATORS: Warning shown when user tries to add a protected path (no files found).
 #. Do not translate the placeholder %(path)s.
@@ -3214,9 +3187,9 @@ msgid ""
 "\n"
 "Are you sure you want to add this path?"
 msgstr ""
-"تحذير: قد يحتوي '%(path)s' على ملفات هامة:\n"
+"تحذير : قد يحتوي «%(path)s» على ملفات مهمة.\n"
 "\n"
-"هل ترغب في إضافة هذا المسار؟"
+"هل تريد بالتأكيد إضافة هذا المسار؟"
 
 #: ../bleachbit/RecognizeCleanerML.py
 msgid "Security warning"
@@ -3228,13 +3201,13 @@ msgid ""
 "damage your system. If you do not trust these changes, delete the files or "
 "quit."
 msgstr ""
-"تعريفات المنظفات هذه جديدة أو تغيّرت. التعريفات الخبيثة بوسعها تخريب النظام. "
-"إذا كنت لا تثق بهذه التغييرات احذف الملفات أو أنهِ البرنامج."
+"تعريفات أدوات التنظيف هذه جديدة أو معدّلة، والتعريفات الخبيثة قد تُلحق الضرر "
+"بنظامك. إن كنت لا تثق بهذه التغييرات فاحذف الملفات أو أغلق البرنامج."
 
 #: ../bleachbit/RecognizeCleanerML.py
 msgctxt "column_label"
 msgid "Delete"
-msgstr "احذف"
+msgstr "حذف"
 
 #: ../bleachbit/RecognizeCleanerML.py
 msgctxt "column_label"
@@ -3251,11 +3224,14 @@ msgid ""
 "improvements and bug fixes. You can check for a newer version at https://"
 "www.bleachbit.org."
 msgstr ""
+"مضى على هذا الإصدار من BleachBit أكثر من عام، ونحن نصدر التحسينات وإصلاحات "
+"الأخطاء بانتظام. يمكنك التحقق من وجود إصدار أحدث في موقع البرنامج : https://"
+"www.bleachbit.org"
 
 #: ../bleachbit/Unix.py
 #, python-format
 msgid "Executable not found: %s"
-msgstr "الملف التنفيذي غير موجود: %s"
+msgstr "الملف التنفيذي غير موجود : ‎%s"
 
 #. TRANSLATORS: %s expands to a name such as 'Firefox' or 'System'.
 #: ../bleachbit/Unix.py ../bleachbit/Worker.py
@@ -3263,7 +3239,7 @@ msgstr "الملف التنفيذي غير موجود: %s"
 msgid ""
 "%s cannot be cleaned because it is currently running.  Close it, and try "
 "again."
-msgstr "%s لا يمكن تنظيفه لأنه مشغّل حالياً.  أغلقه، ثم أعد المحاولة."
+msgstr "لا يمكن تنظيف %s لأنه يعمل حاليّا. أغلقه ثم أعد المحاولة"
 
 #. TRANSLATORS: %s is the package manager, such as Yum or Dnf.
 #. Root privileges are system administrator permissions.
@@ -3271,28 +3247,28 @@ msgstr "%s لا يمكن تنظيفه لأنه مشغّل حالياً.  أغل�
 #: ../bleachbit/Unix.py
 #, python-format
 msgid "%s cannot be cleaned without root privileges."
-msgstr ""
+msgstr "لا يمكن تنظيف %s دون صلاحيات الجذر"
 
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
 msgid "New winapp2.ini was downloaded."
-msgstr "تم تنزيل ملف winapp2.ini جديد."
+msgstr "نُزّل ملف winapp2.ini جديد"
 
 #. TRANSLATORS: Title of the software update dialog.
 #: ../bleachbit/Update.py
 msgid "Update BleachBit"
-msgstr "حدّث الـ BleachBit"
+msgstr "تحديث BleachBit"
 
 #. TRANSLATORS: Message in the software update dialog.
 #: ../bleachbit/Update.py
 msgid "A new version is available."
-msgstr "توجد إصدارة أحدث."
+msgstr "يتوفر إصدار جديد"
 
 #. TRANSLATORS: %s expands to version such as '4.6.0'
 #: ../bleachbit/Update.py
 #, python-format
 msgid "Update to version %s"
-msgstr "حدّث إلى الإصدار رقم %s"
+msgstr "التحديث إلى الإصدار %s"
 
 #: ../bleachbit/Update.py
 msgid ""
@@ -3300,9 +3276,8 @@ msgid ""
 "the network is working and that a firewall is not blocking this application. "
 "Error message: {}"
 msgstr ""
-"خطأ عند فتح اتصال شبكة للتحقق من وجود تحديثات. يرجى التحقق من أن الشبكة تعمل "
-"وأن جدار الحماية لا يحظر هذا التطبيق. الرجاء التحقق من أن الشبكة تعمل وأن "
-"جدار الحماية لا يحظر هذا التطبيق. رسالة خطأ: {}"
+"خطأ في فتح اتصال بالشبكة للتحقق من التحديثات. يُرجى التأكد من عمل الشبكة ومن "
+"أن جدار الحماية لا يحظر هذا البرنامج. رسالة الخطأ : ‎{}"
 
 #. TRANSLATORS: This is cleaner name for cleaners imported from winapp2.ini
 #: ../bleachbit/Winapp.py
@@ -3322,7 +3297,7 @@ msgstr "الوسائط المتعددة"
 #. TRANSLATORS: This is cleaner name for cleaners imported from winapp2.ini
 #: ../bleachbit/Winapp.py
 msgid "Utilities"
-msgstr "أدوات"
+msgstr "الأدوات المساعدة"
 
 #. TRANSLATORS: Cleaner category name for games imported from winapp2.ini.
 #: ../bleachbit/Winapp.py
@@ -3333,32 +3308,33 @@ msgstr "الألعاب"
 #. which is a database of cleaning definitions.
 #: ../bleachbit/Winapp.py
 msgid "Imported from winapp2.ini"
-msgstr "مستوردة من ملف winapp2.ini"
+msgstr "مستورد من winapp2.ini"
 
 #. TRANSLATORS: Warning shown when cleaning Windows Updates without administrator access.
 #: ../bleachbit/Windows.py
 msgid "Administrator privileges are required to clean Windows Updates"
-msgstr "يلزم الحصول علي صلاحيات المسؤول لتنظيف تحديثات ويندوز"
+msgstr "يلزم امتلاك صلاحيات المسؤول لتنظيف تحديثات ويندوز"
 
 #. TRANSLATORS: Message in log file when stopping a Windows service.
 #. The placeholder is the code name of the service.
 #: ../bleachbit/Windows.py
 #, python-format
 msgid "stop Windows service %(service)s"
-msgstr "تم إيقاف عملية النافذة %(service)s"
+msgstr "إيقاف خدمة ويندوز %(service)s"
 
 #. TRANSLATORS: Message in log file when starting a Windows service.
 #. The placeholder is the code name of the service.
 #: ../bleachbit/Windows.py
 #, python-format
 msgid "start Windows service %(service)s"
-msgstr "بدأت عملية النافذة %(service)s"
+msgstr "تشغيل خدمة ويندوز %(service)s"
 
 #: ../bleachbit/Wipe.py
 msgid ""
 "There was at least one file on a file system that does not support advanced "
 "overwriting."
-msgstr "كان هناك ملف واحد على الأقل في نظام ملفات لا يدعم الكتابة المتقدمة."
+msgstr ""
+"يوجد ملف واحد على الأقل في نظام ملفات لا يدعم الكتابة المتقدمة فوق البيانات"
 
 #. TRANSLATORS: Debug log message shown during file wiping. 'Wiping' is a
 #. present participle (ongoing action) refering to secure overwrite.
@@ -3367,7 +3343,7 @@ msgstr "كان هناك ملف واحد على الأقل في نظام ملفا
 #: ../bleachbit/Wipe.py
 #, python-format
 msgid "Wiping path %(pathname)s with file system type %(fstype)s"
-msgstr "جارٍ محو المسار %(pathname)s بنوع نظام الملفات %(fstype)s"
+msgstr "جارٍ محو المسار %(pathname)s ذي نظام الملفات %(fstype)s"
 
 #. TRANSLATORS: Warning in the log. BleachBit wipes free space by
 #. creating temporary files in the chosen folder. This folder can be
@@ -3378,16 +3354,17 @@ msgstr "جارٍ محو المسار %(pathname)s بنوع نظام الملفا
 msgid ""
 "Wiping free space here is unsafe because any user can change this folder: %s"
 msgstr ""
+"محو المساحة المتاحة هنا غير آمن، لأن أي مستخدم يستطيع تعديل هذا المجلد : ‎%s"
 
 #. TRANSLATORS: Status message while wiping a drive's empty space.
 #: ../bleachbit/Wipe.py
 msgid "Creating new, temporary file for wiping empty space."
-msgstr "إنشاء ملف مؤقت جديد لمسح المساحة الفارغة."
+msgstr "إنشاء ملف مؤقت جديد لمحو المساحة المتاحة"
 
 #: ../bleachbit/Wipe.py
 #, python-format
 msgid "Error #%d when flushing the file buffer."
-msgstr "خطأ #%d عند مسح المخزن المؤقت للملف."
+msgstr "الخطأ #%d عند تفريغ المخزن المؤقت للملف"
 
 #. TRANSLATORS: Debug message summarizing a write operation. All placeholders
 #. are numeric: %(file_count)d = integer number of files written;
@@ -3400,8 +3377,8 @@ msgid ""
 "Wrote %(file_count)d files and %(total_bytes)d bytes in %(elapsed_sec)d "
 "seconds at %(rate_mbs).2f MB/s"
 msgstr ""
-"تم كتابة %(file_count)d ملفًا و%(total_bytes)d بايت خلال %(elapsed_sec)d "
-"ثواني بمعدل %(rate_mbs).2f م.ب/ث"
+"كُتب %(file_count)d ملف و %(total_bytes)d بايت في %(elapsed_sec)d ثانية بمعدل "
+"%(rate_mbs).2f ميغابايت/ثانية"
 
 #. TRANSLATORS: Debug message showing disk space available to regular (non-root) users.
 #. %(bytes)d is an integer count of bytes free; %(inodes)d is an integer count of inodes free.
@@ -3409,9 +3386,7 @@ msgstr ""
 #: ../bleachbit/Wipe.py
 #, python-format
 msgid "%(bytes)d bytes and %(inodes)d inodes available to non-super-user"
-msgstr ""
-"%(bytes)d بايت و%(inodes)d نقطة التوصيل المفهرسة متاحة للمستخدمين الغير "
-"المتميزين"
+msgstr "المتاح للمستخدم العادي : ‎%(bytes)d بايت و %(inodes)d عقدة فهرسة"
 
 #. TRANSLATORS: Debug message showing disk space available to the root (admin) user.
 #. %(bytes)d is an integer count of bytes free; %(inodes)d is an integer count of inodes free.
@@ -3419,12 +3394,11 @@ msgstr ""
 #: ../bleachbit/Wipe.py
 #, python-format
 msgid "%(bytes)d bytes and %(inodes)d inodes available to super-user"
-msgstr ""
-"%(bytes)d بايت و%(inodes)d نقطة التوصيل المفهرسة متاحة للمستخدمين المتميزين"
+msgstr "المتاح لحساب الجذر : ‎%(bytes)d بايت و %(inodes)d عقدة فهرسة"
 
 #: ../bleachbit/Wipe.py
 msgid "Encountered unknown error #0 while truncating file."
-msgstr "تمت مصادفة خطأ غير معروف #0 أثناء اقتطاع الملف."
+msgstr "حدث خطأ غير معروف #0 في أثناء اقتطاع الملف"
 
 #. TRANSLATORS: %(error)s is the read error, and %(file)s
 #. is the settings file path. Do not translate the
@@ -3436,6 +3410,8 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"لم يبدأ التنظيف لتعذّر قراءة ملف الإعدادات : ‎%(error)s\n"
+"لإعادة تعيين الإعدادات، غيّر اسم هذا الملف أو احذفه : ‎%(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3444,7 +3420,7 @@ msgstr ""
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Exception while running operation '%(operation)s': '%(msg)s'"
-msgstr "استثناء أثناء إجراء العملية '%(operation)s': '%(msg)s'"
+msgstr "حدث استثناء في أثناء تنفيذ العملية '%(operation)s' : '%(msg)s'"
 
 #. TRANSLATORS: %s is the path of the item not deleted.
 #. The target folder is where the link points.
@@ -3454,36 +3430,38 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"لم يُحذف %s لتعذّر التحقق من مسار مجلده. وإن كان المسار يتضمن رابط مجلد، "
+"فاستخدم مسار العنصر في المجلد الهدف."
 
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "File not found: %s"
-msgstr "الملف غير موجود: %s"
+msgstr "الملف غير موجود : ‎%s"
 
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Access denied when flagging file for later delete: %s"
-msgstr "تم رفض الوصول عند وضع علامة على الملف لحذفه لاحقًا: %s"
+msgstr "رُفض الوصول عند تعليم الملف لحذفه لاحقًا : ‎%s"
 
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Access denied when deleting registry value: %s"
-msgstr "تم رفض الوصول عند حذف قيمة السجل: %s"
+msgstr "رُفض الوصول عند حذف قيمة من السجل : ‎%s"
 
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Access denied when deleting registry key: %s"
-msgstr "تم رفض الوصول عند حذف مفتاح السجل: %s"
+msgstr "رُفض الوصول عند حذف مفتاح من السجل : ‎%s"
 
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Access denied: %s"
-msgstr "تم رفض الوصول: %s"
+msgstr "رُفض الوصول : ‎%s"
 
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Database is locked: %s"
-msgstr "قاعدة البيانات مقفلة: %s"
+msgstr "قاعدة البيانات مقفلة : ‎%s"
 
 #. TRANSLATORS: The special keyword {operation_option} will be
 #. replaced by a cleaner and option such as 'firefox.cache'.
@@ -3492,17 +3470,17 @@ msgstr "قاعدة البيانات مقفلة: %s"
 #: ../bleachbit/Worker.py
 #, python-brace-format
 msgid "Error: {operation_option}: {command}"
-msgstr "خطأ: {operation_option}: {command}"
+msgstr "خطأ : ‎{operation_option} : ‎{command}"
 
 #. TRANSLATORS: 'empty' means 'unallocated'
 #: ../bleachbit/Worker.py
 msgid "Please wait. Wiping empty space."
-msgstr "الرجاء الانتظار. جارٍ محو المساحة الفارغة."
+msgstr "يُرجى الانتظار، جارٍ محو المساحة المتاحة"
 
 #. TRANSLATORS: Instruction shown while wiping a drive's empty space.
 #: ../bleachbit/Worker.py
 msgid "To stop this process, press the abort button on the toolbar and wait."
-msgstr "لإيقاف العملية، اضغط على زر 'إلغاء' في شريط الأدوات وانتظر."
+msgstr "لإيقاف هذه العملية، انقر زر «إيقاف» في شريط الأدوات وانتظر"
 
 #. TRANSLATORS: Warning shown while wiping a drive's
 #. empty space.
@@ -3512,55 +3490,54 @@ msgid ""
 "files may remain on the disk, and they may use all available space. To "
 "remove them, start BleachBit again."
 msgstr ""
-"إذا تم إجبار التطبيق على التوقف قبل إكمال العملية، قد تبقى بعض الملفات "
-"الكبيرة على القرص، وقد تستخدم كل المساحة المتاحة. لحذفها، ابدأ BleachBit من "
-"جديد."
+"إن أُغلق البرنامج قسرًا قبل اكتمال العملية، فقد تبقى على القرص ملفات كبيرة "
+"تستهلك كل المساحة المتاحة. ولإزالتها شغّل BleachBit مجددًا."
 
 #. TRANSLATORS: %s is replaced with Firefox, System, etc.
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Please wait.  Cleaning %s."
-msgstr "الرجاء الإنتظار. يجري  تنظيف %s."
+msgstr "يُرجى الانتظار، جارٍ تنظيف %s"
 
 #. TRANSLATORS: %d is the estimated number of minutes remaining.
 #: ../bleachbit/Worker.py
 #, no-python-format
 msgid "About %d minute remaining."
 msgid_plural "About %d minutes remaining."
-msgstr[0] "المتبقي من الوقت أقل من دقيقة."
-msgstr[1] "المتبقي من الوقت دقيقة واحدة."
-msgstr[2] "المتبقي من الوقت دقيقتان."
-msgstr[3] "المتبقي من الوقت %d دقائق."
-msgstr[4] "المتبقي من الوقت %d دقيقة."
-msgstr[5] "المتبقي من الوقت %d دقيقة."
+msgstr[0] "يتبقى نحو %d دقيقة"
+msgstr[1] "يتبقى نحو %d دقيقة"
+msgstr[2] "يتبقى نحو %d دقيقة"
+msgstr[3] "يتبقى نحو %d دقائق"
+msgstr[4] "يتبقى نحو %d دقيقة"
+msgstr[5] "يتبقى نحو %d دقيقة"
 
 #. TRANSLATORS: This refers to disk space that was
 #. really recovered (in other words, not a preview)
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Disk space recovered: %s"
-msgstr "مساحة القرص المستعادة: %s"
+msgstr "المساحة المحرَّرة من القرص : ‎%s"
 
 #. TRANSLATORS: This refers to a preview (no real
 #. changes were made yet)
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Disk space to be recovered: %s"
-msgstr "مساحة القرص التي ستُستعاد: %s"
+msgstr "المساحة التي ستُحرَّر من القرص : ‎%s"
 
 #. TRANSLATORS: This refers to the number of files really
 #. deleted (in other words, not a preview).
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Files deleted: %d"
-msgstr "الملفات المحذوفة: %d"
+msgstr "الملفات المحذوفة : ‎%d"
 
 #. TRANSLATORS: This refers to the number of files that
 #. would be deleted (in other words, simply a preview).
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Files to be deleted: %d"
-msgstr "ملفات ستُحذف: %d"
+msgstr "الملفات التي ستُحذف : ‎%d"
 
 #. TRANSLATORS: %d is the number of special cleaning operations
 #. completed. Special operations are cleaning actions that do
@@ -3569,27 +3546,27 @@ msgstr "ملفات ستُحذف: %d"
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Special operations: %d"
-msgstr "عمليات خاصة: %d"
+msgstr "العمليات الخاصة : ‎%d"
 
 #. TRANSLATORS: %d is the count of errors that occurred
 #. during the cleaning or preview operation.
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Errors: %d"
-msgstr "أخطأء: %d"
+msgstr "الأخطاء : ‎%d"
 
 #. TRANSLATORS: The "deep scan" feature searches over broad
 #. areas of the file system such as the user's whole home directory
 #. or all the system executables.
 #: ../bleachbit/Worker.py
 msgid "Please wait.  Running deep scan."
-msgstr "الرجاء الانتظار. يجري الآن الفحص العميق."
+msgstr "يُرجى الانتظار، جارٍ الفحص العميق"
 
 #. TRANSLATORS: %s is replaced with Firefox, System, etc.
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Please wait.  Previewing %s."
-msgstr "يرجى الانتظار. معاينة %s."
+msgstr "يُرجى الانتظار، جارٍ معاينة %s"
 
 #. TRANSLATORS: This menu item opens a file picker dialog where the
 #. user can select one or more files. The selected files are then
@@ -3597,7 +3574,7 @@ msgstr "يرجى الانتظار. معاينة %s."
 #. recovery impossible. "Shredding" refers to this secure deletion process.
 #: ../share/app-menu.ui
 msgid "_Shred Files"
-msgstr "ام_ح ملفات"
+msgstr "_إتلاف ملفات"
 
 #. TRANSLATORS: This menu item prompts the user to select one or
 #. more folders using a folder picker dialog. Then, it securely deletes
@@ -3605,7 +3582,7 @@ msgstr "ام_ح ملفات"
 #. overwriting data before deletion to prevent recovery.
 #: ../share/app-menu.ui
 msgid "Sh_red Folders"
-msgstr "ا_مح مجلّدات"
+msgstr "إتلاف م_جلدات"
 
 #. TRANSLATORS: This menu item reads file or folder paths from the
 #. clipboard, then securely deletes them. "Shredding" means overwriting
@@ -3613,7 +3590,7 @@ msgstr "ا_مح مجلّدات"
 #. after the operation.
 #: ../share/app-menu.ui
 msgid "Shred Paths from Clipboard"
-msgstr "تمزيق المسارات من الحافظة"
+msgstr "إتلاف المسارات المنسوخة في الحافظة"
 
 #. TRANSLATORS: This menu item prompts the user to select a folder.
 #. It then fills the partition with data until full, overwriting any
@@ -3621,14 +3598,14 @@ msgstr "تمزيق المسارات من الحافظة"
 #. to unallocated disk space where deleted file data may still exist.
 #: ../share/app-menu.ui
 msgid "_Wipe Empty Space"
-msgstr "ا_محِ المساحة الفارغة"
+msgstr "م_حو المساحة المتاحة"
 
 #. TRANSLATORS: This menu item creates decoy files filled with random
 #. data to mislead anyone searching for sensitive information. "Chaff" refers
 #. to material used as a distraction or decoy.
 #: ../share/app-menu.ui
 msgid "_Make Chaff"
-msgstr "_جعل شاف"
+msgstr "إ_نشاء ملفات وهمية"
 
 #. TRANSLATORS: This menu item securely deletes the application's
 #. configuration files (resetting all settings to defaults) and then
@@ -3636,26 +3613,26 @@ msgstr "_جعل شاف"
 #. deletion to prevent recovery.
 #: ../share/app-menu.ui
 msgid "S_hred Settings and Quit"
-msgstr "امح الإ_عدادات و اخرج"
+msgstr "تهيئة إ_عدادات البرنامج والخروج"
 
 #. TRANSLATORS: This menu item displays technical details about
 #. the system, sometimes useful for troubleshooting issues.
 #: ../share/app-menu.ui
 msgid "S_ystem Information"
-msgstr "معلومات ال_نظام"
+msgstr "_معلومات النظام"
 
 #. TRANSLATORS: This menu item opens a web browser to a page
 #. with links to documentation and the bug tracker.
 #: ../share/app-menu.ui
 msgid "_Help"
-msgstr "_مساعدة"
+msgstr "الم_ساعدة"
 
 #. TRANSLATORS: This menu item opens a dialog with general information
 #. about the application, including its name, version, description,
 #. copyright, license, and website link.
 #: ../share/app-menu.ui
 msgid "_About BleachBit"
-msgstr "_حول BleachBit"
+msgstr "ح_ول BleachBit"
 
 #, fuzzy, python-format
 #~| msgid "Directory is not empty: %s"
