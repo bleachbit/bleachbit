@@ -410,7 +410,7 @@ class ProtectedPathTestCase(RelativeSuffixAssertions, common.BleachbitTestCase):
         try:
             result = calculate_impact(temp_path)
             self.assertEqual(result['file_count'], 1)
-            self.assertGreaterEqual(result['total_size'], 1000)
+            self.assertEqual(result['total_size'], common.disk_size(temp_path))
             self.assertIsInstance(result['size_human'], str)
         finally:
             os.unlink(temp_path)
@@ -419,14 +419,16 @@ class ProtectedPathTestCase(RelativeSuffixAssertions, common.BleachbitTestCase):
         """Test calculate_impact with a directory"""
         with tempfile.TemporaryDirectory() as tmpdir:
             # Create some test files
+            expected_size = 0
             for i in range(5):
                 filepath = os.path.join(tmpdir, f'file{i}.txt')
                 with open(filepath, 'w', encoding='utf-8') as f:
                     f.write('x' * 100)
+                expected_size += common.disk_size(filepath)
 
             result = calculate_impact(tmpdir)
             self.assertEqual(result['file_count'], 5)
-            self.assertGreaterEqual(result['total_size'], 500)
+            self.assertEqual(result['total_size'], expected_size)
             self.assertIsInstance(result['size_human'], str)
 
     def test_calculate_impact_nested_directory(self):
@@ -437,16 +439,19 @@ class ProtectedPathTestCase(RelativeSuffixAssertions, common.BleachbitTestCase):
             os.makedirs(subdir)
 
             # Files in root
-            with open(os.path.join(tmpdir, 'root.txt'), 'w', encoding='utf-8') as f:
+            root_fn = os.path.join(tmpdir, 'root.txt')
+            with open(root_fn, 'w', encoding='utf-8') as f:
                 f.write('x' * 100)
 
             # Files in subdir
-            with open(os.path.join(subdir, 'sub.txt'), 'w', encoding='utf-8') as f:
+            sub_fn = os.path.join(subdir, 'sub.txt')
+            with open(sub_fn, 'w', encoding='utf-8') as f:
                 f.write('x' * 200)
 
             result = calculate_impact(tmpdir)
             self.assertEqual(result['file_count'], 2)
-            self.assertGreaterEqual(result['total_size'], 300)
+            self.assertEqual(result['total_size'],
+                             common.disk_size(root_fn) + common.disk_size(sub_fn))
 
     def test_get_warning_message(self):
         """Test get_warning_message function"""

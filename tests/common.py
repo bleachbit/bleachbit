@@ -604,6 +604,17 @@ def get_env(key):
     return os.environ[key]
 
 
+def disk_size(path):
+    """Size getsize() should report: allocated blocks on POSIX, length on Windows
+
+    A tiny file has no blocks on some file systems (WSL 1 on NTFS), so
+    tests must not assume one 4096-byte block.
+    """
+    if bleachbit.IS_POSIX:
+        return os.lstat(path).st_blocks * 512
+    return os.path.getsize(path)
+
+
 def have_root():
     """Return true if we have root privileges on POSIX systems"""
     if not bleachbit.IS_POSIX:

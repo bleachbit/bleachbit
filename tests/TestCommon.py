@@ -285,9 +285,10 @@ class CommonTestCase(common.BleachbitTestCase):
         self.assertEqual(0, getsize(fn))
 
         # Increase size of file.
-        fsize = 2**13
         with open(fn, "w", encoding="utf-8") as f:
-            f.write(' ' * fsize)
+            f.write(' ' * 2**13)
+        fsize = common.disk_size(fn)
+        self.assertGreater(fsize, 0)
         self.assertEqual(fsize, getsize(fn))
 
         # Do not truncate.

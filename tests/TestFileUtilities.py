@@ -2647,6 +2647,8 @@ State=AAAA/wA...
             prefix="bleachbit-test-sparse-", dir=self.tempdir)
         os.ftruncate(handle, logical_size)
         os.close(handle)
+        if os.lstat(filename).st_blocks * 512 >= logical_size:
+            self.skipTest('the file system does not make sparse files')
         allocated = getsize(filename)
         if IS_FREEBSD:
             # UFS still allocates a small amount of metadata (often 64KiB).

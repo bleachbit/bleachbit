@@ -36,7 +36,6 @@ from tests import common
 from bleachbit.Chaff import (_open_output, download_models, generate_emails,
                              generate_2600, have_models, MODEL_BASENAMES,
                              MODEL_SHA512)
-from bleachbit.FileUtilities import getsize
 
 
 class ChaffTestCase(common.BleachbitTestCase):
@@ -72,7 +71,7 @@ class ChaffTestCase(common.BleachbitTestCase):
 
         for fn in generated_file_names:
             self.assertExists(fn)
-            self.assertGreater(getsize(fn), 100)
+            self.assertGreater(os.path.getsize(fn), 100)
             # Chaff wrote this file in the platform default encoding.
             # pylint: disable-next=unspecified-encoding
             with open(fn) as f:
