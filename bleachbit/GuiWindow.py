@@ -1338,6 +1338,8 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                 for child in _iter_rows(model, __iter):
                     if model.get_value(child, 2) == option_id:
                         model.set_value(child, 3, text)
+            # Cleaner IDs are unique, so no later row can match
+            return
 
     def update_total_size(self, bytes_removed):
         """Callback to update the total size cleaned"""
