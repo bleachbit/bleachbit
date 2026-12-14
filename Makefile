@@ -8,7 +8,7 @@
 # On some systems if not explicitly given, make uses /bin/sh
 SHELL != command -v bash || echo /bin/sh
 
-.PHONY: clean install tests tests-pytest tests-nsis build tests-with-sudo lint require-lint-tools delete_windows_files pretty stamp check-revision appimage clean-appimage install-deps install-deps-dev
+.PHONY: clean install tests tests-pytest tests-nsis build tests-with-sudo lint require-lint-tools delete_non_linux_files delete_windows_files pretty stamp check-revision appimage clean-appimage install-deps install-deps-dev
 
 prefix ?= /usr/local
 bindir ?= $(prefix)/bin
@@ -193,21 +193,21 @@ lint:
 	fi; \
 	pyflakes_pid=; \
 	if $(PYFLAKES) --version >/dev/null 2>&1; then \
-		$(PYFLAKES) {.,bleachbit,tests,windows}/*py > all.pyflakes.log 2>&1 & \
+		$(PYFLAKES) {.,bleachbit,scripts,tests,windows}/*py > all.pyflakes.log 2>&1 & \
 		pyflakes_pid=$$!; \
 	else \
 		echo "WARNING: Missing pyflakes. APT users, try: sudo apt install pyflakes3"; \
 	fi; \
 	pylint_pid=; \
 	if command -v pylint >/dev/null 2>&1; then \
-		pylint -j 0 $(PYLINT_ARGS) {.,bleachbit,tests,windows}/*py > all.pylint.log 2>&1 & \
+		pylint -j 0 $(PYLINT_ARGS) {.,bleachbit,scripts,tests,windows}/*py > all.pylint.log 2>&1 & \
 		pylint_pid=$$!; \
 	else \
 		echo "WARNING: Missing pylint. APT users, try: sudo apt install pylint"; \
 	fi; \
 	autopep8_pid=; \
 	if command -v autopep8 >/dev/null 2>&1; then \
-		autopep8 --diff --exit-code {.,bleachbit,tests,windows}/*py > all.autopep8.log 2>&1 & \
+		autopep8 --diff --exit-code {.,bleachbit,scripts,tests,windows}/*py > all.autopep8.log 2>&1 & \
 		autopep8_pid=$$!; \
 	else \
 		echo "WARNING: Missing autopep8. APT users, try: sudo apt install python3-autopep8"; \
@@ -243,13 +243,16 @@ lint:
 	wait; \
 	exit $$rc
 
-delete_windows_files:
+delete_non_linux_files:
 	# This is used for building .deb and .rpm packages.
 	# Remove the cleaners that have nothing to do on Linux.
 	$(PYTHON_CMD) scripts/prune_cleaners.py linux cleaners
 	# Remove Windows-specific code.
 	rm -f bleachbit/{Winapp,Windows*}.py tests/TestWindows{,Wipe}.py
 	# The windows/ directory is left in place because removing it breaks po/Makefile.
+
+# Old name, packaging scripts outside this tree may still call it
+delete_windows_files: delete_non_linux_files
 
 tests:
 	# Check translations but do not abort.
@@ -281,13 +284,13 @@ tests-with-sudo:
 pretty:
 	@if command -v autopep8 >/dev/null 2>&1; then \
 		echo "Running autopep* on .py files"; \
-		autopep8 -i {.,bleachbit,tests,windows}/*py; \
+		autopep8 -i {.,bleachbit,scripts,tests,windows}/*py; \
 	else \
 		echo "WARNING: Missing autopep8. APT users, try: sudo apt install python3-autopep8"; \
 	fi
 	@if command -v dos2unix >/dev/null 2>&1; then \
 		echo "Running dos2unix on .py files"; \
-		dos2unix {.,bleachbit,tests,windows}/*py; \
+		dos2unix {.,bleachbit,scripts,tests,windows}/*py; \
 	else \
 		echo "WARNING: Missing dos2unix. APT users, try: sudo apt install dos2unix"; \
 	fi
@@ -373,6 +376,8 @@ appimage: $(LINUXDEPLOY) $(LINUXDEPLOY_GTK_PLUGIN)
 	# Install application into AppDir with prefix=/usr.
 	# The AppImage runs the Python of the host, not of the build container.
 	$(MAKE) install DESTDIR="$(APPIMAGE_APPDIR)" prefix=/usr PYTHON_SHEBANG=/usr/bin/python3
+	# Drop the cleaners for other platforms from the AppDir, not from the tree
+	$(PYTHON_CMD) scripts/prune_cleaners.py linux "$(APPIMAGE_APPDIR)/usr/share/bleachbit/cleaners"
 	# Copy icon to hicolor theme so linuxdeploy can find it
 	mkdir -p "$(APPIMAGE_APPDIR)/usr/share/icons/hicolor/256x256/apps"
 	cp bleachbit.png "$(APPIMAGE_APPDIR)/usr/share/icons/hicolor/256x256/apps/bleachbit.png"
