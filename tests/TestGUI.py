@@ -1036,9 +1036,12 @@ class GUITestCase(common.BleachbitTestCase):
 
         row = next(row for row in model if list(row.iterchildren()))
         cleaner_id = row[2]
-        option_id = next(row.iterchildren())[2]
+        child = next(row.iterchildren())
+        option_id = child[2]
         to_human = bleachbit.FileUtilities.bytes_to_human
-        self.addCleanup(gui.update_item_size, cleaner_id, -1, 0)
+        # The model is shared with the other tests
+        for cell in (row, child):
+            self.addCleanup(model.set_value, cell.iter, 3, cell[3])
         gui.update_item_size(cleaner_id, option_id, 1234)
         self.assertEqual(size(cleaner_id, option_id), to_human(1234))
         gui.update_item_size(cleaner_id, -1, 5678)
