@@ -35,7 +35,7 @@ Zoom 5.2.440215.0803 on Ubuntu 20.04
 -->
     <action command="delete" search="walk.all" path="~/snap/zoom-client/common/.cache/"/>
     <action command="delete" search="walk.all" path="$XDG_CACHE_HOME/zoom/"/>
-    <!-- Zoom macOS: real app cache, confirmed on macOS 27 (WebKit, ZoomCefWebView subfolders) -->
+    <!-- macOS 27, with WebKit and ZoomCefWebView subfolders -->
     <action command="delete" search="walk.all" path="~/Library/Caches/us.zoom.xos/" os="macos"/>
   </option>
   <option id="logs">
@@ -58,7 +58,7 @@ Zoom 5.2.0 on Windows 10
 -->
     <action command="delete" search="walk.all" path="$$base$$/logs/"/>
     <action command="delete" search="file" path="$$base$$/installer.txt"/>
-    <!-- Zoom macOS: confirmed real log locations on macOS 27 -->
+    <!-- macOS 27 -->
     <action command="delete" search="walk.all" path="~/Library/Logs/zoom.us/" os="macos"/>
     <action command="delete" search="walk.all" path="~/Library/Logs/ZoomPhone/" os="macos"/>
   </option>
