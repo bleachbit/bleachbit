@@ -401,9 +401,9 @@ Version: 2023-02-223
 !endif
 
 !ifdef LANG_BULGARIAN
-	LangString ALREADY_INSTALLED ${LANG_BULGARIAN} "Приложението ${prodname} вече е инсталирано.$\r$\nИзберете „Добре“, за да бъде премахнато предното изание преди обновяване или „Отказ“ за спиране на обновяването."
+	LangString ALREADY_INSTALLED ${LANG_BULGARIAN} "Приложението ${prodname} вече е инсталирано.$\r$\nИзберете „Добре“, за да бъде премахнато предното издание преди обновяване или „Отказ“ за спиране на обновяването."
 	LangString BLEACHBIT_MUI_FINISHPAGE_LINK ${LANG_BULGARIAN} "Посетета страницата на ${prodname}"
-	LangString BLEACHBIT_RUNNING ${LANG_BULGARIAN} "${prodname} is running.$\r$\nClose it and click 'Retry' to continue, or click 'Cancel' to abort the installation."
+	LangString BLEACHBIT_RUNNING ${LANG_BULGARIAN} "Приложението ${prodname} работи.$\r$\nЗатворете го и изберете „Повторен опит“, за да продължите или „Отказ“ за спиране на инсталирането."
 	LangString INSTALLER_CAPTION ${LANG_BULGARIAN} "Инсталиране на ${prodname} ${VERSION}"
 	LangString MULTIPRINT1 ${LANG_BULGARIAN} "Следващата стъпка е обработване на шрифтовете, по време на която може да се покаже прозореца на командния ред."
 	LangString MULTIPRINT2 ${LANG_BULGARIAN} "Обикновено свършва за минута, но може да отнеме до десет."
@@ -452,7 +452,7 @@ Version: 2023-02-223
 	LangString SHORTCUT_DEBUGGING_TERMINAL ${LANG_BULGARIAN} "Терминал за премахване на дефекти от ${prodname}"
 	LangString SHORTCUT_NO_UAC ${LANG_BULGARIAN} "${prodname} (No UAC)."
 	LangString SHRED_SHELL_MENU ${LANG_BULGARIAN} "Споделено с ${prodname}"
-	LangString UNINSTALL_TEXT ${LANG_BULGARIAN} "${prodname} will be uninstalled from the following folder.$\r$\nClick Uninstall to start the uninstallation.$\r$\nFiles you added to this folder, such as custom cleaners, are kept."
+	LangString UNINSTALL_TEXT ${LANG_BULGARIAN} "Приложението ${prodname} ще бъде премахнато от следната папка.$\r$\nИзберете „Деинсталиране“ за да започне премахването.$\r$\nФайловете, които се добавяли или променяли като шаблони за почистване остават."
 !endif
 
 !ifdef LANG_CATALAN
