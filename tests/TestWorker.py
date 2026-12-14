@@ -235,6 +235,9 @@ class WorkerTestCase(common.BleachbitTestCase):
         os.write(fd, b'123')
         os.close(fd)
         self.assertExists(filename)
+        if bytes_expected_posix is not None:
+            # The 4096 in the expectations stands for this file's blocks
+            bytes_expected_posix += common.disk_size(filename) - 4096
         astr = '<action command="%s" path="%s"/>' % (command, filename)
         cleaner = TestCleaner.action_to_cleaner(astr)
         backends['test'] = cleaner

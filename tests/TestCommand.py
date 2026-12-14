@@ -46,18 +46,19 @@ class CommandTestCase(common.BleachbitTestCase):
     def test_Delete(self, cls=Delete):
         """Unit test for Delete"""
         path = self.write_file('test_Delete', b'foo')
+        size = common.disk_size(path)
         cmd = cls(path)
         self.assertExists(path)
 
         # preview
         ret = next(cmd.execute(really_delete=False))
-        self.assertGreater(ret['size'], 0)
+        self.assertEqual(ret['size'], size)
         self.assertEqual(ret['path'], path)
         self.assertExists(path)
 
         # delete
         ret = next(cmd.execute(really_delete=True))
-        self.assertGreater(ret['size'], 0)
+        self.assertEqual(ret['size'], size)
         self.assertEqual(ret['path'], path)
         self.assertNotExists(path)
 
@@ -284,6 +285,7 @@ class CommandTestCase(common.BleachbitTestCase):
     def test_Function(self):
         """Unit test for Function"""
         path = self.write_file('test_Function', b'foo')
+        size = common.disk_size(path)
         cmd = Function(path, FileUtilities.delete, 'bar')
         self.assertExists(path)
         self.assertGreater(os.path.getsize(path), 0)
@@ -295,7 +297,7 @@ class CommandTestCase(common.BleachbitTestCase):
 
         # delete
         ret = next(cmd.execute(True))
-        self.assertGreater(ret['size'], 0)
+        self.assertEqual(ret['size'], size)
         self.assertEqual(ret['path'], path)
         self.assertNotExists(path)
 
