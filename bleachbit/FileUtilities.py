@@ -478,12 +478,16 @@ def _mount_points_below(dirname):
     return mounts
 
 
-def _scan_children(top, list_directories, pending_dirs, same_device=False):
+def _scan_children(top, list_directories, pending_dirs, same_device=False,
+                   skip_kept=False):
     """Yield files under `top`, descending into real subdirectories.
 
     Symlinks and, on Windows, junctions are not descended into. When
     list_directories is set, every directory found (including those links)
     is collected into pending_dirs to be emitted after its contents.
+    With skip_kept, a subdirectory whose whole subtree is on the keep list
+    (whitelist) is yielded once, even without list_directories, and not
+    descended into.
 
     Using os.scandir directly lets us reuse each entry's cached type instead
     of re-stat'ing every subdirectory to test for links, as os.walk required.
@@ -534,6 +538,15 @@ def _scan_children(top, list_directories, pending_dirs, same_device=False):
                         if st.st_dev != top_dev or entry.path in mounts:
                             continue
                         is_link = not stat.S_ISDIR(st.st_mode)
+                    if skip_kept and whitelisted_subtree(entry.path):
+                        # Everything below a kept folder would only be
+                        # reported as kept, one line per file, so the walk
+                        # reports the folder once and does not enter it.
+                        if list_directories:
+                            pending_dirs.append(entry.path)
+                        else:
+                            yield entry.path
+                        continue
                     if list_directories:
                         pending_dirs.append(entry.path)
                     if not is_link:
@@ -547,13 +560,17 @@ def _scan_children(top, list_directories, pending_dirs, same_device=False):
         stack.extend(reversed(subdirs))
 
 
-def children_in_directory(top, list_directories=False, same_device=False):
+def children_in_directory(top, list_directories=False, same_device=False,
+                          skip_kept=False):
     """Iterate files and, optionally, subdirectories in directory
 
     Directories are returned after children to avoid trying to delete
     a non-empty directory. Symlinks and Windows junctions are never
     traversed. With same_device (POSIX), mount points below top are
-    neither traversed nor returned.
+    neither traversed nor returned. With skip_kept, a folder below top
+    whose whole subtree is on the keep list (whitelist) is returned once
+    and not traversed, so a cleaner reports it as kept in one line; cleaners
+    pass it, while callers that measure or copy a folder do not.
 
     Traversal is path-based and intended for user-owned directories;
     use children_below() with delete(top=) where another user or process
@@ -562,12 +579,12 @@ def children_in_directory(top, list_directories=False, same_device=False):
     if isinstance(top, tuple):
         for top_ in top:
             yield from children_in_directory(top_, list_directories,
-                                             same_device)
+                                             same_device, skip_kept)
         return
 
     pending_dirs = [] if list_directories else None
     yield from _scan_children(top, list_directories, pending_dirs,
-                              same_device)
+                              same_device, skip_kept)
 
     if list_directories:
         pending_dirs.sort(key=len)
@@ -902,7 +919,7 @@ def _open_dir_to_list(top, dirname):
 
 
 def children_below(dirname, list_directories=False, same_device=False,
-                   top=None):
+                   top=None, skip_kept=False):
     """Yield (path, lstat result) under dirname, following no link (POSIX)
 
     Unlike children_in_directory(), this also skips a directory swapped
@@ -911,7 +928,9 @@ def children_below(dirname, list_directories=False, same_device=False,
 
     With list_directories, directories come last, deepest first. With
     same_device, mount points below dirname are skipped, bind mounts
-    included; st_dev and the mount table are checked at walk time.
+    included; st_dev and the mount table are checked at walk time. With
+    skip_kept, a folder whose whole subtree is on the keep list is yielded
+    once and not entered.
     """
     top = dirname if top is None else top
     path_max = _path_max(dirname)
@@ -949,6 +968,13 @@ def children_below(dirname, list_directories=False, same_device=False,
                     if stat.S_ISDIR(st.st_mode):
                         if same_device and (st.st_dev != root_dev or
                                             path in mounts):
+                            continue
+                        if skip_kept and whitelisted_subtree(path):
+                            # Reported once, as in children_in_directory()
+                            if list_directories:
+                                pending_dirs.append((path, st))
+                            else:
+                                yield path, st
                             continue
                         if list_directories:
                             pending_dirs.append((path, st))
@@ -2190,6 +2216,43 @@ if IS_WINDOWS:
     whitelisted = whitelisted_windows
 else:
     whitelisted = whitelisted_posix
+
+
+def whitelisted_subtree(path):
+    """Check whether path and everything below it are on the keep list
+
+    Only a folder entry covers what is below it. A file entry, a Windows
+    temp root and a POSIX system-critical path keep the path itself but
+    not its contents, so they do not count here: a walk may skip a folder
+    only when this is True.
+    """
+    from bleachbit.Options import options
+    keep_paths = options.get_whitelist_paths()
+    if not keep_paths:
+        return False
+    if IS_WINDOWS:
+        path = _windows_spelling(path)[0]
+        for kind, keep_path in _windows_keep_list(keep_paths):
+            if kind != 'folder':
+                continue
+            if path_equal(path, keep_path, case_sensitive=False):
+                return True
+            if path_startswith(path, keep_path, case_sensitive=False):
+                return True
+            # Simple drive letter like C:\ matches everything below
+            if (len(keep_path) == 3
+                    and path.lower().startswith(keep_path.lower())):
+                return True
+        return False
+    path = _posix_keep_list_spelling(path)
+    for keep_type, keep_path in _posix_keep_list(keep_paths):
+        if keep_type != 'folder':
+            continue
+        if keep_path == os.sep and os.path.isabs(path):
+            return True
+        if path_equal(path, keep_path) or path_startswith(path, keep_path):
+            return True
+    return False
 
 
 def vacuum_sqlite3(path):

@@ -91,7 +91,8 @@ from bleachbit.FileUtilities import (
     truncate_file,
     uris_to_paths,
     vacuum_sqlite3,
-    whitelisted
+    whitelisted,
+    whitelisted_subtree
 )
 from bleachbit.General import gc_collect, run_external
 from bleachbit.Options import init_configuration, options
@@ -394,6 +395,63 @@ class FileUtilitiesTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         os.rmdir(subdirname)
 
         os.rmdir(dirname)
+
+    def test_children_in_directory_skip_kept(self):
+        """children_in_directory(skip_kept=True) does not enter kept folders"""
+        top = self.mkdtemp(prefix='bleachbit-test-skip-kept')
+        kept = os.path.join(top, 'kept')
+        kept_sub = os.path.join(kept, 'sub')
+        other = os.path.join(top, 'other')
+        self.mkdir(kept_sub)
+        self.mkdir(other)
+        kept_file = self.mkstemp(prefix='a', dir=kept_sub)
+        other_file = self.mkstemp(prefix='b', dir=other)
+        options.set_whitelist_paths([('folder', kept)])
+        try:
+            # The kept folder is reported once and not entered
+            found = set(children_in_directory(top, True, skip_kept=True))
+            self.assertEqual(found, {kept, other, other_file})
+            found = set(children_in_directory(top, False, skip_kept=True))
+            self.assertEqual(found, {kept, other_file})
+            # Without the flag, the walk still lists everything (callers
+            # that measure or copy a folder rely on that)
+            found = set(children_in_directory(top, True))
+            self.assertEqual(found, {kept, kept_sub, kept_file, other,
+                                     other_file})
+        finally:
+            options.set_whitelist_paths([])
+
+    @common.skipUnlessWindows
+    def test_children_in_directory_skip_kept_temp_root(self):
+        """A Windows temp root is kept, but a cleaner still walks into it"""
+        top = self.mkdtemp(prefix='bleachbit-test-temp-root')
+        temp_root = os.path.join(top, 'AppData', 'Local', 'Temp')
+        self.mkdir(temp_root)
+        old_file = self.mkstemp(prefix='old', dir=temp_root)
+        options.set_whitelist_paths([])
+        self.assertTrue(whitelisted(temp_root))
+        self.assertFalse(whitelisted_subtree(temp_root))
+        found = set(children_in_directory(top, True, skip_kept=True))
+        self.assertIn(old_file, found)
+        self.assertIn(temp_root, found)
+
+    def test_whitelisted_subtree(self):
+        """Only a folder entry on the keep list covers what is below it"""
+        top = self.mkdtemp(prefix='bleachbit-test-subtree')
+        folder = os.path.join(top, 'folder')
+        file_entry = os.path.join(top, 'file_entry')
+        options.set_whitelist_paths([('folder', folder),
+                                     ('file', file_entry)])
+        try:
+            self.assertTrue(whitelisted_subtree(folder))
+            self.assertTrue(whitelisted_subtree(os.path.join(folder, 'sub')))
+            # A file entry keeps that path, not what is below it
+            self.assertTrue(whitelisted(file_entry))
+            self.assertFalse(whitelisted_subtree(file_entry))
+            self.assertFalse(whitelisted_subtree(top))
+            self.assertFalse(whitelisted_subtree(os.path.join(top, 'other')))
+        finally:
+            options.set_whitelist_paths([])
 
     def test_children_in_directory_ordering(self):
         """Verify children_in_directory yields files before their parent directories.

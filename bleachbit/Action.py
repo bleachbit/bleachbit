@@ -386,7 +386,7 @@ class FileActionProvider(ActionProvider):
                     logger.debug('not walking %s', expanded)
                     return
                 for path in FileUtilities.children_in_directory(
-                        top, list_directories):
+                        top, list_directories, skip_kept=True):
                     yield path, top
                 return
             top = FileUtilities.pin_system_top(root)
@@ -403,7 +403,7 @@ class FileActionProvider(ActionProvider):
                     return
                 expanded = resolved
             for path, _st in FileUtilities.children_below(
-                    expanded, list_directories, top=top):
+                    expanded, list_directories, top=top, skip_kept=True):
                 yield path, top
 
         def fixed_prefix(pattern):
