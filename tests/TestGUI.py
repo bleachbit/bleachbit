@@ -1549,6 +1549,29 @@ class GUITestCase(common.BleachbitTestCase):
             self.assertEqual(gui.stop_button.get_label(), '[Abort]')
         gui.update_headerbar_labels()
 
+    @common.skipUnlessWindows
+    def test_startup_widget_direction_follows_saved_language(self):
+        """The saved language sets widget direction after GTK initialization."""
+        from bleachbit.GuiApplication import Bleachbit
+
+        self.addCleanup(setup_translation)
+        self.addCleanup(Gtk.Widget.set_default_direction,
+                        Gtk.Widget.get_default_direction())
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)
+        options.set('auto_detect_lang', False)
+        with mock.patch.dict(os.environ):
+            for language, direction in (('ar', Gtk.TextDirection.RTL),
+                                        ('en', Gtk.TextDirection.LTR)):
+                with self.subTest(language=language):
+                    options.set('forced_language', language)
+                    app = Bleachbit(uac=False)
+                    app.set_application_id(
+                        f'{self.app.get_application_id()}.DirectionTest.{language}')
+                    app.set_flags(app.get_flags() |
+                                  Gio.ApplicationFlags.NON_UNIQUE)
+                    self.assertTrue(app.register())
+                    self.assertEqual(Gtk.Box().get_direction(), direction)
+
     def test_size_allocate_keeps_normal_size(self):
         """A maximized or fullscreen size must not replace the saved size"""
         gui = self.get_window()
@@ -1731,6 +1754,31 @@ class GUITestCase(common.BleachbitTestCase):
         self.assertEqual((3, Gtk.SortType.ASCENDING),
                          model.get_sort_column_id())
         self.assertEqual(['alpha', 'Zulu'], [row[2] for row in model])
+
+    def test_cleaner_tree_preserves_leading_dots_in_rtl(self):
+        """The renderer keeps a filename's dot on the left in RTL."""
+        self.addCleanup(Gtk.Widget.set_default_direction,
+                        Gtk.Widget.get_default_direction())
+        model = Gtk.TreeStore(str, bool, GObject.TYPE_PYOBJECT, str, str)
+        names = ('.angular', '.DS_Store', 'Backup files')
+        for name in names:
+            model.append(None, (name, False, name, '', ''))
+
+        for direction, prefix in ((Gtk.TextDirection.LTR, ''),
+                                  (Gtk.TextDirection.RTL, '\u200e')):
+            with self.subTest(direction=direction):
+                Gtk.Widget.set_default_direction(direction)
+                # pylint: disable-next=possibly-used-before-assignment
+                view = TreeDisplayModel().make_view(model, None, lambda *_: False)
+                self.addCleanup(view.destroy)
+                column = view.get_column(0)
+                renderer = column.get_cells()[0]
+                for row in model:
+                    name = row[0]
+                    column.cell_set_cell_data(model, row.iter, False, False)
+                    expected = prefix + name if name.startswith('.') else name
+                    self.assertEqual(renderer.get_property('text'), expected)
+                self.assertEqual(tuple(row[0] for row in model), names)
 
     def test_refresh_waits_for_running_worker(self):
         """A refresh asked for while a worker runs starts after it is done"""

@@ -16,6 +16,10 @@ msgstr ""
 "Content-Type: text/plain; charset=CHARSET\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#. GTK uses this translation to set the default widget direction.
+msgid "default:LTR"
+msgstr ""
+
 msgctxt "Stock label"
 msgid "_Close"
 msgstr ""

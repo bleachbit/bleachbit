@@ -348,6 +348,13 @@ class Bleachbit(Gtk.Application):
         Gtk.Application.do_startup(self)
         bleachbit.log_startup_time('GTK startup done')
         self.build_app_menu()
+        if IS_WINDOWS:
+            # GTK initialized before the saved language was applied. Windows
+            # can resolve its direction even when GTK's catalogs are missing.
+            direction = (Gtk.TextDirection.RTL
+                         if Windows.is_locale_rtl(get_active_language_code())
+                         else Gtk.TextDirection.LTR)
+            Gtk.Widget.set_default_direction(direction)
         bleachbit.log_startup_time('app menu built')
 
     def quit(self, _action=None, _param=None, init_configuration=False):

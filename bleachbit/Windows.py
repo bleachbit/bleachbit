@@ -2297,6 +2297,19 @@ def is_junction(path):
     return bool(attr & FILE_ATTRIBUTE_REPARSE_POINT)
 
 
+def is_locale_rtl(locale_code):
+    """Return whether Windows reads the given locale from right to left."""
+    get_locale_info = _kernel32.GetLocaleInfoEx
+    get_locale_info.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.LPWSTR, ctypes.c_int]
+    get_locale_info.restype = ctypes.c_int
+    locale_ireadinglayout = 0x0070
+    layout = ctypes.create_unicode_buffer(2)
+    length = get_locale_info(locale_code.replace('_', '-'),
+                             locale_ireadinglayout, layout, len(layout))
+    return length > 0 and layout.value == '1'
+
+
 def load_i18n_dll():
     """Load internationalization library
 
