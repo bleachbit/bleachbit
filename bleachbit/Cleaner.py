@@ -680,19 +680,30 @@ class System(Cleaner):
             recycled_any = False
             kept_any = False
             metadata_paths = set()
+            # Bin folder listings give the sizes of its top-level entries
+            listings = {}
             for path in Windows.get_recycle_bin():
                 recycled_any = True
                 # whitelisted() also spares temp roots, which the bin may hold
                 # pylint: disable-next=protected-access
                 temp_root = FileUtilities._windows_preserved_temp_dir(path)
-                if FileUtilities.whitelisted(path) and not temp_root:
+                payload_kept = FileUtilities.whitelisted(path)
+                if payload_kept and not temp_root:
                     kept_any = True
                 metadata = Windows.get_recycle_bin_metadata(path)
-                if metadata and FileUtilities.whitelisted(metadata):
+                metadata_kept = bool(
+                    metadata and FileUtilities.whitelisted(metadata))
+                if metadata_kept:
                     kept_any = True
+                # Kept paths are skipped before their size is read
+                if metadata and not payload_kept:
+                    path = FileUtilities.with_listed_size(path, listings)
                 yield Command.Delete(path)
                 if metadata:
                     metadata_paths.add(os.path.normcase(metadata))
+                    if not (payload_kept or metadata_kept):
+                        metadata = FileUtilities.with_listed_size(
+                            metadata, listings)
                     yield Command.DeleteRecycleBinMetadata(metadata, path)
 
             for metadata, payload in Windows.get_recycle_bin_orphaned_metadata():
