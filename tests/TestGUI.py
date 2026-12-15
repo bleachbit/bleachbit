@@ -1019,31 +1019,40 @@ class GUITestCase(common.BleachbitTestCase):
         seen = []
 
         def run():
-            gui.append_text('a\n')
+            gui.append_text('a\n', scroll=False)
             gui.append_text('b\n', 'error')
-            gui.append_text('c\n')
+            gui.append_text('c\n', 'error', scroll=False)
+            gui.append_text('d\n')
             seen.append(text())
             yield True
 
-        self.assertTrue(gui._step_worker(run()))
+        with mock.patch.object(
+                buf, 'insert_with_tags_by_name',
+                wraps=buf.insert_with_tags_by_name) as insert_tagged, \
+                mock.patch.object(gui, '_queue_scroll') as queue_scroll:
+            self.assertTrue(gui._step_worker(run()))
         self.assertEqual(seen, [''])
-        self.assertEqual(text(), 'a\nb\nc\n')
+        self.assertEqual(text(), 'a\nb\nc\nd\n')
         error = buf.get_tag_table().lookup('error')
         self.assertEqual([buf.get_iter_at_offset(i).has_tag(error)
-                          for i in range(6)],
-                         [False, False, True, True, False, False])
+                          for i in range(8)],
+                         [False, False, True, True, True, True, False, False])
+        # Adjacent lines of one tag go in as one insert
+        insert_tagged.assert_called_once_with(mock.ANY, 'b\nc\n', 'error')
+        # A step with and without scroll lines queues one scroll
+        queue_scroll.assert_called_once_with()
 
         def failing():
-            gui.append_text('d\n')
+            gui.append_text('e\n')
             raise RuntimeError('boom')
             yield  # pylint: disable=unreachable
 
         with self.assertRaises(RuntimeError):
             gui._step_worker(failing())
-        self.assertEqual(text(), 'a\nb\nc\nd\n')
-        # Outside a step the text goes in at once
-        gui.append_text('e\n')
         self.assertEqual(text(), 'a\nb\nc\nd\ne\n')
+        # Outside a step the text goes in at once
+        gui.append_text('f\n')
+        self.assertEqual(text(), 'a\nb\nc\nd\ne\nf\n')
 
     def test_update_item_size(self):
         """update_item_size() writes the size of an option and its cleaner"""
@@ -1063,9 +1072,12 @@ class GUITestCase(common.BleachbitTestCase):
 
         row = next(row for row in model if list(row.iterchildren()))
         cleaner_id = row[2]
-        option_id = next(row.iterchildren())[2]
+        child = next(row.iterchildren())
+        option_id = child[2]
         to_human = bleachbit.FileUtilities.bytes_to_human
-        self.addCleanup(gui.update_item_size, cleaner_id, -1, 0)
+        # The model is shared with the other tests
+        for cell in (row, child):
+            self.addCleanup(model.set_value, cell.iter, 3, cell[3])
         gui.update_item_size(cleaner_id, option_id, 1234)
         self.assertEqual(size(cleaner_id, option_id), to_human(1234))
         gui.update_item_size(cleaner_id, -1, 5678)
