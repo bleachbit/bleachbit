@@ -17,13 +17,14 @@ import os
 import re
 import socket
 import ssl
+import sys
 import platform
 import warnings
 from collections.abc import Callable
 from urllib.parse import quote, urljoin
 
 # local imports
-from bleachbit import comms_check_url, APP_VERSION, ARCH_BITS, General, IS_LINUX, IS_MAC, IS_NETBSD, IS_WINDOWS
+from bleachbit import bleachbit_exe_path, comms_check_url, APP_VERSION, ARCH_BITS, General, IS_LINUX, IS_MAC, IS_NETBSD, IS_WINDOWS
 from bleachbit.FileUtilities import delete, open_for_overwrite
 from bleachbit.General import unset_sslkeylogfile
 from bleachbit.Language import get_active_language_code, get_text as _
@@ -39,8 +40,29 @@ try:
 except ImportError:
     HAVE_URLLIB3 = False
 
+
+def _frozen_ca_bundle():
+    """Return the CA bundle path next to the frozen executable
+
+    Nothing ships a bundle there: truststore verifies with the OS store,
+    and a plain HTTPAdapter fails to load the missing file.
+    """
+    return os.path.join(bleachbit_exe_path, 'cacert.pem')
+
+
+def _point_certifi_at_frozen_bundle():
+    """Make certifi return _frozen_ca_bundle()
+
+    library.zip has no cacert.pem, and requests asks certifi at import.
+    """
+    import certifi
+    certifi.where = certifi.core.where = _frozen_ca_bundle
+
+
 # third party
 try:
+    if hasattr(sys, 'frozen'):
+        _point_certifi_at_frozen_bundle()
     import requests
     HAVE_REQUESTS = True
 except ImportError:
