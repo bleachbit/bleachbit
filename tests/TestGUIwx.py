@@ -794,6 +794,47 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 dialog.Destroy()
             options.set_list('shred_drives', saved or [])
 
+    def test_cookies_page_waits_for_cleaner_registration(self):
+        """A Cookies page opened during registration waits for the registry."""
+        from bleachbit.Cleaner import backends
+        frame = self.frame
+        prefs = self.PreferencesModule
+        loading = prefs._('Loading native cleaners\u2026')
+        failed = prefs._('Failed to load cleaners.  See log for details.')
+
+        def show_modal(dialog):
+            panel = dialog.get_page('cookies')
+            thread.assert_not_called()
+            self.assertFalse(panel._list.IsEnabled())
+            self.assertEqual(loading, panel._loading_label.GetLabel())
+            if succeeds:
+                frame._on_loader_done(frame._hidden_cleaners)
+                thread.assert_called_once()
+                thread.return_value.start.assert_called_once()
+                self.assertEqual(
+                    (tuple(backends.values()),), thread.call_args.kwargs['args'])
+                dialog.select_page('cookies')
+                thread.assert_called_once()
+            else:
+                frame._on_loader_error(RuntimeError('test load error'))
+                thread.assert_not_called()
+                self.assertFalse(panel._list.IsEnabled())
+                self.assertEqual(failed, panel._loading_label.GetLabel())
+            return wx.ID_CANCEL
+
+        for succeeds in (False, True):
+            with self.subTest(succeeds=succeeds), \
+                    mock.patch.object(frame, '_cleaner_load_status', loading), \
+                    mock.patch.object(frame, '_loader_thread', object()), \
+                    mock.patch.object(prefs, 'threading') as threading_mock, \
+                    mock.patch.object(prefs, 'load_keep_list', return_value=set()), \
+                    mock.patch.object(prefs.wx, 'MessageBox'), \
+                    mock.patch.object(prefs.PreferencesDialog, 'ShowModal',
+                                      show_modal):
+                thread = threading_mock.Thread
+                frame._show_preferences('cookies')
+            self.assertIsNone(frame._preferences_dialog)
+
     def test_cookies_page_keeps_selected_hosts(self):
         """The Cookies page saves the checked hosts to the keep list."""
         import json
@@ -1334,7 +1375,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
             preferences.return_value.ShowModal.return_value = wx.ID_CANCEL
             preferences.return_value.refresh_operations = False
             frame._show_preferences('drives')
-            preferences.assert_called_once_with(frame, 'drives')
+            preferences.assert_called_once_with(
+                frame, 'drives', cleaner_load_status=None)
             preferences.return_value.Destroy.assert_called_once()
 
     def test_exit_after_cleaning(self):

@@ -35,6 +35,7 @@ from wx.lib.wordwrap import wordwrap
 import bleachbit
 from bleachbit import (General, IS_POSIX, IS_WINDOWS, ProtectedPath,
                        online_update_notification_enabled)
+from bleachbit.Cleaner import backends
 from bleachbit.Constant import (EMPTY_SPACE_WARNING, REQUIRES_EXPERT_MODE,
                                 URL_COOKIE_MGR)
 from bleachbit.Cookie import (COOKIE_KEEP_LIST_FILENAME, list_unique_cookies,
@@ -474,13 +475,7 @@ class _CookiesPanel(wx.Panel):
                        wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 5)
         sizer.Add(search_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
 
-        # TRANSLATORS: Status message shown while the cookie list is loading
-        # in the cookie manager dialog window.
-        # "Loading" is a present participle (ongoing action).
-        # To indicate an ongoing operation, include the ellipsis as literal
-        # Unicode (…) or as Unicode escape (\u2026).
-        self._loading_label = wx.StaticText(
-            self, label=_("Loading cookies\u2026"))
+        self._loading_label = wx.StaticText(self)
         self._loading_label.Hide()
         sizer.Add(self._loading_label, 0, wx.ALIGN_CENTER | wx.TOP, 6)
 
@@ -522,9 +517,15 @@ class _CookiesPanel(wx.Panel):
         self._update_stat_label()
 
     # -- loading -----------------------------------------------------
-    def ensure_loaded(self):
+    def ensure_loaded(self, cleaner_load_status):
         """Start finding cookie hosts, the first time the page is shown."""
         if self._loaded or self._is_loading:
+            return
+        self._set_controls_enabled(False)
+        if cleaner_load_status is not None:
+            self._loading_label.SetLabel(cleaner_load_status)
+            self._loading_label.Show()
+            self.Layout()
             return
         try:
             self.saved_domains = load_keep_list()
@@ -533,13 +534,20 @@ class _CookiesPanel(wx.Panel):
             # would replace the user's keep list.
             logger.error('Failed to load cookie keep list %s: %s',
                          self.keep_list_path, exc)
-            self._set_controls_enabled(False)
+            self._loading_label.Hide()
+            self.Layout()
             return
         self._is_loading = True
-        self._set_controls_enabled(False)
+        # TRANSLATORS: Status message shown while the cookie list is loading
+        # in the cookie manager dialog window.
+        # "Loading" is a present participle (ongoing action).
+        self._loading_label.SetLabel(_("Loading cookies\u2026"))
         self._loading_label.Show()
         self.Layout()
-        threading.Thread(target=self._discover, daemon=True,
+        # A reload can start after the dialog closes, while this scan
+        # is still running.
+        cleaners = tuple(backends.values())
+        threading.Thread(target=self._discover, args=(cleaners,), daemon=True,
                          name='BleachBitCookieDiscovery').start()
 
     def _set_controls_enabled(self, enabled):
@@ -547,11 +555,11 @@ class _CookiesPanel(wx.Panel):
                      self._deselect_all_btn):
             ctrl.Enable(enabled)
 
-    def _discover(self):
+    def _discover(self, cleaners):
         start = time.monotonic()
         discovered = []
         try:
-            discovered = list_unique_cookies()
+            discovered = list_unique_cookies(cleaners)
         except (OSError, RuntimeError, ValueError) as exc:  # pragma: no cover
             logger.error('Failed to enumerate cookies: %s', exc)
         duration = time.monotonic() - start
@@ -986,7 +994,7 @@ class PreferencesDialog(wx.Dialog):
     save their changes immediately, as in the GTK GUI.
     """
 
-    def __init__(self, parent, page=None):
+    def __init__(self, parent, page=None, *, cleaner_load_status=None):
         super().__init__(
             parent,
             # TRANSLATORS: Title for the preferences dialog
@@ -1003,6 +1011,7 @@ class PreferencesDialog(wx.Dialog):
         self._requires = {}
         self._btn_reset_warnings = None
         self._page_ids = []
+        self._cleaner_load_status = cleaner_load_status
 
         # Non-blocking notices, like the GTK InfoBar.
         self._infobar = NoticeBar(self)
@@ -1252,12 +1261,17 @@ class PreferencesDialog(wx.Dialog):
             self._page_shown(evt.GetSelection())
         evt.Skip()
 
+    def set_cleaner_load_status(self, message):
+        """Refresh the Cookies page if it is waiting for cleaners."""
+        self._cleaner_load_status = message
+        self._page_shown(self._notebook.GetSelection())
+
     def _page_shown(self, index):
         page = self._notebook.GetPage(index)
         if isinstance(page, _CookiesPanel):
             # Finding cookies can be slow, so do it when first shown,
             # like the GTK GUI.
-            page.ensure_loaded()
+            page.ensure_loaded(self._cleaner_load_status)
 
     def _on_language_changed(self):
         self.language_changed = True

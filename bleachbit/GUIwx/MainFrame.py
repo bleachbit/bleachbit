@@ -396,6 +396,8 @@ class MainFrame(wx.Frame):
 
         self._worker_thread = None
         self._loader_thread = None
+        self._cleaner_load_status = _('Loading native cleaners\u2026')
+        self._preferences_dialog = None
         # Optional paths to shred on startup (e.g. from ``--gui-wx``).
         self._pending_shred_paths = shred_paths
         # When set (e.g. ``--gui-wx --exit``), close the window after the
@@ -751,7 +753,9 @@ class MainFrame(wx.Frame):
     # Cleaner registration (async)
     # ------------------------------------------------------------------
     def _load_cleaners(self):
-        self.SetStatusText(_('Loading native cleaners\u2026'))
+        message = _('Loading native cleaners\u2026')
+        self._set_cleaner_load_status(message)
+        self.SetStatusText(message)
         self.gauge.Pulse()
         # Disable action buttons until registration finishes.
         self.btn_preview.Disable()
@@ -786,6 +790,13 @@ class MainFrame(wx.Frame):
         if not self._startup_notices_done:
             self._startup_notices_done = True
             self._log_expert_mode_notices()
+        self._set_cleaner_load_status(None)
+
+    def _set_cleaner_load_status(self, message):
+        """Tell Preferences whether the cleaner registry is ready."""
+        self._cleaner_load_status = message
+        if self._preferences_dialog is not None:
+            self._preferences_dialog.set_cleaner_load_status(message)
 
     def _log_expert_mode_notices(self):
         """Log the GTK startup notices about expert mode.
@@ -838,9 +849,9 @@ class MainFrame(wx.Frame):
     def _on_loader_error(self, _exc):
         self._loader_thread = None
         self.gauge.SetValue(0)
-        wx.MessageBox(
-            _('Failed to load cleaners.  See log for details.'),
-            APP_NAME, wx.ICON_ERROR)
+        message = _('Failed to load cleaners.  See log for details.')
+        self._set_cleaner_load_status(message)
+        wx.MessageBox(message, APP_NAME, wx.ICON_ERROR)
 
     def _populate_tree(self):
         """Build cleaner metadata and hand it to the model.
@@ -1968,12 +1979,15 @@ class MainFrame(wx.Frame):
         if self._worker_thread is not None:
             self.show_infobar(_('An operation is already running.'))
             return
-        dlg = PreferencesDialog(self, page)
+        dlg = PreferencesDialog(
+            self, page, cleaner_load_status=self._cleaner_load_status)
+        self._preferences_dialog = dlg
         try:
             if dlg.ShowModal() == wx.ID_OK:
                 dlg.commit()
             refresh_operations = dlg.refresh_operations
         finally:
+            self._preferences_dialog = None
             dlg.Destroy()
         if refresh_operations:
             self._reload_cleaners()
