@@ -485,6 +485,10 @@ def build_py2exe():
     from py2exe import freeze, hooks
     # Its boot code imports certifi at every start of both executables.
     # Network.py gives certifi a path itself when it imports requests.
+    # py2exe finds hooks by name, so a renamed one would still run.
+    if not hasattr(hooks, 'hook_certifi'):
+        logger.error('py2exe has no hook_certifi to skip')
+        sys.exit(1)
     hooks.hook_certifi = _skip_py2exe_hook
     # See multiple issues about overly description such as:
     # https://github.com/bleachbit/bleachbit/issues/1000
@@ -624,6 +628,10 @@ def build():
     assert_exist('dist\\bleachbit.exe')
     assert_exist('dist\\bleachbit_console.exe')
     os.remove('bleachbit_console.py')
+    # Only py2exe's certifi hook copies it
+    if os.path.exists(os.path.join('dist', 'cacert.pem')):
+        logger.error('py2exe ran its certifi hook')
+        sys.exit(1)
 
     if not os.path.exists('dist'):
         os.makedirs('dist')
