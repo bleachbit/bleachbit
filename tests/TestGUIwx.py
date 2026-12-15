@@ -1316,6 +1316,27 @@ class GUIwxTestCase(common.BleachbitTestCase):
             else:
                 backends['_gui'] = saved_gui
 
+    def test_preferences_wait_for_worker_completion(self):
+        """Preferences stay closed until the worker callback runs."""
+        frame = self.frame
+        module = self.MainFrameModule
+        with mock.patch.object(module, 'PreferencesDialog') as preferences, \
+                mock.patch.object(frame, 'show_infobar') as notice:
+            for alive in (True, False):
+                with self.subTest(thread_alive=alive), mock.patch.object(
+                        frame, '_worker_thread', mock.Mock(
+                            is_alive=mock.Mock(return_value=alive))):
+                    frame._on_preferences(None)
+                    frame._show_preferences('cookies')
+            preferences.assert_not_called()
+            self.assertEqual(4, notice.call_count)
+
+            preferences.return_value.ShowModal.return_value = wx.ID_CANCEL
+            preferences.return_value.refresh_operations = False
+            frame._show_preferences('drives')
+            preferences.assert_called_once_with(frame, 'drives')
+            preferences.return_value.Destroy.assert_called_once()
+
     def test_exit_after_cleaning(self):
         """'Exit after cleaning' closes the window after a clean."""
         frame = self.frame

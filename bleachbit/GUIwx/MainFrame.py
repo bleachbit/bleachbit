@@ -1963,6 +1963,11 @@ class MainFrame(wx.Frame):
     def _show_preferences(self, page=None):
         """Show the preferences dialog, optionally at a page such as
         ``'cookies'`` or ``'custom'``."""
+        # The worker reads preferences during the operation, and its
+        # completion callback can close the frame.
+        if self._worker_thread is not None:
+            self.show_infobar(_('An operation is already running.'))
+            return
         dlg = PreferencesDialog(self, page)
         try:
             if dlg.ShowModal() == wx.ID_OK:
