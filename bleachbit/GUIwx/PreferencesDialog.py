@@ -482,6 +482,10 @@ class _CookiesPanel(wx.Panel):
         self._list = wx.ListCtrl(
             self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(-1, 200))
         self._list.EnableCheckBoxes(True)
+        if wx.Platform == '__WXGTK__':
+            # The generic list activates the row on Space instead of
+            # toggling its checkbox.
+            self._list.Bind(wx.EVT_CHAR_HOOK, self._on_list_char_hook)
         # TRANSLATORS: Column header in the manage cookies dialog.
         # 'Host' is a noun meaning the website hostname (domain name) of the cookie.
         self._list.InsertColumn(0, _("Host"), width=480)
@@ -630,6 +634,15 @@ class _CookiesPanel(wx.Panel):
                       "%(selected)d of %(total)d cookies kept",
                       selected) % {'selected': selected, 'total': total}
         self._stat_label.SetLabel(text)
+
+    def _on_list_char_hook(self, evt):
+        if (evt.GetKeyCode() == wx.WXK_SPACE and not evt.HasModifiers()
+                and self._list.IsEnabled()):
+            row = self._list.GetFocusedItem()
+            if row != wx.NOT_FOUND:
+                self._list.CheckItem(row, not self._list.IsItemChecked(row))
+                return
+        evt.Skip()
 
     def _on_item_toggled(self, evt, checked):
         if self._updating:

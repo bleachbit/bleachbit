@@ -900,6 +900,31 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 if dialog is not None:
                     dialog.Destroy()
 
+    @unittest.skipUnless(
+        HAVE_WX and wx.Platform == '__WXGTK__', 'requires wxGTK')
+    def test_cookies_page_space_toggles_focused_host(self):
+        """Space updates the focused checkbox and saves the keep list."""
+        import json
+        from pathlib import Path
+
+        dialog = self.PreferencesModule.PreferencesDialog(self.frame)
+        self.addCleanup(dialog.Destroy)
+        panel = dialog.get_page('cookies')
+        keep_list_path = Path(self.tempdir) / 'keep.json'
+        panel.keep_list_path = str(keep_list_path)
+        panel._finish_populate(['a.example', 'b.example'])
+        panel._list.Focus(1)
+
+        for checked, saved in ((True, ['b.example']), (False, [])):
+            evt = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            evt.SetKeyCode(wx.WXK_SPACE)
+            evt.SetEventObject(panel._list)
+            self.assertTrue(panel._list.GetEventHandler().ProcessEvent(evt))
+            self.assertEqual(checked, panel._list.IsItemChecked(1))
+            self.assertFalse(panel._list.IsItemChecked(0))
+            self.assertEqual(saved, json.loads(
+                keep_list_path.read_text(encoding='utf-8')))
+
     def test_cookies_page_reverts_failed_save(self):
         """A failed save keeps the old keep list and the hosts shown."""
         import errno
