@@ -62,6 +62,11 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="walk.all" path="$$profile$$\Media Cache\"/>
     <!-- macOS-specific -->
     <action command="delete" search="walk.all" path="~/Library/Caches/Microsoft Edge/" os="macos"/>
+    <action command="delete" search="file" path="~/Library/Caches/com.microsoft.edgemac/Cache.db" os="macos"/>
+    <action command="delete" search="file" path="~/Library/Caches/com.microsoft.edgemac/Cache.db-shm" os="macos"/>
+    <action command="delete" search="file" path="~/Library/Caches/com.microsoft.edgemac/Cache.db-wal" os="macos"/>
+    <action command="delete" search="walk.all" path="~/Library/Caches/com.microsoft.edgemac/fsCachedData/" os="macos"/>
+    <action command="delete" search="walk.all" path="~/Library/Caches/com.microsoft.edgemac/WebKit/NetworkCache/" os="macos"/>
   </option>
   <option id="cookies">
     <label>Cookies</label>
@@ -137,6 +142,7 @@ later.  See the COPYING file in the top-level directory.
     <label>Session</label>
     <description>Previously open tabs and windows</description>
     <action command="delete" search="walk.all" path="$$profile$$/Sessions"/>
+    <action command="delete" search="walk.all" path="$$profile$$/Sessions_Encrypted" os="macos"/>
   </option>
   <option id="site_data">
     <label>Site data</label>

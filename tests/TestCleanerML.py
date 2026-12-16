@@ -726,14 +726,28 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         cookies = option_paths('darwin', 'cookies')
         self.assertIn(os.path.join(base, 'Default', 'Cookies'), cookies)
         self.assertIn(os.path.join(base, 'Profile 1', 'Cookies'), cookies)
+        sessions = option_paths('darwin', 'session')
+        for profile in ('Default', 'Profile 1'):
+            for name in ('Sessions', 'Sessions_Encrypted'):
+                self.assertIn(os.path.join(base, profile, name), sessions)
+
         cache = option_paths('darwin', 'cache')
         self.assertIn(mac_cache, cache)
+        bundle_cache = os.path.join(
+            home, 'Library', 'Caches', 'com.microsoft.edgemac')
+        for name in ('Cache.db', 'Cache.db-shm', 'Cache.db-wal', 'fsCachedData',
+                     'WebKit/NetworkCache'):
+            self.assertIn(os.path.join(bundle_cache, name), cache)
         self.assertIn(os.path.join(base, 'component_crx_cache'), cache)
         # os="unix" applies to macOS, and Edge keeps this file in Default.
         self.assertIn(
             os.path.join(base, 'Default', 'Network Persistent State'), cache)
         for platform in ('win32', 'linux'):
-            self.assertNotIn(mac_cache, option_paths(platform, 'cache'))
+            paths = option_paths(platform, 'cache')
+            self.assertNotIn(mac_cache, paths)
+            self.assertFalse(any(bundle_cache in path for path in paths))
+            self.assertFalse(any('Sessions_Encrypted' in path
+                                 for path in option_paths(platform, 'session')))
 
     @common.skipUnlessLinux
     def test_running_process_names(self):
