@@ -424,6 +424,118 @@ class GtkAvailabilityTestCase(unittest.TestCase):
             ):
                 shim.require_gtk()
 
+    def test_check_gtk_available_preserves_linker_import_error(self):
+        """A non-missing-module ImportError (e.g. GLIBC mismatch) is preserved."""
+        import builtins
+        import bleachbit.GtkShim as shim
+
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == 'gi':
+                raise ImportError(
+                    "/lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.43' not found")
+            return real_import(name, *args, **kwargs)
+
+        with mock.patch('builtins.__import__', side_effect=fake_import):
+            success, reason = shim._check_gtk_available()  # pylint: disable=protected-access
+        self.assertFalse(success)
+        self.assertIn('Failed to load PyGObject (gi):', reason)
+        self.assertIn('GLIBC_2.43', reason)
+
+    def test_check_gtk_available_missing_gi_module(self):
+        """ModuleNotFoundError for gi reports that PyGObject is not installed."""
+        import builtins
+        import bleachbit.GtkShim as shim
+
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == 'gi':
+                raise ModuleNotFoundError("No module named 'gi'", name='gi')
+            return real_import(name, *args, **kwargs)
+
+        with mock.patch('builtins.__import__', side_effect=fake_import):
+            success, reason = shim._check_gtk_available()  # pylint: disable=protected-access
+        self.assertFalse(success)
+        self.assertEqual(reason, 'PyGObject (gi) module not installed')
+
+
+class ShowPosixErrorDialogTestCase(unittest.TestCase):
+    """Tests for show_posix_error_dialog()."""
+
+    def _show(self, env, zenity='/usr/bin/zenity', **run_kwargs):
+        """Call show_posix_error_dialog() with a fake zenity"""
+        from bleachbit.GtkShim import show_posix_error_dialog
+
+        with mock.patch('bleachbit.GtkShim.IS_POSIX', True), \
+                mock.patch.dict('os.environ', env, clear=True), \
+                mock.patch('bleachbit.General.resolve_exe', return_value=zenity), \
+                mock.patch('subprocess.run', **run_kwargs) as mock_run:
+            result = show_posix_error_dialog('BleachBit', 'Error <details>')
+        return result, mock_run
+
+    @common.skipIfWindows
+    def test_shows_dialog(self):
+        """Run zenity without a time limit when a display is available"""
+        for returncode in (0, 1):
+            with self.subTest(returncode=returncode):
+                result, mock_run = self._show(
+                    {'DISPLAY': ':0'},
+                    return_value=mock.Mock(returncode=returncode))
+                self.assertTrue(result)
+                mock_run.assert_called_once()
+                self.assertEqual(
+                    mock_run.call_args[0][0],
+                    ['/usr/bin/zenity', '--error', '--no-markup',
+                     '--title', 'BleachBit', '--text', 'Error <details>'])
+                self.assertNotIn('timeout', mock_run.call_args[1])
+
+    @common.skipIfWindows
+    def test_appimage_env(self):
+        """zenity must not load the libraries bundled in the AppImage"""
+        _result, mock_run = self._show(
+            {'DISPLAY': ':0', 'APPDIR': '/tmp/.mount_x',
+             'LD_LIBRARY_PATH': '/tmp/.mount_x/usr/lib:'},
+            return_value=mock.Mock(returncode=0))
+        self.assertEqual(mock_run.call_args[1]['env'].get('DISPLAY'), ':0')
+        self.assertNotIn('LD_LIBRARY_PATH', mock_run.call_args[1]['env'])
+
+    @common.skipIfWindows
+    def test_root_session_bus(self):
+        """As root, zenity must not use the session bus of a user"""
+        bus = 'unix:path=/run/user/1000/bus'
+        for euid, expected in ((0, 'disabled:'), (1000, bus)):
+            with self.subTest(euid=euid), \
+                    mock.patch('bleachbit.GtkShim.IS_LINUX', True), \
+                    mock.patch('os.geteuid', return_value=euid):
+                _result, mock_run = self._show(
+                    {'DISPLAY': ':0', 'DBUS_SESSION_BUS_ADDRESS': bus},
+                    return_value=mock.Mock(returncode=0))
+                self.assertEqual(
+                    mock_run.call_args[1]['env']['DBUS_SESSION_BUS_ADDRESS'],
+                    expected)
+
+    @common.skipIfWindows
+    def test_zenity_fails(self):
+        """Return False when zenity cannot start"""
+        # The dynamic linker exits 127
+        result, _mock_run = self._show(
+            {'DISPLAY': ':0'}, return_value=mock.Mock(returncode=127))
+        self.assertFalse(result)
+        result, _mock_run = self._show(
+            {'DISPLAY': ':0'}, side_effect=OSError('cannot execute'))
+        self.assertFalse(result)
+
+    def test_skips(self):
+        """Do not run zenity without a display or when it is not installed"""
+        for env, zenity in (({}, '/usr/bin/zenity'),
+                            ({'WAYLAND_DISPLAY': 'wayland-0'}, 'zenity')):
+            with self.subTest(env=env):
+                result, mock_run = self._show(env, zenity)
+                self.assertFalse(result)
+                mock_run.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

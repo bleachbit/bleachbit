@@ -10,7 +10,7 @@ This script tests BleachBit and builds packages insider a container.
 Run this script from the host, not inside a container.
 
 Supported distributions:
-  appimage  - build an AppImage package on Debian
+  appimage  - build an AppImage package on Ubuntu
   debian    - run `make tests` and build .deb packages on Debian
   fedora    - run `make tests` and build RPM/SRPM packages on Fedora
   opensuse  - run `make tests` and build RPM/SRPM packages on openSUSE
@@ -82,7 +82,7 @@ case "$DISTRO" in
         DOCKERFILE="$DOCKER_DIR/Dockerfile.appimage"
         RUN_ENV+=(--env APPIMAGE_EXTRACT_AND_RUN=1)
         RUN_ENV+=(--env NO_STRIP=1)
-        RUN_ENV+=(--env SKIP_APPIMAGE_TEST=1)
+        RUN_ENV+=(--env REQUIRE_APPIMAGE_GUI_TEST=1)
         ;;
     py315-pytest)
         IMAGE=bleachbit-test:py315-pytest

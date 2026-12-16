@@ -279,6 +279,57 @@ def _handle_gtk_import_error(error):
     _show_windows_error_dialog('BleachBit', html_content)
 
 
+def show_posix_error_dialog(title, message):
+    """Show a graphical error dialog on POSIX via zenity, if available.
+
+    Blocks until the user closes the dialog. Returns whether zenity ran.
+    """
+    if not IS_POSIX:
+        return False
+    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+        return False
+    import subprocess
+    from bleachbit.General import remove_appimage_env, resolve_exe, sanitize_root_env
+    zenity = resolve_exe('zenity')
+    if not os.path.isabs(zenity):
+        return False
+    env = sanitize_root_env(remove_appimage_env(dict(os.environ)))
+    if (IS_LINUX or IS_BSD) and os.geteuid() == 0:
+        # Security: keep the root dialog off an unprivileged user's bus, like
+        # _import_gtk_libraries(), which may not have run yet.
+        env['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
+    try:
+        result = subprocess.run(
+            [zenity, '--error', '--no-markup',
+             '--title', title, '--text', message],
+            env=env,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+    except OSError as e:
+        logger.debug('Failed to show zenity error dialog: %s', e)
+        return False
+    # zenity exits 1 when the user closes the window without pressing OK
+    if result.returncode not in (0, 1):
+        logger.debug('zenity failed with exit code %s: %s',
+                     result.returncode, result.stderr)
+        return False
+    return True
+
+
+def report_gui_startup_error(error, show_dialog=True):
+    """Log why the GUI cannot start, and optionally show it in a dialog."""
+    logger.error('%s', error)
+    if not show_dialog:
+        return
+    # Import here to avoid a circular import.
+    from bleachbit.Language import get_text as _
+    show_posix_error_dialog(
+        'BleachBit',
+        # TRANSLATORS: Error dialog. %s is the reason, often in English.
+        _("BleachBit failed to start the graphical interface.\n\n%s") % error)
+
+
 def _check_display_available():
     """Check if a display server is available.
 
@@ -327,8 +378,10 @@ def _check_gtk_available():
         # connection; only ``gi.repository.Gtk``/``Gdk`` do.
         try:
             import gi
-        except ImportError:
-            return False, 'PyGObject (gi) module not installed'
+        except ImportError as e:
+            if isinstance(e, ModuleNotFoundError) and e.name == 'gi':
+                return False, 'PyGObject (gi) module not installed'
+            return False, f'Failed to load PyGObject (gi): {e}'
         _gi = gi
         log_startup_time('gi imported')
 

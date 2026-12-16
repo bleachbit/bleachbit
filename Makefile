@@ -406,11 +406,35 @@ appimage: $(LINUXDEPLOY) $(LINUXDEPLOY_GTK_PLUGIN)
 	@if [ -f BleachBit-x86_64.AppImage ] && [ "$(abspath BleachBit-x86_64.AppImage)" != "$(APPIMAGE_OUTPUT_PATH)" ]; then \
 		mv BleachBit-x86_64.AppImage "$(APPIMAGE_OUTPUT_PATH)"; \
 	fi
-	# Test the AppImage to check it doesn't crash
+	# Test the AppImage to check it doesn't crash.
+	# --sysinfo does not import GTK, so open the GUI too. The private session bus
+	# keeps it from activating a running instance instead of opening a window.
 	@if [ -n "$${SKIP_APPIMAGE_TEST:-}" ]; then \
 		echo "SKIP_APPIMAGE_TEST is set, skipping AppImage test."; \
 	else \
-		"$(APPIMAGE_OUTPUT_PATH)" --sysinfo; \
+		"$(APPIMAGE_OUTPUT_PATH)" --sysinfo || exit 1; \
+		set -- timeout -k 10 60 "$(APPIMAGE_OUTPUT_PATH)" --gui --exit; \
+		if command -v dbus-run-session >/dev/null 2>&1; then \
+			set -- dbus-run-session -- "$$@"; \
+		fi; \
+		if command -v xvfb-run >/dev/null 2>&1; then \
+			set -- xvfb-run -a "$$@"; \
+		elif [ -n "$${REQUIRE_APPIMAGE_GUI_TEST:-}" ]; then \
+			echo "ERROR: xvfb-run is required for the --gui smoke test." >&2; \
+			exit 1; \
+		elif [ -z "$${DISPLAY:-}$${WAYLAND_DISPLAY:-}" ]; then \
+			echo "WARNING: Neither xvfb-run nor a display is available, skipping --gui smoke test."; \
+			exit 0; \
+		fi; \
+		log=$$(mktemp) || exit 1; \
+		"$$@" > "$$log" 2>&1; rc=$$?; \
+		cat "$$log"; \
+		grep -qx Success "$$log"; success=$$?; \
+		rm -f "$$log"; \
+		if [ $$rc -ne 0 ] || [ $$success -ne 0 ]; then \
+			echo "ERROR: the AppImage GUI did not start (exit code $$rc)." >&2; \
+			exit 1; \
+		fi; \
 	fi
 
 	@echo "* AppImage created: $(APPIMAGE_OUTPUT_PATH)"

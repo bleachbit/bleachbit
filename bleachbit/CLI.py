@@ -511,7 +511,12 @@ There is NO WARRANTY, to the extent permitted by law.
         from bleachbit.Bootstrap import check_wayland_and_root
         if check_wayland_and_root():
             sys.exit(1)
-        import bleachbit.GuiApplication
+        try:
+            import bleachbit.GuiApplication
+        except RuntimeError as e:
+            from bleachbit.GtkShim import report_gui_startup_error
+            report_gui_startup_error(e)
+            sys.exit(1)
         enable_uac = IS_WINDOWS and not options.no_uac
         app = bleachbit.GuiApplication.Bleachbit(
             uac=enable_uac, shred_paths=args, auto_exit=options.exit)
