@@ -88,11 +88,8 @@ Unlike Chromium, Opera does not support multiple profiles.
     <label>Cookies</label>
     <description>Delete cookies, which store login information, website preferences, and tracking identifiers</description>
     <action command="cookie" search="file" path="$$profile$$/Cookies"/>
-    <action command="delete" search="file" path="$$profile$$/Cookies-journal"/>
     <action command="cookie" search="file" path="$$profile$$/Network/Cookies"/>
-    <action command="delete" search="file" path="$$profile$$/Network/Cookies-journal"/>
     <action command="cookie" search="file" path="$$profile$$/Extension Cookies"/>
-    <action command="delete" search="file" path="$$profile$$/Extension Cookies-journal"/>
     <action command="delete" search="file" path="$$profile$$/TransportSecurity" os="unix"/>
     <action command="delete" search="file" path="$$profile$$/Network/TransportSecurity" os="windows"/>
     <!-- Before Opera 15 -->

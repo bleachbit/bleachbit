@@ -265,7 +265,7 @@ class FileActionProvider(ActionProvider):
 
             yield path, top
 
-    def _get_paths(self):
+    def _get_paths(self, paths=None):
         """Yield (path, top) per path found, top being the directory walked"""
 
         def top_for(path, pattern, pinned=None):
@@ -474,7 +474,9 @@ class FileActionProvider(ActionProvider):
 
         func = search_functions[self.search]
 
-        for input_path in self.paths:
+        if paths is None:
+            paths = self.paths
+        for input_path in paths:
             if self.search == 'glob' and not has_glob(input_path):
                 # TRANSLATORS: This is a lint-style warning that the CleanerML file
                 # specified a search for glob, but the path specified didn't have any
@@ -646,6 +648,23 @@ class Cookie(FileActionProvider):
     """Action to selectively clean cookies in Chromium/Mozilla browsers"""
     action_key = 'cookie'
 
+    def _delete_sqlite_sidecars(self):
+        """Find journals even when a previous cleanup removed the database."""
+        if self.search not in ('file', 'glob') or self.object_type == 'd':
+            return
+        # A filter on the database name need not match its journals.
+        if self.regex or self.nregex or self.wholeregex or self.nwholeregex:
+            return
+        # Only extend explicit SQLite database names. In particular, Safari
+        # BinaryCookies and wildcard filenames must not pick up siblings.
+        names = ('cookies.sqlite', 'Cookies', 'Extension Cookies')
+        patterns = [path + suffix for path in self.paths
+                    if os.path.basename(path) in names
+                    for suffix in ('-wal', '-shm', '-journal')]
+        for path, top in self._get_paths(patterns):
+            if os.path.isfile(path):
+                yield Command.DeleteAfter(path, path.rsplit('-', 1)[0], top=top)
+
     def get_commands(self):
         try:
             keep_list = load_keep_list()
@@ -661,6 +680,7 @@ class Cookie(FileActionProvider):
             # If nothing is being kept, use regular delete for better performance
             for path, top in self.get_paths_with_top():
                 yield Command.Delete(path, top=top)
+            yield from self._delete_sqlite_sidecars()
             return
 
         # Otherwise, clean cookies using the keep list.
