@@ -95,6 +95,42 @@ class ActionTestCase(common.BleachbitTestCase):
     _TEST_PROCESS_CMD = 'cmd.exe /c dir' if IS_WINDOWS else 'dir'
     _TEST_PROCESS_SIMPLE = '<action command="process" cmd={cmd} />'
 
+    def test_cookie_sidecars(self):
+        """Clean SQLite journals only after deleting the cookie database."""
+        from pathlib import Path
+        from bleachbit.Action import Cookie
+
+        for search, name in [('glob', 'cookies.sqlite'), ('file', 'Cookies'),
+                             ('file', 'Extension Cookies'), ('file', 'Cookies.binarycookies')]:
+            with self.subTest(name=name), mock.patch('bleachbit.Action.load_keep_list') as keep:
+                root = Path(self.mkdtemp())
+                profile = root / 'test-profile'
+                profile.mkdir()
+                database = profile / name
+                database.touch()
+                pattern = root / '*' / name if search == 'glob' else database
+                action_str = f'<action command="cookie" search="{search}" path={quoteattr(str(pattern))}/>'
+                action = Cookie(parseString(action_str).documentElement)
+                for suffix in ('wal', 'shm', 'journal', 'backup'):
+                    (profile / f'{name}-{suffix}').touch()
+                keep.return_value = {'example.org'}
+                commands = list(action.get_commands())
+                self.assertEqual(1, len(commands))
+                self.assertIsInstance(commands[0], Command.Function)
+                keep.return_value = set()
+                commands = list(action.get_commands())
+                if name.endswith('.binarycookies'):
+                    self.assertEqual(1, len(commands))
+                    continue
+                self.assertEqual(4, len(commands))
+                for cmd in commands[1:]:
+                    self.assertTrue(list(cmd.execute(False)))
+                    self.assertFalse(list(cmd.execute(True)))
+                database.unlink()
+                for cmd in action.get_commands():
+                    list(cmd.execute(True))
+                self.assertEqual([name + '-backup'], os.listdir(profile))
+
     def _test_action_str(self, action_str, expect_exists=True):
         """Parse <action> and test it"""
         try:

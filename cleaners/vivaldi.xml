@@ -64,9 +64,7 @@ Tested with Vivaldi 6.x on Windows 10/11, Linux and macOS.
     <label>Cookies</label>
     <description>Delete cookies, which store login information, website preferences, and tracking identifiers</description>
     <action command="cookie" search="file" path="$$profile$$/Cookies"/>
-    <action command="delete" search="file" path="$$profile$$/Cookies-journal"/>
     <action command="cookie" search="file" path="$$profile$$/Network/Cookies"/>
-    <action command="delete" search="file" path="$$profile$$/Network/Cookies-journal"/>
     <action command="delete" search="file" path="$$profile$$/TransportSecurity" os="unix"/>
     <action command="delete" search="file" path="$$profile$$/Network/TransportSecurity" os="windows"/>
   </option>

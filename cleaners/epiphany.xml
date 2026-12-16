@@ -26,7 +26,6 @@ later.  See the COPYING file in the top-level directory.
     <description>Delete cookies, which store login information, website preferences, and tracking identifiers</description>
     <action command="delete" search="file" path="~/.gnome2/epiphany/mozilla/epiphany/cookies.txt"/>
     <action command="cookie" search="file" path="~/.gnome2/epiphany/mozilla/epiphany/cookies.sqlite"/>
-    <action command="delete" search="file" path="~/.gnome2/epiphany/mozilla/epiphany/cookies.sqlite-journal"/>
     <action command="cookie" search="file" path="$XDG_CONFIG_HOME/epiphany/cookies.sqlite"/>
   </option>
   <option id="passwords">

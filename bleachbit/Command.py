@@ -169,12 +169,12 @@ class Delete:
         yield ret
 
 
-class DeleteRecycleBinMetadata(Delete):
+class DeleteAfter(Delete):
 
-    """Delete a recycle-bin record only after its payload has disappeared."""
+    """Delete a dependent file only after its payload has disappeared."""
 
-    def __init__(self, path, payload):
-        super().__init__(path)
+    def __init__(self, path, payload, top=None):
+        super().__init__(path, top=top)
         self.payload = payload
 
     def execute(self, really_delete):
@@ -195,6 +195,11 @@ class DeleteRecycleBinMetadata(Delete):
         except FileNotFoundError:
             return
         yield from super().execute(really_delete)
+
+
+class DeleteRecycleBinMetadata(DeleteAfter):
+
+    """Preserve the recycle-bin record until its payload is gone."""
 
 
 class Fail:
