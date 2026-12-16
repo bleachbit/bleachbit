@@ -156,6 +156,33 @@ def sanitize_root_env(env):
     return env
 
 
+def remove_appimage_env(env):
+    """Return an environment for running a host program from an AppImage.
+
+    The AppImage startup hook points the dynamic linker and GTK at the
+    bundled libraries, which can break programs of the host. Drop the path
+    entries inside the AppImage. No-op outside of an AppImage.
+    """
+    appdir = env.get('APPDIR')
+    if not appdir:
+        return env
+    ret = {}
+    for key, value in env.items():
+        # The hook forces these two, and they are not paths
+        if key in ('GDK_BACKEND', 'GTK_THEME'):
+            continue
+        entries = value.split(os.pathsep)
+        kept = [e for e in entries
+                if e != appdir and not path_startswith(e, appdir)]
+        if len(kept) < len(entries):
+            # An empty entry in LD_LIBRARY_PATH means the working directory
+            value = os.pathsep.join(e for e in kept if e)
+            if not value:
+                continue
+        ret[key] = value
+    return ret
+
+
 def sanitize_surrogates(text):
     """Replace surrogates so the text can be encoded.
 

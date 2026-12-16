@@ -32,6 +32,7 @@ from bleachbit.General import (
     get_real_username,
     makedirs,
     reject_xml_dtd,
+    remove_appimage_env,
     run_external,
     run_external_nowait,
     sanitize_root_env,
@@ -163,6 +164,31 @@ class GeneralTestCase(common.BleachbitTestCase):
                 mock.patch('pwd.getpwuid', return_value=pw_entry) as mock_getpwuid:
             self.assertEqual(get_real_username(), 'processuser')
         mock_getpwuid.assert_called_once_with(4321)
+
+    @common.skipIfWindows
+    def test_remove_appimage_env(self):
+        """Drop only what the AppImage startup hook added"""
+        appdir = '/tmp/.mount_Bleach'
+        host_env = {'HOME': '/home/u', 'PATH': '/usr/bin::/bin',
+                    'GDK_BACKEND': 'wayland', 'GTK_THEME': 'Adwaita'}
+        self.assertEqual(remove_appimage_env(host_env), host_env)
+
+        env = {'APPDIR': appdir,
+               'GDK_BACKEND': 'x11',
+               'GTK_THEME': '',
+               'GTK_DATA_PREFIX': appdir,
+               'GTK_PATH': f'{appdir}/usr/lib/gtk-3.0',
+               'GI_TYPELIB_PATH': f'{appdir}/usr/lib/girepository-1.0',
+               'LD_LIBRARY_PATH': f'{appdir}/usr/lib:',
+               'XDG_DATA_DIRS': f'{appdir}/usr/share:/usr/share:/opt/share',
+               'SIBLING': f'{appdir}2/lib',
+               'PATH': '/usr/bin::/bin',
+               'HOME': '/home/u'}
+        self.assertEqual(remove_appimage_env(env),
+                         {'XDG_DATA_DIRS': '/usr/share:/opt/share',
+                          'SIBLING': f'{appdir}2/lib',
+                          'PATH': '/usr/bin::/bin',
+                          'HOME': '/home/u'})
 
     def test_sanitize_root_env_non_root(self):
         """Not running as root: environment is returned unchanged."""

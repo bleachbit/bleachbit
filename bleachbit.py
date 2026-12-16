@@ -38,6 +38,24 @@ def _add_posix_share_to_path():
             sys.path.append('/usr/share/')
 
 
+def _report_gui_unavailable():
+    """Explain why a launch without arguments does not open the GUI
+
+    Exit when there is no terminal to show the command line help, like
+    when started from a desktop menu.
+    """
+    if os.name != 'posix' or not (
+            os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+        return
+    from bleachbit.GtkShim import get_gtk_unavailable_reason, report_gui_startup_error
+    has_terminal = any(stream and stream.isatty()
+                       for stream in (sys.stdin, sys.stdout, sys.stderr))
+    report_gui_startup_error(
+        get_gtk_unavailable_reason(), show_dialog=not has_terminal)
+    if not has_terminal:
+        sys.exit(1)
+
+
 def main():
     """Main entry point"""
     _add_posix_share_to_path()
@@ -62,6 +80,9 @@ def main():
         import bleachbit.GuiApplication
         app = bleachbit.GuiApplication.Bleachbit()
         sys.exit(app.run(sys.argv))
+
+    if 1 == len(sys.argv) and not have_gui:
+        _report_gui_unavailable()
 
     # Either CLI args were provided or no display is available
     import bleachbit.CLI

@@ -625,6 +625,28 @@ class CLITestCase(common.BleachbitTestCase):
             uac=False, shred_paths=[], auto_exit=None)
         mock_app.run.assert_called_once()
 
+    def test_process_cmd_line_gui_gtk_unavailable(self):
+        """--gui logs error, shows POSIX dialog, and exits 1 when GTK fails."""
+        import builtins
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == 'bleachbit.GuiApplication':
+                raise RuntimeError(
+                    'GTK is required but not available: GLIBC_2.43 not found')
+            return real_import(name, *args, **kwargs)
+
+        with patch('bleachbit.Bootstrap.check_wayland_and_root', return_value=False), \
+                patch('bleachbit.GtkShim.show_posix_error_dialog') as mock_dialog, \
+                patch('builtins.__import__', side_effect=fake_import), \
+                patch('sys.argv', ['bleachbit', '--gui']):
+            with self.assertRaises(SystemExit) as cm:
+                process_cmd_line()
+            self.assertEqual(cm.exception.code, 1)
+        mock_dialog.assert_called_once()
+        self.assertEqual(mock_dialog.call_args[0][0], 'BleachBit')
+        self.assertIn('GLIBC_2.43 not found', mock_dialog.call_args[0][1])
+
     def test_process_cmd_line_no_command(self):
         """Unit test for process_cmd_line() with no command"""
         # Reminder: When GUI is available and there are no arguments, then
@@ -739,6 +761,47 @@ class CLITestCase(common.BleachbitTestCase):
             os.environ.pop('APPDIR', None)
             launcher_globals['_add_posix_share_to_path']()
             self.assertEqual(sys.path, [os.path.join(prefix, 'share')])
+
+    @common.skipIfWindows
+    def test_launcher_gui_unavailable(self):
+        """Without arguments, the launcher explains why there is no GUI"""
+        main = runpy.run_path('bleachbit.py', run_name='launcher')['main']
+        reason = 'GLIBC_2.43 not found'
+        # environment, has terminal, expect log, expect dialog and exit code 1
+        tests = (({'DISPLAY': ':0'}, False, True, True),
+                 ({'WAYLAND_DISPLAY': 'wayland-0'}, False, True, True),
+                 ({'DISPLAY': ':0'}, True, True, False),
+                 ({}, False, False, False),
+                 ({}, True, False, False))
+        for env, has_terminal, expect_log, expect_dialog in tests:
+            stream = MagicMock()
+            stream.isatty.return_value = has_terminal
+            with self.subTest(env=env, has_terminal=has_terminal), \
+                    patch.dict(os.environ, env), \
+                    patch('sys.argv', ['bleachbit']), \
+                    patch('sys.stdin', stream), \
+                    patch('sys.stdout', stream), \
+                    patch('sys.stderr', stream), \
+                    patch('bleachbit.Bootstrap.bootstrap'), \
+                    patch('bleachbit.GtkShim.is_gtk_available', return_value=False), \
+                    patch('bleachbit.GtkShim.get_gtk_unavailable_reason', return_value=reason), \
+                    patch('bleachbit.GtkShim.logger.error') as mock_error, \
+                    patch('bleachbit.GtkShim.show_posix_error_dialog') as mock_dialog, \
+                    patch('bleachbit.CLI.process_cmd_line') as mock_cli:
+                for var in {'DISPLAY', 'WAYLAND_DISPLAY'} - set(env):
+                    os.environ.pop(var, None)
+                if expect_dialog:
+                    with self.assertRaises(SystemExit) as cm:
+                        main()
+                    self.assertEqual(cm.exception.code, 1)
+                    self.assertIn(reason, mock_dialog.call_args[0][1])
+                    mock_cli.assert_not_called()
+                else:
+                    main()
+                    self.assertEqual(sys.argv, ['bleachbit', '--help'])
+                    mock_dialog.assert_not_called()
+                    mock_cli.assert_called_once_with()
+                self.assertEqual(mock_error.called, expect_log)
 
     @pytest.mark.xdist_group('gui')
     @common.skipUnlessWindows
