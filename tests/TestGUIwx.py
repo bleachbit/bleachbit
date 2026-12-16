@@ -667,6 +667,28 @@ class GUIwxTestCase(common.BleachbitTestCase):
         # After loading, the option can be checked again.
         self.assertTrue(frame._allow_enable(BROWSER1_ID, 'cookies'))
 
+    def test_select_safe_preserves_selection_during_cleaner_reload(self):
+        """Select safe keeps the existing checks while enabling is blocked."""
+        frame = self.frame
+        module = self.MainFrameModule
+        model = module._CleanerTreeModel()
+        model.set_data([(
+            BROWSER1_ID, 'Fauxfox', [('cache', 'Cache'), ('cookies', 'Cookies')]
+        )])
+        options.set_tree(BROWSER1_ID, 'cookies', True)
+        self.addCleanup(options.set_tree, BROWSER1_ID, 'cookies', False)
+
+        with mock.patch.object(frame, '_tree_model', model), \
+                mock.patch.object(frame, '_loader_thread', object()), \
+                mock.patch.object(frame, 'show_infobar') as notice, \
+                mock.patch.object(frame, 'SetStatusText') as status:
+            frame._on_select_safe(None)
+            self.assertEqual(
+                {BROWSER1_ID: ['cookies']}, frame._collect_operations())
+            notice.assert_called_once_with(
+                module._('Loading native cleaners\u2026'))
+            status.assert_not_called()
+
     def test_preferences_dependent_options(self):
         """Sub-options follow the option they depend on, as in GTK."""
         prefs = self.PreferencesModule

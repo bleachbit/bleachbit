@@ -975,6 +975,10 @@ class MainFrame(wx.Frame):
 
     def _on_select_safe(self, _evt):
         """Check only low-risk options; uncheck everything else."""
+        if self._loader_thread is not None:
+            self.show_infobar(_('Loading native cleaners\u2026'))
+            return
+
         def is_safe(cid, oid, label):
             # An option with a warning is not low-risk, whatever its name.
             cleaner = backends.get(cid)
