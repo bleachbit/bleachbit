@@ -70,6 +70,7 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="glob" path="~/.mozilla/seamonkey/*.default/downloads.sqlite"/>
     <action command="delete" search="glob" path="$APPDATA\Mozilla\SeaMonkey\Profiles\*\downloads.sqlite"/>
     <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/downloads.sqlite" os="macos"/>
+    <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/downloads.json" os="macos"/>
   </option>
   <option id="history">
     <label>History</label>
@@ -80,6 +81,13 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="glob" path="$APPDATA\Mozilla\SeaMonkey\Profiles\*\urlbarhistory.sqlite"/>
     <action command="delete" search="glob" path="$APPDATA\Mozilla\SeaMonkey\Profiles\*\sessionstore.bak"/>
     <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/urlbarhistory.sqlite" os="macos"/>
+    <action command="mozilla.url.history" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/places.sqlite" os="macos"/>
+    <action command="mozilla.favicons" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/favicons.sqlite" os="macos"/>
+  </option>
+  <option id="session">
+    <label>Session</label>
+    <description>Previously open tabs and windows</description>
     <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/sessionstore.bak" os="macos"/>
+    <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/sessionstore.json" os="macos"/>
   </option>
 </cleaner>
