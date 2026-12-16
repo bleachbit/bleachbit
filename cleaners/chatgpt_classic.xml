@@ -8,10 +8,10 @@ This work is licensed under the terms of the GNU GPL, version 3 or
 later.  See the COPYING file in the top-level directory.
 
 -->
-<cleaner id="chatgpt">
-  <label>ChatGPT</label>
-  <description translators="Label for ChatGPT desktop app">AI assistant</description>
-  <running type="exe" os="macos" same_user="true">ChatGPT</running>
+<cleaner id="chatgpt_classic" os="macos">
+  <label>ChatGPT Classic</label>
+  <description translators="Description of the ChatGPT Classic desktop app">AI assistant</description>
+  <running type="exe" os="macos" same_user="true">ChatGPT Classic</running>
   <option id="cache">
     <label>Cache</label>
     <description>Delete the cache</description>
@@ -20,8 +20,8 @@ later.  See the COPYING file in the top-level directory.
   </option>
   <option id="session">
     <label>Local conversation cache</label>
-    <description>Delete the local copy of conversations, drafts, and custom GPTs</description>
-    <warning>Conversations are re-downloaded from your account the next time you open them, which requires an internet connection</warning>
+    <description>Delete the local copy of conversations, drafts, custom GPTs, and pinned items</description>
+    <warning>Conversations are re-downloaded from your account the next time you open them, which requires an internet connection. Drafts, custom GPTs, and pinned items that are stored only on this computer may be lost</warning>
     <action command="delete" search="walk.all" path="~/Library/Application Support/com.openai.chat/conversations-v3-*/" os="macos"/>
     <action command="delete" search="walk.all" path="~/Library/Application Support/com.openai.chat/drafts-v2-*/" os="macos"/>
     <action command="delete" search="walk.all" path="~/Library/Application Support/com.openai.chat/gizmos-*/" os="macos"/>
