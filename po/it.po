@@ -6,11 +6,10 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-11-17 18:51+0000\n"
-"Last-Translator: Pierfrancesco Passerini "
-"<passero@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-18 05:41+0000\n"
+"Last-Translator: bovirus <bovirus@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Italian <https://hosted.weblate.org/projects/bleachbit/main/"
 "it/>\n"
 "Language: it\n"
@@ -18,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2021-06-15 14:24+0000\n"
 
 #. Cleaner description: the category of application.
@@ -1396,6 +1395,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"Scansione collegamento a questa cartella saltata durante l'esecuzione come "
+"amministratore: %s\n"
+"Esegui BleachBit senza privilegi di amministratore o seleziona la cartella a "
+"cui punta il collegamento."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1948,6 +1951,8 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"Impossibile ripristinare il nome originale della cartella dopo "
+"l'eliminazione non riuscita. La cartella ora si trova in: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2024,6 +2029,9 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"Saltata distruzione delle impostazioni perché questo percorso è un "
+"collegamento a una cartella: %s\n"
+"Riavvia BleachBit senza privilegi di amministratore e riprova."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2392,8 +2400,8 @@ msgstr "Deseleziona tutto"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%(selected)d di %(total)d cookie conservato (%(visible)d visiible)"
+msgstr[1] "%(selected)d di %(total)d cookie conservati (%(visible)d visibili)"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2401,8 +2409,8 @@ msgstr[1] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%(selected)d di %(total)d conservato"
+msgstr[1] "%(selected)d di %(total)d conservati"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
@@ -2920,7 +2928,7 @@ msgstr ""
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "Impossibile leggere le impostazioni"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2943,31 +2951,50 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"BleachBit non è riuscito a leggere il file delle impostazioni, quindi la "
+"pulizia è sospesa.\n"
+"\n"
+"Se hai aggiunto file o cartelle all'elenco conservazione (elementi da non "
+"eliminare mai), la pulizia ora potrebbe eliminarli. Se non hai mai impostato "
+"un elenco conservazione, questo avviso non si applica al tuo caso.\n"
+"\n"
+"Per rinominare il file delle impostazioni attuali e ripristinare le "
+"impostazioni predefinite seleziona \"Ripristina impostazioni\". Questo non "
+"avvia la pulizia.\n"
+"\n"
+"Per consentire la pulizia per questa sessione senza ripristinare le "
+"impostazioni seleziona \"Pulisci per ora\". Alle impostazioni che non è "
+"stato possibile leggere si applicano si applicano le impostazioni "
+"predefinite. Se dopo aver riavviato BleachBit il file è ancora illeggibile, "
+"questo avviso verrà visualizzato la prossima volta che proverai a pulire.\n"
+"\n"
+"Se ripari tu stesso il file delle impostazioni, per caricarlo riavvia "
+"BleachBit."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_Ripristina impostazioni"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "_Pulisci per ora"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "Impossibile ripristinare le impostazioni: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr ""
+msgstr "Dopo il ripristino impossibile leggere il file delle impostazioni: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -2977,12 +3004,15 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"Le impostazioni sono state ripristinate ai valori predefiniti. Il file delle "
+"impostazioni precedenti è stato rinominato in:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "Le impostazioni sono state ripristinate ai valori predefiniti."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3514,6 +3544,9 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"La pulizia non è stata avviata perché non è stato possibile leggere il file "
+"delle impostazioni: %(error)s\n"
+"Per ripristinare le impostazioni, rinomina o elimina questo file: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3532,6 +3565,9 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"Eliminazione di %s saltata perché non è stato possibile verificare il "
+"percorso della cartella. Se il percorso include un collegamento a una "
+"cartella, usa il percorso dell'elemento nella cartella destinazione."
 
 #: ../bleachbit/Worker.py
 #, python-format
