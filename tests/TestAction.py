@@ -14,6 +14,7 @@ import itertools
 import logging
 import ntpath
 import os
+import posixpath
 import shutil
 import sys
 import tempfile
@@ -26,7 +27,7 @@ from xml.sax.saxutils import quoteattr
 
 # first party imports
 from bleachbit import IS_WINDOWS, IS_POSIX, IS_LINUX, FS_CASE_SENSITIVE, logger
-from bleachbit.Action import ActionProvider, ChromeOrphanedFrameworkVersions, Command, Delete, Process, has_glob, expand_multi_var
+from bleachbit.Action import ActionProvider, ChromeOrphanedFrameworkVersions, Command, Delete, Process, has_empty_home, has_empty_var, has_glob, expand_multi_var
 from bleachbit.CleanerML import CleanerML
 from bleachbit import FileUtilities
 from bleachbit.FileUtilities import close_delete_parent_lock
@@ -274,7 +275,7 @@ class ActionTestCase(common.BleachbitTestCase):
         self.assertEqual(expected, action.paths)
 
     def test_unresolved_var_paths(self):
-        """Paths an unset variable leaves relative or with a $$var$$ are skipped"""
+        """Paths with an unset or empty variable or a $$var$$ left are skipped"""
         kept = os.path.join(self.tempdir, '$Recycle.Bin', 'foo')
         cases = (
             ('$BLEACHBIT_TEST_UNSET/foo', None, []),
@@ -283,6 +284,11 @@ class ActionTestCase(common.BleachbitTestCase):
             ('$$profile$$/foo', {'profile': []}, []),
             ('~/$$profile$$/foo', {'profile': []}, []),
             ('$BLEACHBIT_TEST_EMPTY', None, []),
+            ('$BLEACHBIT_TEST_EMPTY/foo', None, []),
+            ('${BLEACHBIT_TEST_EMPTY}/foo', None, []),
+            ('%BLEACHBIT_TEST_EMPTY%/foo', None, []),
+            (os.path.join(self.tempdir, '$BLEACHBIT_TEST_EMPTY', 'foo'),
+             None, []),
             # no path at all keeps its meaning, the home folder for deep scan
             ('', None, ['']),
             (kept, None, [kept]),
@@ -331,6 +337,83 @@ class ActionTestCase(common.BleachbitTestCase):
         action = Delete(action_node)
         roots = [root for (root, _search) in action.get_deep_scan()]
         self.assertEqual([''], roots)
+
+    def test_has_empty_var(self):
+        """has_empty_var() reads variables the way expandvars() does"""
+        cases = (
+            # ntpath: quoted spans, %% and $$ are literal
+            (True, r'C:\base\%%<S>%<E>%\cache', True),
+            (True, r"C:\base\'%<E>%'\cache", False),
+            (True, r'%<S>%%<E>%\x', True),
+            (True, r'%%<E>%%\x', False),
+            (True, r'$$<E>\x', False),
+            (True, r'${<E>}\x', True),
+            (True, r'$<E>-x\x', False),
+            (True, r'C:\x\%<E>%\y', True),
+            (True, r'%<S>%\x', False),
+            # posixpath: no %var%, and a name stops at -
+            (False, '$<E>/foo', True),
+            (False, '${<E>}/foo', True),
+            (False, '/opt/$<E>-x', True),
+            (False, '$$<E>', True),
+            (False, '%<E>%/foo', False),
+            (False, '$<S>/foo', False),
+        )
+        with common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''), \
+                common.set_temporary_env('BLEACHBIT_TEST_SET', 'x'):
+            for nt, path, expected in cases:
+                path = path.replace('<E>', 'BLEACHBIT_TEST_EMPTY').replace(
+                    '<S>', 'BLEACHBIT_TEST_SET')
+                with self.subTest(nt=nt, path=path):
+                    self.assertEqual(expected, has_empty_var(path, nt=nt))
+
+    def test_has_empty_var_same_as_expandvars(self):
+        """has_empty_var() agrees with expandvars() of the running Python"""
+        paths = ('$<E>/x', '${<E>}/x', '%<E>%/x', '$<E>-x', '$$<E>/x',
+                 '%%<E>%%/x', "'$<E>'/x", '${<E>/x', '%<E>/x',
+                 # Python point releases differ on these
+                 '/tmp/${a/$<E>/x', '/tmp/${a/$<E>/${<E>}/x')
+        for nt, expandvars in ((True, ntpath.expandvars),
+                               (False, posixpath.expandvars)):
+            for name, path in itertools.product(
+                    ('BLEACHBIT_TEST_EMPTY', '$'), paths):
+                path = path.replace('<E>', name)
+                with self.subTest(nt=nt, path=path):
+                    with common.set_temporary_env(name, ''):
+                        empty = expandvars(path)
+                        result = has_empty_var(path, nt=nt)
+                    with common.set_temporary_env(name, 'x'):
+                        self.assertEqual(expandvars(path) != empty, result)
+
+    def test_has_empty_home_same_as_expanduser(self):
+        """has_empty_home() agrees with expanduser() of the running Python"""
+        for nt, name, expanduser in (
+                (True, 'USERPROFILE', ntpath.expanduser),
+                (False, 'HOME', posixpath.expanduser)):
+            for path in ('~', '~/x', '/a/~/x', '$HOME/x', 'x', ''):
+                with self.subTest(nt=nt, path=path):
+                    with common.set_temporary_env(name, ''):
+                        empty = expanduser(path)
+                        result = has_empty_home(path, nt=nt)
+                    with common.set_temporary_env(name, '/home/x'):
+                        self.assertEqual(expanduser(path) != empty, result)
+        with common.set_temporary_env('HOME', ''):
+            self.assertFalse(has_empty_home('~root/x', nt=False))
+        with common.set_temporary_env('USERPROFILE', None), \
+                common.set_temporary_env('HOMEPATH', ''):
+            self.assertTrue(has_empty_home('~\\x', nt=True))
+
+    def test_empty_home_paths(self):
+        """Paths below an empty home folder are skipped"""
+        home = 'USERPROFILE' if IS_WINDOWS else 'HOME'
+        with common.set_temporary_env(home, ''), \
+                common.set_temporary_env('BLEACHBIT_TEST_HOME', '~'):
+            for path in ('~', '~/*', '~/foo', '$BLEACHBIT_TEST_HOME/foo'):
+                with self.subTest(path=path):
+                    action = Delete(parseString(
+                        '<action command="delete" search="glob" '
+                        f'path={quoteattr(path)} />').firstChild)
+                    self.assertEqual([], action.paths)
 
     def test_has_glob(self):
         """Unit test for function has_glob()"""

@@ -8,6 +8,7 @@
 Test cases for module Winapp
 """
 
+import ntpath
 import os
 import re
 import shutil
@@ -21,6 +22,7 @@ from tests.common import pytest
 
 from tests import common
 import bleachbit
+from bleachbit.Action import has_empty_var
 from bleachbit.Winapp import Winapp, detectos, detect_file, fnmatch_translate, list_winapp_files, load_cleaners, section2option, winapp_expand_vars
 from bleachbit.Windows import detect_registry_key, parse_windows_build
 from bleachbit import IS_WINDOWS, logger
@@ -216,6 +218,24 @@ class WinappTestCase(common.BleachbitTestCase):
             with mock.patch('os.path.expandvars', side_effect=expandvars):
                 self.assertEqual(
                     expected, winapp_expand_vars(r'%ProgramFiles%\Foo'))
+
+    def test_winapp_expand_vars_skip_empty(self):
+        """skip_empty leaves out only the candidate whose variable is empty"""
+        tests = (
+            ('', r'C:\W', [r'C:\W\Foo']),
+            (r'C:\P', '', [r'C:\P\Foo']),
+            (r'C:\P', r'C:\W', [r'C:\P\Foo', r'C:\W\Foo']),
+        )
+        for program_files, program_w6432, expected in tests:
+            with self.subTest(program_files=program_files,
+                              program_w6432=program_w6432), \
+                    common.set_temporary_env('ProgramFiles', program_files), \
+                    common.set_temporary_env('ProgramW6432', program_w6432), \
+                    mock.patch('os.path.expandvars', ntpath.expandvars), \
+                    mock.patch('bleachbit.Winapp.has_empty_var',
+                               lambda p: has_empty_var(p, nt=True)):
+                self.assertEqual(expected, winapp_expand_vars(
+                    r'%ProgramFiles%\Foo', skip_empty=True))
 
     @common.skipUnlessWindows
     def test_detect_file(self):
@@ -720,6 +740,18 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
         delete_path = actions['Delete'][0].paths[0]
         self.assertIn('a\tb', delete_path)
 
+    def test_filekey_empty_var(self):
+        """A FileKey with an empty variable is skipped, not cut to the root"""
+        with common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''):
+            actions = self._build_actions(
+                'FileKey1=$BLEACHBIT_TEST_EMPTY|*.*|RECURSE\n'
+                f'FileKey2={self.tempdir}\\$BLEACHBIT_TEST_EMPTY\\a|*.log\n'
+                f'FileKey3={self.tempdir}|*.log\n', 'winapp2-emptyvar')
+
+        paths = [action.paths for action in actions['Delete']]
+        self.assertEqual(
+            [[os.path.normpath(os.path.join(self.tempdir, '*.log'))]], paths)
+
     def test_detect_probed_once_per_key(self):
         """A Detect key repeated across sections is probed once per load"""
         self.ini_fn = self.mkstemp(suffix='.ini', prefix='winapp2-detectcache')
@@ -785,6 +817,31 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
                           'bleachbit-test-personal.tmp'],
                          sorted(os.path.basename(a.paths[0])
                                 for (_o, a) in cleaner.actions))
+
+    def test_load_cleaners_personal_wins_without_actions(self):
+        """A personal section wins even when all its FileKeys are skipped"""
+        ini_dir = self.mkdtemp()
+        personal = self.write_file(
+            os.path.join(ini_dir, 'winapp2-personal.ini'),
+            text='[SharedApp *]\nLangSecRef=3021\n'
+            'FileKey1=$BLEACHBIT_TEST_EMPTY|bleachbit-test-personal.tmp\n')
+        system = self.write_file(
+            os.path.join(ini_dir, 'winapp2-system.ini'),
+            text='[SharedApp *]\nLangSecRef=3021\n'
+            f'FileKey1={self.tempdir}|bleachbit-test-system.tmp\n'
+            '[OldApp *]\nLangSecRef=3021\n'
+            f'FileKey1={self.tempdir}|bleachbit-test-old.tmp\n')
+
+        with mock.patch('bleachbit.Winapp.list_winapp_files',
+                        return_value=[personal, system]), \
+                common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''), \
+                mock.patch.dict('bleachbit.Cleaner.backends'):
+            list(load_cleaners())
+            cleaner = bleachbit.Cleaner.backends['winapp2_applications']
+
+        self.assertEqual([('oldapp', 'bleachbit-test-old.tmp')],
+                         [(o, os.path.basename(a.paths[0]))
+                          for (o, a) in cleaner.actions])
 
     def test_load_cleaners_keeps_option_ids_across_files(self):
         """A section in both winapp2.ini files keeps its option id"""
