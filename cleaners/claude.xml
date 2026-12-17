@@ -10,7 +10,7 @@ later.  See the COPYING file in the top-level directory.
 -->
 <cleaner id="claude">
   <label>Claude</label>
-  <description translators="Label for Claude coding assistant">AI assistant</description>
+  <description translators="AI stands for artificial intelligence. Used for Claude, ChatGPT, and the Docker assistant.">AI assistant</description>
   <running type="exe" os="windows">Claude.exe</running>
   <running type="exe" os="unix">claude</running>
   <option id="backup">
