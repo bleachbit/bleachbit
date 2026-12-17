@@ -752,6 +752,16 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
         self.assertEqual(
             [[os.path.normpath(os.path.join(self.tempdir, '*.log'))]], paths)
 
+    def test_filekey_empty_folder(self):
+        """A FileKey without a folder is skipped, not cut to the root"""
+        actions = self._build_actions(
+            'FileKey1=|*.*|RECURSE\n'
+            f'FileKey2={self.tempdir}|*.log\n', 'winapp2-emptyfolder')
+
+        paths = [action.paths for action in actions['Delete']]
+        self.assertEqual(
+            [[os.path.normpath(os.path.join(self.tempdir, '*.log'))]], paths)
+
     def test_detect_probed_once_per_key(self):
         """A Detect key repeated across sections is probed once per load"""
         self.ini_fn = self.mkstemp(suffix='.ini', prefix='winapp2-detectcache')

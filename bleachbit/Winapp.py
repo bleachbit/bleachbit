@@ -570,6 +570,8 @@ class Winapp:
             ini_section, ini_option).strip().split('|')
         # Expanded here, so Action can no longer see an empty variable
         dirnames = winapp_expand_vars(elements.pop(0), skip_empty=True)
+        # An empty folder would become the root below
+        dirnames = [dirname for dirname in dirnames if dirname]
         filenames = ""
         if elements:
             filenames = elements.pop(0)
