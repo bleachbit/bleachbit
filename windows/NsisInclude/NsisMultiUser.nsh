@@ -743,6 +743,7 @@ RequestExecutionLevel user ; will ask elevation only if necessary
 		!endif
 		nsDialogs::Create 1018
 		Pop $MultiUser.InstallModePage
+		nsDialogs::SetRTL $(^RTL)
 
 		; default was MULTIUSER_TEXT_INSTALLMODE_TITLE "Choose Users"
 		!if "${UNINSTALLER_FUNCPREFIX}" == ""
