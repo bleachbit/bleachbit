@@ -33,11 +33,36 @@ logger = logging.getLogger(__name__)
 
 _GLOB_CHARS_RE = re.compile(r'[?*\[\]]')
 _MULTI_VAR_RE = re.compile(r'\$\$[^$/\\]+\$\$')
+# The tokens of ntpath.expandvars(): a quoted span, %%, %var%, $$, $var, ${var}
+_NT_VAR_RE = re.compile(
+    r"'[^']*'?|%(%|[^%]*%?)|\$(\$|[-\w]+|\{[^}]*\}?)", re.ASCII)
+# The tokens of posixpath.expandvars() in older Pythons, a superset of newer ones
+_POSIX_VAR_RE = re.compile(r'\$(\w+|\{[^}]*\})', re.ASCII)
 
 
 def has_glob(s):
     """Checks whether the string contains any glob characters"""
     return _GLOB_CHARS_RE.search(s) is not None
+
+
+def has_empty_var(path, nt=IS_WINDOWS):
+    """Whether os.path.expandvars() reads a set but empty variable in path"""
+    if '$' not in path and '%' not in path:
+        return False
+    for token in (_NT_VAR_RE if nt else _POSIX_VAR_RE).findall(path):
+        percent, name = token if nt else ('', token)
+        if percent:
+            # %% is a literal %, and %var needs its closing %
+            if percent == '%' or percent[-1] != '%':
+                continue
+            name = percent[:-1]
+        elif name[:1] == '{':
+            if name[-1] != '}':
+                continue
+            name = name[1:-1]
+        if name and name != '$' and os.environ.get(name) == '':
+            return True
+    return False
 
 
 def expand_multi_var(s, variables):
@@ -186,6 +211,11 @@ class FileActionProvider(ActionProvider):
             else:
                 paths = (path2, )
             for path3 in paths:
+                # An empty variable turns $FOO/cache into /cache
+                if has_empty_var(path3):
+                    logger.debug('Skipping path with an empty variable: %s',
+                                 path3)
+                    continue
                 path3 = os.path.expanduser(os.path.expandvars(path3))
                 # An unset variable leaves a relative path, which would
                 # resolve against the working directory

@@ -26,7 +26,7 @@ from xml.sax.saxutils import quoteattr
 
 # first party imports
 from bleachbit import IS_WINDOWS, IS_POSIX, IS_LINUX, FS_CASE_SENSITIVE, logger
-from bleachbit.Action import ActionProvider, ChromeOrphanedFrameworkVersions, Command, Delete, Process, has_glob, expand_multi_var
+from bleachbit.Action import ActionProvider, ChromeOrphanedFrameworkVersions, Command, Delete, Process, has_empty_var, has_glob, expand_multi_var
 from bleachbit.CleanerML import CleanerML
 from bleachbit import FileUtilities
 from bleachbit.FileUtilities import close_delete_parent_lock
@@ -274,7 +274,7 @@ class ActionTestCase(common.BleachbitTestCase):
         self.assertEqual(expected, action.paths)
 
     def test_unresolved_var_paths(self):
-        """Paths an unset variable leaves relative or with a $$var$$ are skipped"""
+        """Paths with an unset or empty variable or a $$var$$ left are skipped"""
         kept = os.path.join(self.tempdir, '$Recycle.Bin', 'foo')
         cases = (
             ('$BLEACHBIT_TEST_UNSET/foo', None, []),
@@ -283,6 +283,11 @@ class ActionTestCase(common.BleachbitTestCase):
             ('$$profile$$/foo', {'profile': []}, []),
             ('~/$$profile$$/foo', {'profile': []}, []),
             ('$BLEACHBIT_TEST_EMPTY', None, []),
+            ('$BLEACHBIT_TEST_EMPTY/foo', None, []),
+            ('${BLEACHBIT_TEST_EMPTY}/foo', None, []),
+            ('%BLEACHBIT_TEST_EMPTY%/foo', None, []),
+            (os.path.join(self.tempdir, '$BLEACHBIT_TEST_EMPTY', 'foo'),
+             None, []),
             # no path at all keeps its meaning, the home folder for deep scan
             ('', None, ['']),
             (kept, None, [kept]),
@@ -331,6 +336,35 @@ class ActionTestCase(common.BleachbitTestCase):
         action = Delete(action_node)
         roots = [root for (root, _search) in action.get_deep_scan()]
         self.assertEqual([''], roots)
+
+    def test_has_empty_var(self):
+        """has_empty_var() reads variables the way expandvars() does"""
+        cases = (
+            # ntpath: quoted spans, %% and $$ are literal
+            (True, r'C:\base\%%<S>%<E>%\cache', True),
+            (True, r"C:\base\'%<E>%'\cache", False),
+            (True, r'%<S>%%<E>%\x', True),
+            (True, r'%%<E>%%\x', False),
+            (True, r'$$<E>\x', False),
+            (True, r'${<E>}\x', True),
+            (True, r'$<E>-x\x', False),
+            (True, r'C:\x\%<E>%\y', True),
+            (True, r'%<S>%\x', False),
+            # posixpath: no %var%, and a name stops at -
+            (False, '$<E>/foo', True),
+            (False, '${<E>}/foo', True),
+            (False, '/opt/$<E>-x', True),
+            (False, '$$<E>', True),
+            (False, '%<E>%/foo', False),
+            (False, '$<S>/foo', False),
+        )
+        with common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''), \
+                common.set_temporary_env('BLEACHBIT_TEST_SET', 'x'):
+            for nt, path, expected in cases:
+                path = path.replace('<E>', 'BLEACHBIT_TEST_EMPTY').replace(
+                    '<S>', 'BLEACHBIT_TEST_SET')
+                with self.subTest(nt=nt, path=path):
+                    self.assertEqual(expected, has_empty_var(path, nt=nt))
 
     def test_has_glob(self):
         """Unit test for function has_glob()"""
