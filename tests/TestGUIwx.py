@@ -34,6 +34,7 @@ BROWSER2_ID = '_pseudromium'
 
 
 @unittest.skipUnless(HAVE_WX, 'requires wxPython')
+@common.pytest.mark.no_xdist
 class GUIwxTestCase(common.BleachbitTestCase):
     app = None
     frame = None
@@ -108,11 +109,15 @@ class GUIwxTestCase(common.BleachbitTestCase):
     def _wait_for_loader(self):
         """Wait for the cleaner loader and run its completion callback.
 
-        The loader posts ``_on_loader_done`` with ``wx.CallAfter``, so
-        the thread can finish while that callback is still queued and
+        Starting the loader is itself queued with ``wx.CallAfter``, so
+        drain pending events first: in a test run without the smoke
+        test, it may not have started yet.  The loader posts
+        ``_on_loader_done`` with ``wx.CallAfter`` too, so the thread can
+        finish while that callback is still queued and
         ``_loader_thread`` is still set.  ``_start_worker`` then returns
         early, so join the thread first and drain the events after.
         """
+        self.app.ProcessPendingEvents()
         loader = getattr(self.frame, '_loader_thread', None)
         if loader is None:
             return
