@@ -233,16 +233,16 @@ class CookieManagerPane(Gtk.Box):
         selected = sum(1 for row in self.cookie_store if row[0])
         visible = sum(1 for _row in self.cookie_filter)
         if visible < total:
-            # TRANSLATORS: %(selected)d is the count of selected cookies,
-            # %(total)d is the total count, %(visible)d is the visible count
             self.stat_label.set_text(
+                # TRANSLATORS: %(selected)d is the count of selected cookies,
+                # %(total)d is the total count, %(visible)d is the visible count
                 _n("%(selected)d of %(total)d cookie kept (%(visible)d visible)",
                    "%(selected)d of %(total)d cookies kept (%(visible)d visible)",
                    selected) % {'selected': selected, 'total': total, 'visible': visible})
         else:
-            # TRANSLATORS: %(selected)d is the count of selected cookies,
-            # %(total)d is the total count
             self.stat_label.set_text(
+                # TRANSLATORS: %(selected)d is the count of selected cookies,
+                # %(total)d is the total count
                 _n("%(selected)d of %(total)d cookie kept",
                    "%(selected)d of %(total)d cookies kept",
                    selected) % {'selected': selected, 'total': total})

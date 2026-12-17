@@ -2,6 +2,7 @@ APP = bleachbit
 POFILES = $(wildcard *.po)
 MOFILES = $(patsubst %.po,%.mo,$(POFILES))
 PY_SRC = $(wildcard ../bleachbit/*.py)
+PY_KEYWORDS = --keyword="_n:1,2" --keyword="_p:1c,2"
 UI_SRC = ../share/app-menu.ui
 SRC = $(PY_SRC) $(UI_SRC)
 POTFILE = $(APP).pot
@@ -67,7 +68,7 @@ $(POTFILE): $(SRC) cleanerml.pot desktop.pot metainfo.pot nsis.pot require-gette
 	xgettext -o $(POTFILE) \
 		--join-existing \
 		--add-comments=TRANSLATORS \
-		--keyword="_p:1c,2" \
+		$(PY_KEYWORDS) \
 		--default-domain=$(APP) \
 		--package-name=$(APP) \
 		--add-location=file \
@@ -142,6 +143,10 @@ install: $(MOFILES)
 	done
 
 tests: require-gettext
+	@echo "* Checking Python plural extraction"
+	@echo '_n("cookie", "cookies", count)' | \
+		xgettext --language=Python $(PY_KEYWORDS) -o - - | \
+		grep -Fxq 'msgid_plural "cookies"'
 	@echo "* Checking .po files with msgfmt --check"
 	@# msgfmt has no option to make warnings fatal, so fail on any output
 	@rc=0; \
