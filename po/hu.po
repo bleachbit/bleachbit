@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
+"Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
 "PO-Revision-Date: 2026-12-12 06:51+0000\n"
 "Last-Translator: Ghost of Sparta <makesocialfoss32@keemail.me>\n"
@@ -2413,6 +2413,24 @@ msgstr "Összes kijelölése"
 msgid "Deselect All"
 msgstr "Összes kijelölés megszüntetése"
 
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count, %(visible)d is the visible count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
+msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept"
+msgid_plural "%(selected)d of %(total)d cookies kept"
+msgstr[0] ""
+msgstr[1] ""
+
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
 #. "Loading" is a present participle (ongoing action).
@@ -3542,8 +3560,8 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
-"A tisztítás nem indult el, mert a beállításfájl beolvasása nem sikerült: %"
-"(error)s\n"
+"A tisztítás nem indult el, mert a beállításfájl beolvasása nem sikerült: "
+"%(error)s\n"
 "A beállítások visszaállításához nevezze át vagy törölje ezt a fájlt: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword

@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
+"Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
 "PO-Revision-Date: 2026-12-12 06:51+0000\n"
 "Last-Translator: Priit Jõerüüt <jrthwlate@users.noreply.hosted.weblate.org>\n"
@@ -2375,6 +2375,24 @@ msgstr "Vali kõik"
 msgid "Deselect All"
 msgstr "Eemalda kogu valik"
 
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count, %(visible)d is the visible count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
+msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept"
+msgid_plural "%(selected)d of %(total)d cookies kept"
+msgstr[0] ""
+msgstr[1] ""
+
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
 #. "Loading" is a present participle (ongoing action).
@@ -3476,10 +3494,10 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
-"Puhastamine ei alanud, kuna seadistuste faili lugemine ei õnnestunud: %"
-"(error)s\n"
-"Seadistuste lähtestamiseks anna sellele failile uus nimi või kustuta see: %"
-"(file)s"
+"Puhastamine ei alanud, kuna seadistuste faili lugemine ei õnnestunud: "
+"%(error)s\n"
+"Seadistuste lähtestamiseks anna sellele failile uus nimi või kustuta see: "
+"%(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or

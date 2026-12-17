@@ -2257,6 +2257,24 @@ msgstr ""
 msgid "Deselect All"
 msgstr ""
 
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count, %(visible)d is the visible count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
+msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept"
+msgid_plural "%(selected)d of %(total)d cookies kept"
+msgstr[0] ""
+msgstr[1] ""
+
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
 #. "Loading" is a present participle (ongoing action).

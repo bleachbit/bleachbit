@@ -6,12 +6,12 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
+"Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
 "PO-Revision-Date: 2026-12-12 21:09+0000\n"
 "Last-Translator: Baurzhan Muftakhidinov <baurthefirst@gmail.com>\n"
-"Language-Team: Kazakh <https://hosted.weblate.org/projects/bleachbit/main/"
-"kk/>\n"
+"Language-Team: Kazakh <https://hosted.weblate.org/projects/bleachbit/main/kk/"
+">\n"
 "Language: kk\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -2337,8 +2337,8 @@ msgid ""
 "Only cookies are preserved. Site data is always deleted. <a "
 "href='{url}'>Learn more</a>"
 msgstr ""
-"Тек куки файлдары сақталады. Сайт деректері әрқашан өшіріледі. <a href='{url}"
-"'>Көбірек білу</a>"
+"Тек куки файлдары сақталады. Сайт деректері әрқашан өшіріледі. <a "
+"href='{url}'>Көбірек білу</a>"
 
 #. TRANSLATORS: Label for the search entry in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
@@ -2389,6 +2389,24 @@ msgstr "Барлығын таңдау"
 #: ../bleachbit/GuiCookie.py
 msgid "Deselect All"
 msgstr "Барлығынан таңдауды алып тастау"
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count, %(visible)d is the visible count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
+msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept"
+msgid_plural "%(selected)d of %(total)d cookies kept"
+msgstr[0] ""
+msgstr[1] ""
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
@@ -2901,8 +2919,8 @@ msgstr "%(cleaner)s - %(option)s"
 msgid ""
 "Removed invalid values from the configuration file %(file)s: %(options)s"
 msgstr ""
-"%(file)s конфигурация файлынан мына баптаулардың жарамсыз мәндері өшірілді: %"
-"(options)s"
+"%(file)s конфигурация файлынан мына баптаулардың жарамсыз мәндері өшірілді: "
+"%(options)s"
 
 #. TRANSLATORS: Title of the dialog shown when the settings
 #. file could not be read and the user tries to clean.

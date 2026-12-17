@@ -6,19 +6,19 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
+"Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
 "PO-Revision-Date: 2026-12-12 06:51+0000\n"
 "Last-Translator: Aindriú Mac Giolla Eoin "
 "<aindriu80@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Irish <https://hosted.weblate.org/projects/bleachbit/main/ga/>"
-"\n"
+"Language-Team: Irish <https://hosted.weblate.org/projects/bleachbit/main/ga/"
+">\n"
 "Language: ga\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=5; plural=n==1 ? 0 : n==2 ? 1 : (n>2 && n<7) ? 2 :(n>"
-"6 && n<11) ? 3 : 4;\n"
+"Plural-Forms: nplurals=5; plural=n==1 ? 0 : n==2 ? 1 : (n>2 && n<7) ? 2 :"
+"(n>6 && n<11) ? 3 : 4;\n"
 "X-Generator: Weblate 2027.1.0.dev0\n"
 
 #. Cleaner description: the category of application.
@@ -2408,6 +2408,30 @@ msgstr "Roghnaigh Uile"
 msgid "Deselect All"
 msgstr "Díroghnaigh Gach Rud"
 
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count, %(visible)d is the visible count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
+msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept"
+msgid_plural "%(selected)d of %(total)d cookies kept"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
 #. "Loading" is a present participle (ongoing action).
@@ -2991,7 +3015,8 @@ msgstr "Níorbh fhéidir na socruithe a athshocrú: %s"
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr "Níorbh fhéidir an comhad socruithe a léamh tar éis an athshocraithe: %s"
+msgstr ""
+"Níorbh fhéidir an comhad socruithe a léamh tar éis an athshocraithe: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py

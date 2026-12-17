@@ -6,11 +6,11 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
+"Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
 "PO-Revision-Date: 2026-12-12 06:51+0000\n"
-"Last-Translator: Marcel Alin <marcelino_18@users.noreply.hosted.weblate.org>"
-"\n"
+"Last-Translator: Marcel Alin "
+"<marcelino_18@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Romanian <https://hosted.weblate.org/projects/bleachbit/main/"
 "ro/>\n"
 "Language: ro\n"
@@ -2405,6 +2405,26 @@ msgstr "Selectează tot"
 msgid "Deselect All"
 msgstr "Deselectează tot"
 
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count, %(visible)d is the visible count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
+msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept"
+msgid_plural "%(selected)d of %(total)d cookies kept"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
 #. "Loading" is a present participle (ongoing action).
@@ -2919,8 +2939,8 @@ msgstr "%(cleaner)s - %(option)s"
 msgid ""
 "Removed invalid values from the configuration file %(file)s: %(options)s"
 msgstr ""
-"Au fost eliminate valorile nevalide din fișierul de configurare %(file)s: %"
-"(options)s"
+"Au fost eliminate valorile nevalide din fișierul de configurare %(file)s: "
+"%(options)s"
 
 #. TRANSLATORS: Title of the dialog shown when the settings
 #. file could not be read and the user tries to clean.
@@ -3487,7 +3507,8 @@ msgstr ""
 #. TRANSLATORS: Status message while wiping a drive's empty space.
 #: ../bleachbit/Wipe.py
 msgid "Creating new, temporary file for wiping empty space."
-msgstr "Se creează un fișier temporar nou pentru suprascrierea spațiului liber."
+msgstr ""
+"Se creează un fișier temporar nou pentru suprascrierea spațiului liber."
 
 #: ../bleachbit/Wipe.py
 #, python-format
@@ -3541,8 +3562,8 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
-"Curățarea nu a început deoarece fișierul de setări nu a putut fi citit: %"
-"(error)s\n"
+"Curățarea nu a început deoarece fișierul de setări nu a putut fi citit: "
+"%(error)s\n"
 "Pentru a reseta setările, redenumește sau șterge acest fișier: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword

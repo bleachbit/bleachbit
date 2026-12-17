@@ -6,12 +6,12 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
+"Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
 "PO-Revision-Date: 2026-12-17 16:13+0000\n"
 "Last-Translator: HISHAM HOLAIL <burjwazi@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Arabic <https://hosted.weblate.org/projects/bleachbit/main/"
-"ar/>\n"
+"Language-Team: Arabic <https://hosted.weblate.org/projects/bleachbit/main/ar/"
+">\n"
 "Language: ar\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -410,7 +410,8 @@ msgstr "ضغط قواعد البيانات"
 msgid ""
 "Clean database fragmentation to reduce space and improve speed without "
 "removing any data"
-msgstr "إزالة التجزئة من قواعد البيانات لتقليص حجمها وتسريعها دون حذف أي بيانات"
+msgstr ""
+"إزالة التجزئة من قواعد البيانات لتقليص حجمها وتسريعها دون حذف أي بيانات"
 
 #: ../cleaners/zsh.xml ../cleaners/bash.xml ../cleaners/fish.xml
 msgid "Shell"
@@ -558,8 +559,8 @@ msgid ""
 "Reset the search engine usage history and delete non-factory search engines, "
 "some of which are added automatically"
 msgstr ""
-"تصفير سجل استخدام محركات البحث، وحذف المحركات المضافة إلى المتصفح بعد تثبيته"
-"، وبعضها يُضاف تلقائيّا"
+"تصفير سجل استخدام محركات البحث، وحذف المحركات المضافة إلى المتصفح بعد "
+"تثبيته، وبعضها يُضاف تلقائيّا"
 
 #: ../cleaners/secondlife_viewer.xml ../cleaners/warzone2100.xml
 #: ../cleaners/nexuiz.xml ../cleaners/hippo_opensim_viewer.xml
@@ -1012,7 +1013,8 @@ msgid ""
 "to abort the upgrade."
 msgstr ""
 "البرنامج ${prodname} مثبّت على هذا الحاسوب.\n"
-"انقر «موافق» لإلغاء تثبيت الإصدار القديم قبل الترقية، أو «إلغاء» لإيقاف الترقية."
+"انقر «موافق» لإلغاء تثبيت الإصدار القديم قبل الترقية، أو «إلغاء» لإيقاف "
+"الترقية."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:BLEACHBIT_MUI_FINISHPAGE_LINK"
@@ -1214,8 +1216,8 @@ msgid ""
 "compatible version for your system, click OK. To exit the installer, click "
 "Cancel."
 msgstr ""
-"يتطلب هذا الإصدار من BleachBit نظام ويندوز 10 أو أحدث. لتنزيل إصدار متوافق مع "
-"نظامك انقر «موافق»، وللخروج من برنامج التثبيت انقر «إلغاء»."
+"يتطلب هذا الإصدار من BleachBit نظام ويندوز 10 أو أحدث. لتنزيل إصدار متوافق "
+"مع نظامك انقر «موافق»، وللخروج من برنامج التثبيت انقر «إلغاء»."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SECTION_CORE_DESCRIPTION"
@@ -1551,8 +1553,8 @@ msgid ""
 "Delete uninstallers for Microsoft updates including hotfixes, service packs, "
 "and Internet Explorer updates"
 msgstr ""
-"حذف ملفات إلغاء تثبيت تحديثات مايكروسوفت، ومنها الإصلاحات العاجلة وحزم الخدمة "
-"وتحديثات إنترنت إكسبلورر"
+"حذف ملفات إلغاء تثبيت تحديثات مايكروسوفت، ومنها الإصلاحات العاجلة وحزم "
+"الخدمة وتحديثات إنترنت إكسبلورر"
 
 #. TRANSLATORS: Warning shown when selecting an option.
 #: ../bleachbit/Cleaner.py
@@ -1802,8 +1804,8 @@ msgid ""
 "At least one file was locked by another process, so its contents could not "
 "be overwritten. It will be marked for deletion upon system reboot."
 msgstr ""
-"كان ملف واحد على الأقل قيد الاستخدام في عملية أخرى، فتعذّرت الكتابة فوق محتواه، "
-"وسيُحذف عند إعادة تشغيل النظام."
+"كان ملف واحد على الأقل قيد الاستخدام في عملية أخرى، فتعذّرت الكتابة فوق "
+"محتواه، وسيُحذف عند إعادة تشغيل النظام."
 
 #. TRANSLATORS: Label in the log when the file will be deleted
 #. when the system reboots. 'Mark' is a verb.
@@ -1846,11 +1848,11 @@ msgid ""
 "on traditional hard drives. On solid-state drives, it is less reliable, and "
 "frequent use contributes to wear."
 msgstr ""
-"محو المساحة المتاحة يزيل آثار الملفات التي حُذفت دون إتلاف، لكنه لا يحرّر مساحة "
-"إضافية على القرص. وقد تستغرق العملية وقتًا طويلًا جدّا، وقد تبطئ حاسوبك مؤقتًا، "
-"ولا حاجة إليها إن كان قرصك محميّا بتشفير كامل. وتعمل هذه الطريقة على أفضل وجه "
-"في الأقراص الميكانيكية التقليدية، أما في أقراص الحالة الصلبة فهي أقل موثوقية، "
-"وتكرار استخدامها يسهم في استهلاك القرص."
+"محو المساحة المتاحة يزيل آثار الملفات التي حُذفت دون إتلاف، لكنه لا يحرّر "
+"مساحة إضافية على القرص. وقد تستغرق العملية وقتًا طويلًا جدّا، وقد تبطئ حاسوبك "
+"مؤقتًا، ولا حاجة إليها إن كان قرصك محميّا بتشفير كامل. وتعمل هذه الطريقة على "
+"أفضل وجه في الأقراص الميكانيكية التقليدية، أما في أقراص الحالة الصلبة فهي "
+"أقل موثوقية، وتكرار استخدامها يسهم في استهلاك القرص."
 
 #. TRANSLATORS: Error message shown in the infobar or notice shown in a tooltip.
 #. Expert mode is an option in the preferences to relax guardrails.
@@ -2277,8 +2279,8 @@ msgid ""
 "Only cookies are preserved. Site data is always deleted. <a "
 "href='{url}'>Learn more</a>"
 msgstr ""
-"يُحتفظ بملفات تعريف الارتباط وحدها، أما بيانات المواقع فتُحذف دائمًا. <a href='"
-"{url}'>مزيد من المعلومات</a>"
+"يُحتفظ بملفات تعريف الارتباط وحدها، أما بيانات المواقع فتُحذف دائمًا. <a "
+"href='{url}'>مزيد من المعلومات</a>"
 
 #. TRANSLATORS: Label for the search entry in the manage cookies dialog.
 #: ../bleachbit/GuiCookie.py
@@ -2329,6 +2331,32 @@ msgstr "تحديد الكل"
 #: ../bleachbit/GuiCookie.py
 msgid "Deselect All"
 msgstr "إلغاء تحديد الكل"
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count, %(visible)d is the visible count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
+msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept"
+msgid_plural "%(selected)d of %(total)d cookies kept"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
@@ -2694,8 +2722,8 @@ msgid ""
 "One or more selected cleaning options have warnings and require Expert Mode "
 "to clean. Enable it in preferences."
 msgstr ""
-"بعض خيارات التنظيف المحددة تحمل تحذيرات، ولا تُنفَّذ إلا في الوضع المتقدم، ففعّله "
-"من التفضيلات"
+"بعض خيارات التنظيف المحددة تحمل تحذيرات، ولا تُنفَّذ إلا في الوضع المتقدم، "
+"ففعّله من التفضيلات"
 
 #. TRANSLATORS: "Expert Mode" is the name of a feature/setting found in
 #. Preferences. Keep it consistent with the translation of "Expert Mode"
@@ -2749,9 +2777,9 @@ msgid ""
 "the system. User-specific paths will refer to the administrator account, so "
 "to clean your profile, run BleachBit again as a standard user."
 msgstr ""
-"شغّلت البرنامج بصلاحيات المسؤول من حساب آخر لتنظيف الأجزاء المشتركة من النظام، "
-"فستشير مسارات المستخدم إلى حساب المسؤول. ولتنظيف حسابك أنت شغّل BleachBit "
-"مجددًا بحساب مستخدم عادي."
+"شغّلت البرنامج بصلاحيات المسؤول من حساب آخر لتنظيف الأجزاء المشتركة من "
+"النظام، فستشير مسارات المستخدم إلى حساب المسؤول. ولتنظيف حسابك أنت شغّل "
+"BleachBit مجددًا بحساب مستخدم عادي."
 
 #. TRANSLATORS: Warning shown on startup on Windows when running
 #. unofficial Microsoft Store version. Advises user to get genuine
@@ -2762,8 +2790,8 @@ msgid ""
 "genuine version at https://www.bleachbit.org where it is always free of "
 "charge."
 msgstr ""
-"لا يوجد إصدار رسمي من BleachBit في متجر مايكروسوفت. احصل على الإصدار الأصلي من "
-"موقعه، وهو مجاني دائمًا : https://www.bleachbit.org"
+"لا يوجد إصدار رسمي من BleachBit في متجر مايكروسوفت. احصل على الإصدار الأصلي "
+"من موقعه، وهو مجاني دائمًا : https://www.bleachbit.org"
 
 #. TRANSLATORS: Startup warning on macOS when the application
 #. lacks Full Disk Access. "Full Disk Access", "System
@@ -2780,8 +2808,8 @@ msgstr ""
 "قد لا يملك BleachBit إذن «الوصول الكامل إلى القرص»، ومن دونه يمنع macOS "
 "الوصول إلى بعض الملفات، ولن تعمل بعض أدوات التنظيف.\n"
 "\n"
-"لحل ذلك، افتح «إعدادات النظام» > «الخصوصية والأمن» > «الوصول الكامل إلى القرص»"
-"، وفعّل BleachBit، ثم أعد تشغيله."
+"لحل ذلك، افتح «إعدادات النظام» > «الخصوصية والأمن» > «الوصول الكامل إلى "
+"القرص»، وفعّل BleachBit، ثم أعد تشغيله."
 
 #. TRANSLATORS: Column header indicating whether the cleaner is active/enabled.
 #. Used in the tree view on the main screen.
