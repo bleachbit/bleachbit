@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-12-15 15:51+0000\n"
+"PO-Revision-Date: 2026-12-17 16:13+0000\n"
 "Last-Translator: HISHAM HOLAIL <burjwazi@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Arabic <https://hosted.weblate.org/projects/bleachbit/main/"
 "ar/>\n"
@@ -208,19 +208,19 @@ msgstr "راجع بعناية قائمة الحزم التي ستُزال بتن
 #: ../cleaners/zoom.xml ../cleaners/skype.xml ../cleaners/profanity.xml
 #: ../cleaners/discord.xml
 msgid "Chat client"
-msgstr "برنامج محادثة"
+msgstr "برنامج مراسلة فورية"
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/hexchat.xml ../cleaners/skype.xml
 #: ../cleaners/seamonkey.xml
 msgid "Chat logs"
-msgstr "سجلات المحادثات"
+msgstr "سجل المراسلات"
 
 #: ../cleaners/amsn.xml ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/emesene.xml ../cleaners/hexchat.xml ../cleaners/skype.xml
 #: ../cleaners/seamonkey.xml
 msgid "Delete the chat logs"
-msgstr "حذف سجلات المحادثات"
+msgstr "حذف سجل المراسلات"
 
 #. Cleaner description: the category of application.
 #: ../cleaners/librewolf.xml ../cleaners/elinks.xml ../cleaners/vivaldi.xml
@@ -678,7 +678,7 @@ msgstr "إدارة الملفات"
 #: ../cleaners/windows_explorer.xml ../cleaners/gwenview.xml
 #: ../cleaners/gedit.xml ../cleaners/kde.xml ../bleachbit/Cleaner.py
 msgid "Recent documents list"
-msgstr "قائمة المستندات الأخيرة"
+msgstr "قائمة المستندات المستخدمة مؤخرًا"
 
 #: ../cleaners/windows_explorer.xml
 msgid ""
@@ -1849,7 +1849,7 @@ msgstr ""
 "محو المساحة المتاحة يزيل آثار الملفات التي حُذفت دون إتلاف، لكنه لا يحرّر مساحة "
 "إضافية على القرص. وقد تستغرق العملية وقتًا طويلًا جدّا، وقد تبطئ حاسوبك مؤقتًا، "
 "ولا حاجة إليها إن كان قرصك محميّا بتشفير كامل. وتعمل هذه الطريقة على أفضل وجه "
-"في الأقراص الصلبة التقليدية، أما في أقراص الحالة الثابتة فهي أقل موثوقية، "
+"في الأقراص الميكانيكية التقليدية، أما في أقراص الحالة الصلبة فهي أقل موثوقية، "
 "وتكرار استخدامها يسهم في استهلاك القرص."
 
 #. TRANSLATORS: Error message shown in the infobar or notice shown in a tooltip.
@@ -1967,7 +1967,7 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
-"تعذّرت تهيئة الإعدادات لأن هذا المسار رابط مجلد : ‎%s\n"
+"لم تُهيَّأ الإعدادات لأن هذا المسار رابط مجلد : ‎%s\n"
 "أعد تشغيل BleachBit دون صلاحيات المسؤول ثم حاول مجددًا."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
@@ -3504,9 +3504,9 @@ msgstr "يُرجى الانتظار، جارٍ تنظيف %s"
 #, no-python-format
 msgid "About %d minute remaining."
 msgid_plural "About %d minutes remaining."
-msgstr[0] "يتبقى نحو %d دقيقة"
-msgstr[1] "يتبقى نحو %d دقيقة"
-msgstr[2] "يتبقى نحو %d دقيقة"
+msgstr[0] "يتبقى أقل من دقيقة"
+msgstr[1] "يتبقى نحو دقيقة واحدة"
+msgstr[2] "يتبقى نحو دقيقتين"
 msgstr[3] "يتبقى نحو %d دقائق"
 msgstr[4] "يتبقى نحو %d دقيقة"
 msgstr[5] "يتبقى نحو %d دقيقة"
