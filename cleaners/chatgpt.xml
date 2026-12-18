@@ -8,23 +8,17 @@ This work is licensed under the terms of the GNU GPL, version 3 or
 later.  See the COPYING file in the top-level directory.
 
 -->
-<cleaner id="chatgpt">
+<cleaner id="chatgpt" os="macos">
   <label>ChatGPT</label>
   <description>AI assistant</description>
   <running type="exe" os="macos" same_user="true">ChatGPT</running>
   <option id="cache">
     <label>Cache</label>
     <description>Delete the cache</description>
-    <action command="delete" search="walk.all" path="~/Library/Caches/com.openai.chat/" os="macos"/>
-    <action command="delete" search="walk.all" path="~/Library/Caches/ChatGPTHelper/" os="macos"/>
-  </option>
-  <option id="session">
-    <label translators="ChatGPT cleaning option. Local means stored on this Mac.">Local conversation cache</label>
-    <description translators="Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.">Delete local copies of conversations, drafts, custom GPTs, and pinned items</description>
-    <warning translators="Warning when selecting the ChatGPT option. Cleaning leaves conversations saved in the online account intact.">Drafts saved only on this Mac will be lost. You will need an internet connection to reload conversations from your account.</warning>
-    <action command="delete" search="walk.all" path="~/Library/Application Support/com.openai.chat/conversations-v3-*/" os="macos"/>
-    <action command="delete" search="walk.all" path="~/Library/Application Support/com.openai.chat/drafts-v2-*/" os="macos"/>
-    <action command="delete" search="walk.all" path="~/Library/Application Support/com.openai.chat/gizmos-*/" os="macos"/>
-    <action command="delete" search="walk.all" path="~/Library/Application Support/com.openai.chat/pinned-items-*/" os="macos"/>
+    <action command="delete" search="walk.all" path="~/Library/Application Support/Codex/GPUPersistentCache/"/>
+    <action command="delete" search="walk.all" path="~/Library/Application Support/Codex/GraphiteDawnCache/"/>
+    <action command="delete" search="walk.all" path="~/Library/Application Support/Codex/Default/DawnGraphiteCache/"/>
+    <action command="delete" search="walk.all" path="~/Library/Application Support/Codex/Default/DawnWebGPUCache/"/>
+    <action command="delete" search="walk.all" path="~/Library/Application Support/Codex/Default/GPUCache/"/>
   </option>
 </cleaner>
