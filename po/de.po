@@ -6,12 +6,12 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-12 06:51+0000\n"
+"PO-Revision-Date: 2026-12-18 22:41+0000\n"
 "Last-Translator: Mr-Update <mr-update@users.noreply.hosted.weblate.org>\n"
-"Language-Team: German <https://hosted.weblate.org/projects/bleachbit/main/de/"
-">\n"
+"Language-Team: German <https://hosted.weblate.org/projects/bleachbit/main/"
+"de/>\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -501,13 +501,15 @@ msgstr "KI-Assistent"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Lokaler Konversationscache"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Lokale Kopien von Unterhaltungen, Entwürfen, benutzerdefinierten GPTs und "
+"angehefteten Elementen löschen"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -516,6 +518,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"Entwürfe, benutzerdefinierte GPTs und angeheftete Elemente, die nur auf "
+"diesem Mac gespeichert sind, gehen verloren. Sie benötigen eine "
+"Internetverbindung, um Unterhaltungen aus Ihrem Konto erneut zu laden."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -1899,6 +1904,9 @@ msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
 msgstr ""
+"Die Datei wird gerade verwendet. Programme in der Sandbox können in diesen "
+"Ordner schreiben, daher wurde die Datei beim Neustart nicht zum Löschen "
+"markiert."
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1910,6 +1918,8 @@ msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
 msgstr ""
+"Die Datei wird gerade verwendet. Da sie sich außerhalb Ihres Benutzerprofils "
+"befindet, wurde die Datei beim Neustart nicht zum Löschen markiert."
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
@@ -2469,8 +2479,8 @@ msgstr "Alles abwählen"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%(selected)d von %(total)d Cookie gespeichert (%(visible)d sichtbar)"
+msgstr[1] "%(selected)d von %(total)d Cookies gespeichert (%(visible)d sichtbar)"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2478,8 +2488,8 @@ msgstr[1] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%(selected)d von %(total)d Cookie gespeichert"
+msgstr[1] "%(selected)d von %(total)d Cookies gespeichert"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
