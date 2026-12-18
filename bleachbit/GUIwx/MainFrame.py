@@ -791,6 +791,14 @@ class MainFrame(wx.Frame):
             self._startup_notices_done = True
             self._log_expert_mode_notices()
         self._set_cleaner_load_status(None)
+        self._start_pending_shred()
+
+    def _start_pending_shred(self):
+        """Start a command-line shred deferred during registration."""
+        pending_shred_paths = self._pending_shred_paths
+        self._pending_shred_paths = None
+        if pending_shred_paths:
+            wx.CallAfter(self.shred_paths, pending_shred_paths)
 
     def _set_cleaner_load_status(self, message):
         """Tell Preferences whether the cleaner registry is ready."""
@@ -851,7 +859,9 @@ class MainFrame(wx.Frame):
         self.gauge.SetValue(0)
         message = _('Failed to load cleaners.  See log for details.')
         self._set_cleaner_load_status(message)
-        wx.MessageBox(message, APP_NAME, wx.ICON_ERROR)
+        if not self._auto_exit:
+            wx.MessageBox(message, APP_NAME, wx.ICON_ERROR)
+        self._start_pending_shred()
 
     def _populate_tree(self):
         """Build cleaner metadata and hand it to the model.
@@ -1402,11 +1412,10 @@ class MainFrame(wx.Frame):
         if not operations:
             self._no_selection()
             return
-        if self._loader_thread is not None and set(operations) != {'_gui'}:
+        if self._loader_thread is not None:
             # Registration clears and rebuilds ``backends`` (for example
-            # after a language change), so a cleaner may be missing
-            # until it finishes.  Shredding brings its own ``_gui``
-            # cleaner, and the startup shred runs while loading.
+            # after a language change), so even the transient ``_gui``
+            # cleaner can be erased before the worker reads it.
             return
         self.log.SetValue('')
         self._log_entries = []
@@ -1614,6 +1623,8 @@ class MainFrame(wx.Frame):
         self._tree_model.set_display(op, opid, display)
 
     def worker_done(self, worker, really_delete):
+        if really_delete:
+            backends.pop('_gui', None)
         if self._loader_thread is None:
             # Otherwise _on_loader_done enables them.
             self.btn_preview.Enable()
@@ -1958,6 +1969,12 @@ class MainFrame(wx.Frame):
             wx.MessageBox(
                 _('An operation is already running.'),
                 APP_NAME, wx.ICON_INFORMATION)
+            if self._auto_exit:
+                self.Close()
+            return
+        if self._loader_thread is not None:
+            self.show_infobar(_('Loading native cleaners\u2026'),
+                              wx.ICON_INFORMATION)
             if self._auto_exit:
                 self.Close()
             return

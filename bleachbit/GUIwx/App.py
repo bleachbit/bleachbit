@@ -36,15 +36,10 @@ class BleachBitWxApp(wx.App):
                           auto_exit=self._auto_exit)
         frame.Show()
         self.SetTopWindow(frame)
-        if self._shred_paths:
-            # Shred paths supplied on the command line (e.g. the Windows
-            # Explorer context-menu invocation ``--gui-wx --exit path``).
-            # Run on the next event-loop iteration so the window is
-            # fully realized first; ``MainFrame.worker_done`` closes the
-            # window when ``auto_exit`` is set.  Mirrors the GTK behavior
-            # in ``GuiApplication.do_activate``.
-            wx.CallAfter(frame.shred_paths, self._shred_paths)
-        elif self._auto_exit:
+        # ``MainFrame`` keeps command-line shred paths pending until the
+        # initial cleaner registration finishes because registration clears
+        # ``backends``.
+        if not self._shred_paths and self._auto_exit:
             # Used by automated testing (e.g. ``--gui-wx --exit``) to
             # verify the GUI can start without keeping it open.  Close
             # the top window after the event loop starts so the window

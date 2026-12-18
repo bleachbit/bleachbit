@@ -13,6 +13,7 @@ wxPython GUI tests
 
 import contextlib
 import logging
+import os
 import unittest
 from unittest import mock
 
@@ -649,10 +650,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
                     self.MainFrameModule, 'WorkerThread') as worker:
                 frame._start_worker(False, {BROWSER1_ID: ['cache']})
                 worker.assert_not_called()
-                # Shredding has its own cleaner, so it still runs (the
-                # startup shred starts while cleaners load).
+                # Even a shred, which brings its own cleaner, must wait
+                # because registration clears the shared backend registry.
                 frame._start_worker(True, {'_gui': ['files']})
-                worker.assert_called_once()
+                worker.assert_not_called()
             with mock.patch.object(
                     frame.tree, 'PopupMenu', side_effect=popup_menu):
                 frame._show_tree_context_menu(
@@ -681,6 +682,91 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertEqual([False, False, True], items[:3])
         # After loading, the option can be checked again.
         self.assertTrue(frame._allow_enable(BROWSER1_ID, 'cookies'))
+
+    def test_shred_paths_waits_for_loader(self):
+        """A user-initiated shred cannot start during registration."""
+        from bleachbit.Cleaner import backends
+        frame = self.frame
+        module = self.MainFrameModule
+        saved_loader = frame._loader_thread
+        saved_gui = backends.get('_gui')
+        try:
+            frame._loader_thread = object()
+            with mock.patch.object(frame, '_start_worker') as start, \
+                    mock.patch.object(frame, '_confirm_delete') as confirm, \
+                    mock.patch.object(frame, 'show_infobar') as notice:
+                frame.shred_paths([self.tempdir])
+            start.assert_not_called()
+            confirm.assert_not_called()
+            notice.assert_called_once_with(
+                module._('Loading native cleaners\u2026'), module.wx.ICON_INFORMATION)
+            if saved_gui is None:
+                self.assertNotIn('_gui', backends)
+            else:
+                self.assertIs(backends.get('_gui'), saved_gui)
+        finally:
+            frame._loader_thread = saved_loader
+            if saved_gui is None:
+                backends.pop('_gui', None)
+            else:
+                backends['_gui'] = saved_gui
+
+    def test_startup_shred_runs_after_loader(self):
+        """A command-line shred is deferred until registration finishes."""
+        frame = self.frame
+        module = self.MainFrameModule
+        paths = [os.path.join(self.tempdir, 'shred-me')]
+        saved_pending = frame._pending_shred_paths
+        saved_hidden = getattr(frame, '_hidden_cleaners', set())
+        frame._pending_shred_paths = paths
+        try:
+            with mock.patch.object(frame, '_populate_tree'), \
+                    mock.patch.object(frame, 'shred_paths') as shred, \
+                    mock.patch.object(module.wx, 'CallAfter') as call_after:
+                frame._on_loader_done(hidden=[])
+            self.assertIsNone(frame._pending_shred_paths)
+            call_after.assert_any_call(shred, paths)
+        finally:
+            frame._pending_shred_paths = saved_pending
+            frame._hidden_cleaners = saved_hidden
+
+    def test_startup_shred_runs_after_loader_error(self):
+        """A loader failure does not drop a command-line shred."""
+        frame = self.frame
+        module = self.MainFrameModule
+        paths = [os.path.join(self.tempdir, 'shred-me')]
+        saved_pending = frame._pending_shred_paths
+        saved_status = frame._cleaner_load_status
+        frame._pending_shred_paths = paths
+        try:
+            with mock.patch.object(frame, 'shred_paths') as shred, \
+                    mock.patch.object(module.wx, 'CallAfter') as call_after, \
+                    mock.patch.object(module.wx, 'MessageBox'):
+                frame._on_loader_error(RuntimeError('load failed'))
+            self.assertIsNone(frame._pending_shred_paths)
+            call_after.assert_any_call(shred, paths)
+        finally:
+            frame._pending_shred_paths = saved_pending
+            frame._cleaner_load_status = saved_status
+
+    def test_worker_done_removes_gui_cleaner(self):
+        """The transient shred cleaner does not leak after deleting."""
+        from bleachbit.Cleaner import backends
+        frame = self.frame
+        saved_gui = backends.get('_gui')
+        saved_exit_done = options.get('exit_done')
+        backends['_gui'] = object()
+        options.set('exit_done', False)
+        try:
+            worker = mock.Mock(is_aborted=False)
+            frame.worker_done(worker, True)
+            self.assertNotIn('_gui', backends)
+        finally:
+            options.set('exit_done', saved_exit_done)
+            if saved_gui is None:
+                backends.pop('_gui', None)
+            else:
+                backends['_gui'] = saved_gui
 
     def test_select_safe_preserves_selection_during_cleaner_reload(self):
         """Select safe keeps the existing checks while enabling is blocked."""
@@ -876,7 +962,6 @@ class GUIwxTestCase(common.BleachbitTestCase):
     def test_cookies_page_keeps_selected_hosts(self):
         """The Cookies page saves the checked hosts to the keep list."""
         import json
-        import os
         import tempfile
         prefs = self.PreferencesModule
 
@@ -967,7 +1052,6 @@ class GUIwxTestCase(common.BleachbitTestCase):
         """A failed save keeps the old keep list and the hosts shown."""
         import errno
         import json
-        import os
         import tempfile
         prefs = self.PreferencesModule
 
@@ -1078,7 +1162,6 @@ class GUIwxTestCase(common.BleachbitTestCase):
         # Not skipped on Windows, where the wx tests run in CI: the menu
         # is Linux-only, but HOME and fchmod are mocked, so this works.
         import errno
-        import os
         prefs = self.PreferencesModule
         home = self.mkdtemp(prefix='bb-kde-home')
         service_file = os.path.join(
