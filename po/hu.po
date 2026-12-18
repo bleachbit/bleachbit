@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-12 06:51+0000\n"
+"PO-Revision-Date: 2026-12-18 13:51+0000\n"
 "Last-Translator: Ghost of Sparta <makesocialfoss32@keemail.me>\n"
 "Language-Team: Hungarian <https://hosted.weblate.org/projects/bleachbit/main/"
 "hu/>\n"
@@ -501,13 +501,15 @@ msgstr "MI-asszisztens"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Helyi beszélgetési gyorsítótár"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Beszélgetések, piszkozatok, egyéni GPT-k és rögzített elemek helyi "
+"példányainak törlése"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -516,6 +518,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"A kizárólag ezen a Mac számítógépen tárolt piszkozatok, egyéni GPT-k és "
+"rögzített elemek elvesznek. A fiókból történő beszélgetések újbóli "
+"betöltéséhez internetkapcsolatra lesz szükség."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -1892,6 +1897,8 @@ msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
 msgstr ""
+"A fájl használatban van. A sandboxban futó programok írhatnak a mappájába, "
+"ezért a fájl nem lett megjelölve újraindításkori törlésre."
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1903,6 +1910,8 @@ msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
 msgstr ""
+"A fájl használatban van. A felhasználói profilon kívül található, ezért nem "
+"lett megjelölve újraindításkori törlésre."
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
@@ -2467,8 +2476,8 @@ msgstr "Összes kijelölés megszüntetése"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "A %(total)d süti közül %(selected)d megőrizve (%(visible)d látható)"
+msgstr[1] "A %(total)d süti közül %(selected)d megőrizve (%(visible)d látható)"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2476,8 +2485,8 @@ msgstr[1] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "A %(total)d süti közül %(selected)d megőrizve"
+msgstr[1] "A %(total)d süti közül %(selected)d megőrizve"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
