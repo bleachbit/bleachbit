@@ -6,11 +6,11 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-12 06:51+0000\n"
-"Last-Translator: Marcel Alin "
-"<marcelino_18@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-18 13:51+0000\n"
+"Last-Translator: Marcel Alin <marcelino_18@users.noreply.hosted.weblate.org>"
+"\n"
 "Language-Team: Romanian <https://hosted.weblate.org/projects/bleachbit/main/"
 "ro/>\n"
 "Language: ro\n"
@@ -502,13 +502,15 @@ msgstr "Asistent AI"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Cache local al conversațiilor"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Șterge copiile locale ale conversațiilor, ciornelor, GPT-urilor "
+"personalizate și elementelor fixate"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -517,6 +519,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"Ciornele, GPT-urile personalizate și elementele fixate salvate doar pe acest "
+"Mac se vor pierde. Vei avea nevoie de o conexiune la internet pentru a "
+"reîncărca conversațiile din cont."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -1368,11 +1373,9 @@ msgstr "Adaugă un program de dezinstalare."
 
 #. TRANSLATORS: Name of the component that removes BleachBit in the Windows uninstaller.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgid "Update uninstallers"
 msgctxt "nsis:SECTION_UNINSTALL_NAME"
 msgid "Uninstall"
-msgstr "Actualizarea programelor de dezinstalare"
+msgstr "Dezinstalare"
 
 #. TRANSLATORS: Shortcut name for a desktop shortcut that opens a debugging terminal.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1894,6 +1897,9 @@ msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
 msgstr ""
+"Fișierul este în uz. Programele care rulează în sandbox pot scrie în "
+"folderul fișierului, așa că acesta nu a fost marcat pentru ștergere la "
+"repornire."
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1905,6 +1911,8 @@ msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
 msgstr ""
+"Fișierul este în uz. Se află în afara profilului tău de utilizator, așa că "
+"nu a fost marcat pentru ștergere la repornire."
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
@@ -2461,9 +2469,10 @@ msgstr "Deselectează tot"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%(selected)d din %(total)d cookie-uri păstrate (%(visible)d vizibil)"
+msgstr[1] "%(selected)d din %(total)d cookie-uri păstrate (%(visible)d vizibile)"
 msgstr[2] ""
+"%(selected)d din %(total)d de cookie-uri păstrate (%(visible)d vizibile)"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2471,9 +2480,9 @@ msgstr[2] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
+msgstr[0] "%(selected)d din %(total)d cookie-uri păstrate"
+msgstr[1] "%(selected)d din %(total)d cookie-uri păstrate"
+msgstr[2] "%(selected)d din %(total)d de cookie-uri păstrate"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
