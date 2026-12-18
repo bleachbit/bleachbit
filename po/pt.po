@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 10:04-0700\n"
+"POT-Creation-Date: 2026-12-17 22:48-0700\n"
 "PO-Revision-Date: 2026-09-16 21:13+0000\n"
 "Last-Translator: ssantos <ssantos@web.de>\n"
 "Language-Team: Portuguese <https://hosted.weblate.org/projects/bleachbit/"
@@ -123,9 +123,9 @@ msgstr "Visualizador multimédia"
 #. TRANSLATORS: Name of a cleaning option. Cache is a noun.
 #: ../cleaners/xine.xml ../cleaners/miro.xml ../cleaners/amsn.xml
 #: ../cleaners/librewolf.xml ../cleaners/openoffice.xml
-#: ../cleaners/rhythmbox.xml ../cleaners/beagle.xml
-#: ../cleaners/windows_media_player.xml ../cleaners/audacious.xml
-#: ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/rhythmbox.xml ../cleaners/chatgpt_classic.xml
+#: ../cleaners/beagle.xml ../cleaners/windows_media_player.xml
+#: ../cleaners/audacious.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
 #: ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/safari.xml
 #: ../cleaners/safari_windows.xml ../cleaners/waterfox.xml
@@ -149,7 +149,8 @@ msgstr "Cache"
 #. TRANSLATORS: The description of what certain cleaning options do.
 #: ../cleaners/xine.xml ../cleaners/dnf.xml ../cleaners/miro.xml
 #: ../cleaners/amsn.xml ../cleaners/librewolf.xml ../cleaners/openoffice.xml
-#: ../cleaners/rhythmbox.xml ../cleaners/beagle.xml ../cleaners/yum.xml
+#: ../cleaners/rhythmbox.xml ../cleaners/chatgpt_classic.xml
+#: ../cleaners/beagle.xml ../cleaners/yum.xml
 #: ../cleaners/windows_media_player.xml ../cleaners/audacious.xml
 #: ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/pacman.xml
@@ -487,6 +488,31 @@ msgstr "Ficheiros temporários"
 msgid "Delete the temporary files"
 msgstr "Limpar ficheiros temporários"
 
+#. AI stands for artificial intelligence. Used for Claude, ChatGPT, and the Docker assistant.
+#: ../cleaners/chatgpt_classic.xml ../cleaners/docker.xml
+#: ../cleaners/claude.xml ../cleaners/chatgpt.xml
+msgid "AI assistant"
+msgstr "Assistente de IA"
+
+#. ChatGPT Classic cleaning option. Local means stored on this Mac.
+#: ../cleaners/chatgpt_classic.xml
+msgid "Local conversation cache"
+msgstr ""
+
+#. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
+#: ../cleaners/chatgpt_classic.xml
+msgid ""
+"Delete local copies of conversations, drafts, custom GPTs, and pinned items"
+msgstr ""
+
+#. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
+#: ../cleaners/chatgpt_classic.xml
+msgid ""
+"Drafts, custom GPTs, and pinned items saved only on this Mac will be lost. "
+"You will need an internet connection to reload conversations from your "
+"account."
+msgstr ""
+
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
 msgstr "Ferramenta de pesquisa"
@@ -745,11 +771,6 @@ msgstr "Listas de pacotes"
 msgid "Container platform"
 msgstr ""
 
-#. AI stands for artificial intelligence. Used for Claude, ChatGPT, and the Docker assistant.
-#: ../cleaners/docker.xml ../cleaners/claude.xml ../cleaners/chatgpt.xml
-msgid "AI assistant"
-msgstr "Assistente de IA"
-
 #. Description for deleting Claude Code sessions
 #: ../cleaners/docker.xml ../cleaners/claude.xml
 msgid "Delete the conversation history"
@@ -898,24 +919,6 @@ msgstr "Limpar lista de ficheiros descarregados"
 #: ../cleaners/seamonkey.xml
 msgid "Delete the list of visited web pages"
 msgstr "Limpar lista de páginas web visitadas"
-
-#. ChatGPT cleaning option. Local means stored on this Mac.
-#: ../cleaners/chatgpt.xml
-msgid "Local conversation cache"
-msgstr ""
-
-#. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
-#: ../cleaners/chatgpt.xml
-msgid ""
-"Delete local copies of conversations, drafts, custom GPTs, and pinned items"
-msgstr ""
-
-#. Warning when selecting the ChatGPT option. Cleaning leaves conversations saved in the online account intact.
-#: ../cleaners/chatgpt.xml
-msgid ""
-"Drafts saved only on this Mac will be lost. You will need an internet "
-"connection to reload conversations from your account."
-msgstr ""
 
 #. Cleaning option that deletes AI models in a web browser.
 #: ../cleaners/google_chrome.xml
