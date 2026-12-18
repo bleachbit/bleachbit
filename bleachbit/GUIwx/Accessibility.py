@@ -98,16 +98,20 @@ if _HAVE_MSAA:
         elif value == wx.CHK_UNDETERMINED:
             state |= wx.ACC_STATE_SYSTEM_MIXED
         return state
+else:
+    _LabelledAccessible = None
 
 
 def _accessible(window):
     """Return the window's ``_LabelledAccessible``, creating it."""
     acc = getattr(window, '_bb_accessible', None)
     if acc is None:
+        if _LabelledAccessible is None:
+            raise RuntimeError('MSAA accessible support is unavailable')
         acc = _LabelledAccessible(window)
         window.SetAccessible(acc)
         # SetAccessible takes ownership; keep the Python wrapper alive.
-        window._bb_accessible = acc
+        window._bb_accessible = acc  # pylint: disable=protected-access
     return acc
 
 

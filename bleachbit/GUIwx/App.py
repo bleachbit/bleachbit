@@ -21,9 +21,12 @@ logger = logging.getLogger(__name__)
 class BleachBitWxApp(wx.App):
     """Top-level :class:`wx.App` for the wx MVP."""
 
-    # Set by ``run()`` before ``OnInit`` runs.
-    _auto_exit = False
-    _shred_paths = None
+    def __init__(self, *args, auto_exit=False, shred_paths=None, **kwargs):
+        # ``OnInit`` runs during ``wx.App.__init__``, so the parameters must
+        # be visible on the instance before the base constructor runs.
+        self._auto_exit = auto_exit
+        self._shred_paths = shred_paths
+        super().__init__(*args, **kwargs)
 
     def OnInit(self):  # noqa: N802 - wx API
         # Apply the "Dark mode" preference before creating any window:
@@ -40,7 +43,7 @@ class BleachBitWxApp(wx.App):
             # fully realized first; ``MainFrame.worker_done`` closes the
             # window when ``auto_exit`` is set.  Mirrors the GTK behavior
             # in ``GuiApplication.do_activate``.
-            wx.CallAfter(frame._shred_paths, self._shred_paths)
+            wx.CallAfter(frame.shred_paths, self._shred_paths)
         elif self._auto_exit:
             # Used by automated testing (e.g. ``--gui-wx --exit``) to
             # verify the GUI can start without keeping it open.  Close
@@ -52,10 +55,7 @@ class BleachBitWxApp(wx.App):
 
 def run(auto_exit=False, shred_paths=None):
     """Start the wx GUI and block until the window closes."""
-    # ``OnInit`` runs during ``wx.App.__init__``, so the parameters must
-    # be visible on the class before the instance is constructed.
-    BleachBitWxApp._auto_exit = auto_exit
-    BleachBitWxApp._shred_paths = shred_paths
-    app = BleachBitWxApp(False)
+    app = BleachBitWxApp(False, auto_exit=auto_exit,
+                         shred_paths=shred_paths)
     app.MainLoop()
     return 0

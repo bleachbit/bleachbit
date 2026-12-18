@@ -479,6 +479,7 @@ class _CookiesPanel(wx.Panel):
         self._loading_label.Hide()
         sizer.Add(self._loading_label, 0, wx.ALIGN_CENTER | wx.TOP, 6)
 
+        self._stat_label = wx.StaticText(self, label='')
         self._list = wx.ListCtrl(
             self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(-1, 200))
         self._list.EnableCheckBoxes(True)
@@ -493,7 +494,7 @@ class _CookiesPanel(wx.Panel):
         # the Preferences dialog.
         set_accessible_name(self._list, _("Cookies"))
         set_accessible_description(
-            self._list, lambda: self._stat_label.GetLabel())
+            self._list, self._stat_label.GetLabel)
         self._list.Bind(wx.EVT_LIST_ITEM_CHECKED,
                         lambda evt: self._on_item_toggled(evt, True))
         self._list.Bind(wx.EVT_LIST_ITEM_UNCHECKED,
@@ -503,7 +504,6 @@ class _CookiesPanel(wx.Panel):
         sizer.Add(self._list, 1, wx.EXPAND | wx.ALL, 6)
 
         bottom = wx.BoxSizer(wx.HORIZONTAL)
-        self._stat_label = wx.StaticText(self, label='')
         bottom.Add(self._stat_label, 1, wx.ALIGN_CENTER_VERTICAL)
         # TRANSLATORS: Button label in the manage cookies dialog.
         self._select_all_btn = wx.Button(self, label=_("Select All"))

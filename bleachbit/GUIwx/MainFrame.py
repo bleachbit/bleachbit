@@ -69,17 +69,17 @@ class _VirtualResultsList(wx.ListCtrl):
     the wx main thread for many seconds.
     """
 
-    def __init__(self, parent, owner):
+    def __init__(self, parent, rows_getter):
         super().__init__(
             parent,
             style=wx.LC_REPORT | wx.LC_VIRTUAL | wx.BORDER_SUNKEN,
         )
-        self._owner = owner
+        self._rows_getter = rows_getter
 
     # ``OnGetItemText`` is called by wx for every cell it needs to
     # paint.  Keep it trivial.
     def OnGetItemText(self, item, column):  # noqa: N802 - wx naming
-        rows = self._owner._visible
+        rows = self._rows_getter()
         if not 0 <= item < len(rows):
             return ''
         row = rows[item]
@@ -614,7 +614,7 @@ class MainFrame(wx.Frame):
         # from the tab strip and puts focus back into the page, so Tab
         # could not leave the list.
         results_page = wx.Panel(self.notebook)
-        self.results = _VirtualResultsList(results_page, self)
+        self.results = _VirtualResultsList(results_page, self._visible_rows)
         self.results.SetName(_('Results'))
         self.results.InsertColumn(COL_CLEANER, _('Cleaner'), width=120)
         self.results.InsertColumn(COL_OPTION, _('Option'), width=120)
@@ -884,7 +884,7 @@ class MainFrame(wx.Frame):
                 if warning:
                     # Mark warnings with an exclamation mark; the full
                     # text appears on hover / status.
-                    label = u'\u26a0  ' + option_name
+                    label = '\u26a0  ' + option_name
                 opts.append((option_id, label))
             entries.append((cleaner_id, name, opts))
         self._tree_model.set_data(entries)
@@ -1192,13 +1192,13 @@ class MainFrame(wx.Frame):
             dlg.Destroy()
 
     def _on_about(self, _evt):
-        import wx.adv  # pylint: disable=import-outside-toplevel
-        info = wx.adv.AboutDialogInfo()
+        from wx.adv import AboutBox, AboutDialogInfo  # pylint: disable=import-outside-toplevel
+        info = AboutDialogInfo()
         info.SetName(APP_NAME)
         info.SetVersion(APP_VERSION + ' (wx MVP)')
         info.SetDescription(
             _('Program to clean unnecessary files'))
-        wx.adv.AboutBox(info)
+        AboutBox(info)
 
     def _on_close(self, evt):
         if self._worker_thread is not None and self._worker_thread.is_alive():
@@ -1729,7 +1729,7 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_MENU,
                   lambda _e: self._whitelist_paths(paths), item_skip)
         self.Bind(wx.EVT_MENU,
-                  lambda _e: self._shred_paths(paths), item_delete)
+                  lambda _e: self.shred_paths(paths), item_delete)
         for item, key in uncheck_items:
             self.Bind(wx.EVT_MENU,
                       lambda _e, k=key: self._uncheck_option(*k), item)
@@ -1783,6 +1783,7 @@ class MainFrame(wx.Frame):
         """Open the file manager at ``folder`` and, on Windows, select
         ``path`` inside it.
         """
+        # pylint: disable=consider-using-with
         try:
             if os.name == 'nt':
                 # Windows Explorer can highlight the file.
@@ -1928,7 +1929,7 @@ class MainFrame(wx.Frame):
             paths = list(dlg.GetPaths())
         finally:
             dlg.Destroy()
-        self._shred_paths(paths)
+        self.shred_paths(paths)
 
     def _on_shred_folders(self, _evt):
         # wx.DirDialog does not support multi-select on all platforms,
@@ -1946,9 +1947,9 @@ class MainFrame(wx.Frame):
             finally:
                 dlg.Destroy()
         if paths:
-            self._shred_paths(paths)
+            self.shred_paths(paths)
 
-    def _shred_paths(self, paths):
+    def shred_paths(self, paths):
         if not paths:
             if self._auto_exit:
                 self.Close()
