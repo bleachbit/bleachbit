@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-18 05:41+0000\n"
+"PO-Revision-Date: 2026-12-18 13:51+0000\n"
 "Last-Translator: Pin-Hsien Lee <plesry@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Chinese (Traditional Han script) <https://hosted.weblate.org/"
 "projects/bleachbit/main/zh_Hant/>\n"
@@ -488,13 +488,13 @@ msgstr "AI 助理"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "本地對話快取"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
-msgstr ""
+msgstr "刪除對話、草稿、自定義 GPT 和固定項目的本地副本"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -503,6 +503,8 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"只保存在這台 Mac 電腦上的草稿、自定義 GPT 和固定項目將丟失。您需要網路連線從"
+"帳戶重新載入對話。"
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -1808,7 +1810,7 @@ msgstr "刪除"
 msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
-msgstr ""
+msgstr "檔案正在使用中。沙盒程式可寫入其資料夾，因此未被標記為重開機時刪除。"
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1819,7 +1821,7 @@ msgstr ""
 msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
-msgstr ""
+msgstr "檔案正在使用中。它在您的用戶個人資料夾外面，因此未被標記為重開機時刪除。"
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
