@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-05 20:43-0700\n"
-"PO-Revision-Date: 2026-12-12 06:51+0000\n"
+"PO-Revision-Date: 2026-12-18 05:41+0000\n"
 "Last-Translator: Pin-Hsien Lee <plesry@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Chinese (Traditional Han script) <https://hosted.weblate.org/"
 "projects/bleachbit/main/zh_Hant/>\n"
@@ -2308,7 +2308,7 @@ msgstr "全不選"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
+msgstr[0] "保留了 %(total)d 個 cookies 中選中的 %(selected)d 個（%(visible)d個可見）"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2316,7 +2316,7 @@ msgstr[0] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
+msgstr[0] "保留了 %(total)d 個 cookies 中選中的 %(selected)d 個"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
