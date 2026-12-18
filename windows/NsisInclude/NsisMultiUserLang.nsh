@@ -1688,7 +1688,7 @@ Version: 2023-02-223
 	LangString SECTION_TRANSLATIONS_DESCRIPTION ${LANG_POLISH} "Zainstaluj pliki językowe, aby używać ${prodname} w preferowanym języku."
 	LangString SECTION_TRANSLATIONS_NAME ${LANG_POLISH} "Tłumaczenia"
 	LangString SECTION_UNINSTALL_DESCRIPTION ${LANG_POLISH} "Dodaj deinstalator programu."
-	LangString SECTION_UNINSTALL_NAME ${LANG_POLISH} "Uninstall"
+	LangString SECTION_UNINSTALL_NAME ${LANG_POLISH} "Odinstaluj"
 	LangString SHORTCUT_DEBUGGING_TERMINAL ${LANG_POLISH} "Terminal debugowania ${prodname}"
 	LangString SHORTCUT_NO_UAC ${LANG_POLISH} "${prodname} (Bez UAC)."
 	LangString SHRED_SHELL_MENU ${LANG_POLISH} "Zniszcz za pomocą ${prodname}"
