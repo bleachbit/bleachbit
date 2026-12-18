@@ -10,6 +10,7 @@ Test cases for module CleanerML
 
 # standard imports
 import json
+import glob
 import os
 import shutil
 import sys
@@ -748,6 +749,49 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             self.assertFalse(any(bundle_cache in path for path in paths))
             self.assertFalse(any('Sessions_Encrypted' in path
                                  for path in option_paths(platform, 'session')))
+
+    def test_chatgpt_classic_options_by_platform(self):
+        """The ChatGPT Classic cleaner is only for macOS and has its options there"""
+        mac = self._load_real_cleaner_as('chatgpt_classic.xml', 'darwin')
+        self.assertEqual(sorted(mac.options), ['cache', 'session'])
+        self.assertEqual(mac.running, [('exe', 'ChatGPT Classic', True)])
+        for platform in ('win32', 'linux'):
+            with self.subTest(platform=platform):
+                other = self._load_real_cleaner_as(
+                    'chatgpt_classic.xml', platform)
+                self.assertEqual(sorted(other.options), [])
+                self.assertEqual(other.actions, [])
+
+    @common.skipIfWindows
+    def test_chatgpt_classic_deletes_only_its_data(self):
+        """The ChatGPT Classic cleaner leaves alone what it does not own"""
+        home = os.path.join(self.tempdir, 'chatgpt-home')
+        support = os.path.join(
+            home, 'Library', 'Application Support', 'com.openai.chat')
+        cache = os.path.join(home, 'Library', 'Caches', 'com.openai.chat')
+        doomed = [os.path.join(support, name) for name in (
+            'conversations-v3-example', 'drafts-v2-example', 'gizmos-example',
+            'pinned-items-example')] + [cache]
+        kept = [os.path.join(support, name) for name in (
+            'ChatGPTHelper', 'app_pairing_extensions', 'automation-example',
+            'io.sentry', 'models-example', 'order-example', 'workspace-data')]
+        for path in doomed + kept:
+            os.makedirs(path)
+        with mock.patch.dict(os.environ, {'HOME': home}):
+            cleaner = self._load_real_cleaner_as(
+                'chatgpt_classic.xml', 'darwin')
+        # The framework adds an action of its own for the localizations.
+        patterns = [os.path.normpath(path)
+                    for __option_id, action in cleaner.actions
+                    if hasattr(action, 'paths')
+                    for path in action.paths]
+        matched = set()
+        for pattern in patterns:
+            # Codex is the current ChatGPT app, not Classic.
+            self.assertNotIn('codex', os.path.relpath(pattern, home).lower())
+            matched.update(os.path.normpath(match)
+                           for match in glob.glob(pattern))
+        self.assertEqual(sorted(matched), sorted(doomed))
 
     @common.skipUnlessLinux
     def test_running_process_names(self):
