@@ -20,6 +20,7 @@ _bootstrapped = False
 
 _PYTHON_DLL_RE = re.compile(r'python\d+\.dll$', re.IGNORECASE)
 
+
 def _apply_fontconfig_backend_preference():
     """On Windows, set PANGOCAIRO_BACKEND=fc if the user chose fontconfig.
 

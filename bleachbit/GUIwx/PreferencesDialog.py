@@ -15,6 +15,8 @@ Options that only affect GTK rendering (Windows 10 theme, Fontconfig
 backend) have no wx counterpart and are not shown.
 """
 
+# pylint: disable=duplicate-code
+
 import contextlib
 import errno
 import html

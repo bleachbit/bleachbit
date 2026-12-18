@@ -8,6 +8,9 @@
 wxPython GUI tests
 """
 
+# These tests reach into internals on purpose.
+# pylint: disable=protected-access
+
 import contextlib
 import logging
 import unittest

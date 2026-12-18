@@ -13,6 +13,8 @@ which is the native task dialog on Windows, so screen readers read the
 title, the message, the checkbox and the buttons without extra work.
 """
 
+# pylint: disable=duplicate-code
+
 import logging
 import os
 from urllib.parse import urlsplit

@@ -13,6 +13,7 @@ Test case for module CLI
 import copy
 import datetime
 import errno
+import importlib
 import io
 import locale
 import os
@@ -44,7 +45,7 @@ from bleachbit import FileUtilities, Options, IS_WINDOWS, IS_POSIX
 
 
 try:
-    import wx  # noqa: F401
+    importlib.import_module('wx')
 except ImportError:
     HAVE_WX = False
 else:
@@ -508,7 +509,8 @@ class CLITestCase(common.BleachbitTestCase):
                             # simulate GTK on non-Windows
                             with patch('bleachbit.CLI.IS_WINDOWS', False):
                                 gtk_patch = (
-                                    patch('bleachbit.GtkShim.is_gtk_available', return_value=True)
+                                    patch(
+                                        'bleachbit.GtkShim.is_gtk_available', return_value=True)
                                     if simulate_gtk is not None else nullcontext())
                                 with gtk_patch:
                                     with patch('sys.argv', ['bleachbit', flag]):
@@ -657,12 +659,9 @@ class CLITestCase(common.BleachbitTestCase):
         # When running tests without elevated privileges, then --no-uac shows
         # the UAC dialog, requiring user interaction. Also, the parent
         # closes immediately, but the child continues, causing test to fail.
-        if HAVE_WX:
-            gui_flag = '--gui-wx'
-        elif is_gtk_available():
-            gui_flag = '--gui-gtk'
-        else:
+        if not HAVE_WX and not is_gtk_available():
             self.skipTest('requires wxPython or GTK')
+        gui_flag = '--gui-wx' if HAVE_WX else '--gui-gtk'
         args = (get_executable(), '-m',
                 'bleachbit.CLI', gui_flag, '--exit', '--no-uac')
         (rc, _stdout, stderr) = run_external(

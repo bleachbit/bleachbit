@@ -7,6 +7,8 @@ Example invocation (from parent directory):
     python3 -m windows.setup_wx
 """
 
+# pylint: disable=duplicate-code
+
 from __future__ import absolute_import, print_function
 
 import fnmatch
@@ -193,7 +195,8 @@ def copy_file(src, dst):
         if os.path.getsize(src) == os.path.getsize(dst):
             with open(src, 'rb') as f1, open(dst, 'rb') as f2:
                 if f1.read() == f2.read():
-                    logger.debug('files identical, skipping copy: %s to %s', src, dst)
+                    logger.debug(
+                        'files identical, skipping copy: %s to %s', src, dst)
                     return
         logger.warning('target file exists with different content: %s', dst)
         os.remove(dst)
@@ -439,7 +442,8 @@ def delete_unnecessary():
         if os.path.isdir(path):
             this_dir_size = get_dir_size(path)
             shutil.rmtree(path, ignore_errors=True)
-            logger.info('Deleting directory %s saved %s B', path, f'{this_dir_size:,}')
+            logger.info('Deleting directory %s saved %s B',
+                        path, f'{this_dir_size:,}')
         else:
             file_size = os.path.getsize(path)
             logger.info('Deleting file %s saved %s B', path, f'{file_size:,}')
