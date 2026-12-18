@@ -1168,6 +1168,7 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         profiles = {
             'brave': 'BraveSoftware/Brave-Browser/Default',
             'chromium': 'chromium/Default',
+            'helium': 'net.imput.helium/Default',
             'microsoft_edge': 'microsoft-edge/Default',
             'opera': 'opera',
         }
