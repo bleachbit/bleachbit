@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 20:43-0700\n"
+"POT-Creation-Date: 2026-12-17 10:04-0700\n"
 "PO-Revision-Date: 2026-12-12 06:51+0000\n"
 "Last-Translator: Aindriú Mac Giolla Eoin "
 "<aindriu80@users.noreply.hosted.weblate.org>\n"
@@ -139,7 +139,7 @@ msgstr "Amharcóir ilmheán"
 #: ../cleaners/gimp.xml ../cleaners/hippo_opensim_viewer.xml
 #: ../cleaners/adobe_reader.xml ../cleaners/brave.xml ../cleaners/claude.xml
 #: ../cleaners/zoom.xml ../cleaners/evolution.xml ../cleaners/seamonkey.xml
-#: ../cleaners/flash.xml ../cleaners/google_chrome.xml
+#: ../cleaners/chatgpt.xml ../cleaners/flash.xml ../cleaners/google_chrome.xml
 #: ../cleaners/tremulous.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/gftp.xml ../cleaners/kde.xml ../cleaners/vuze.xml
@@ -163,7 +163,7 @@ msgstr "Taisce"
 #: ../cleaners/liferea.xml ../cleaners/vscode.xml ../cleaners/gimp.xml
 #: ../cleaners/hippo_opensim_viewer.xml ../cleaners/adobe_reader.xml
 #: ../cleaners/claude.xml ../cleaners/zoom.xml ../cleaners/evolution.xml
-#: ../cleaners/flash.xml ../cleaners/teamviewer.xml
+#: ../cleaners/chatgpt.xml ../cleaners/flash.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/gftp.xml ../cleaners/kde.xml
 #: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Delete the cache"
@@ -325,8 +325,8 @@ msgstr "Scriosfaidh an rogha seo do chuid focal faire a shábháil."
 #: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/waterfox.xml
 #: ../cleaners/zen.xml ../cleaners/chromium.xml ../cleaners/palemoon.xml
 #: ../cleaners/firefox.xml ../cleaners/brave.xml ../cleaners/claude.xml
-#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/opera.xml
+#: ../cleaners/seamonkey.xml ../cleaners/google_chrome.xml
+#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "Session"
 msgstr "Seisiún"
 
@@ -334,8 +334,9 @@ msgstr "Seisiún"
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
 #: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
 #: ../cleaners/chromium.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
-#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#: ../cleaners/brave.xml ../cleaners/seamonkey.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid "Previously open tabs and windows"
 msgstr "Cluaisíní agus fuinneoga a bhí oscailte roimhe seo"
 
@@ -664,12 +665,10 @@ msgid "Run"
 msgstr "Rith"
 
 #: ../cleaners/gnome.xml ../cleaners/windows_explorer.xml
-#: ../cleaners/google_toolbar.xml
 msgid "Search history"
 msgstr "Stair chuardaigh"
 
 #: ../cleaners/gnome.xml ../cleaners/windows_explorer.xml
-#: ../cleaners/google_toolbar.xml
 msgid "Delete the search history"
 msgstr "Scrios an stair chuardaigh"
 
@@ -754,8 +753,8 @@ msgstr "Liostaí pacáistí"
 msgid "Container platform"
 msgstr "Ardán coimeádán"
 
-#. Label for Claude coding assistant
-#: ../cleaners/docker.xml ../cleaners/claude.xml
+#. AI stands for artificial intelligence. Used for Claude, ChatGPT, and the Docker assistant.
+#: ../cleaners/docker.xml ../cleaners/claude.xml ../cleaners/chatgpt.xml
 msgid "AI assistant"
 msgstr "Cúntóir AI"
 
@@ -913,6 +912,24 @@ msgstr "Liosta na gcomhad a íoslódáladh"
 #: ../cleaners/seamonkey.xml
 msgid "Delete the list of visited web pages"
 msgstr "Scrios liosta na leathanaigh ghréasáin ar tugadh cuairt orthu"
+
+#. ChatGPT cleaning option. Local means stored on this Mac.
+#: ../cleaners/chatgpt.xml
+msgid "Local conversation cache"
+msgstr ""
+
+#. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
+#: ../cleaners/chatgpt.xml
+msgid ""
+"Delete local copies of conversations, drafts, custom GPTs, and pinned items"
+msgstr ""
+
+#. Warning when selecting the ChatGPT option. Cleaning leaves conversations saved in the online account intact.
+#: ../cleaners/chatgpt.xml
+msgid ""
+"Drafts saved only on this Mac will be lost. You will need an internet "
+"connection to reload conversations from your account."
+msgstr ""
 
 #. Cleaning option that deletes AI models in a web browser.
 #: ../cleaners/google_chrome.xml
@@ -1352,6 +1369,12 @@ msgstr "Aistriúcháin"
 msgctxt "nsis:SECTION_UNINSTALL_DESCRIPTION"
 msgid "Add an uninstall program."
 msgstr "Cuir clár díshuiteála leis."
+
+#. TRANSLATORS: Name of the component that removes BleachBit in the Windows uninstaller.
+#: windows/NsisInclude/NsisMultiUserLang.nsh
+msgctxt "nsis:SECTION_UNINSTALL_NAME"
+msgid "Uninstall"
+msgstr "Díshuiteáil"
 
 #. TRANSLATORS: Shortcut name for a desktop shortcut that opens a debugging terminal.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1866,6 +1889,28 @@ msgstr "Scipeáil"
 msgid "Delete"
 msgstr "Scrios"
 
+#. TRANSLATORS: Log entry below a skipped file on
+#. Windows. Sandboxed programs run with restricted
+#. permissions. "It" refers to the file. Marking it
+#. for deletion means scheduling Windows to delete
+#. it the next time the computer starts.
+#: ../bleachbit/Command.py
+msgid ""
+"The file is in use. Sandboxed programs can write to its folder, so it was "
+"not marked for deletion at reboot."
+msgstr ""
+
+#. TRANSLATORS: Log entry below a skipped file.
+#. The user profile is the current user's home
+#. directory on Windows, e.g. C:\Users\Alex.
+#. Marking a file for deletion means scheduling
+#. Windows to delete it at the next restart.
+#: ../bleachbit/Command.py
+msgid ""
+"The file is in use. It is outside your user profile, so it was not marked "
+"for deletion at reboot."
+msgstr ""
+
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
 msgid ""
@@ -1891,12 +1936,6 @@ msgstr "Giorrú"
 #: ../bleachbit/Command.py
 msgid "Delete registry key"
 msgstr "Scrios eochair chlárlainne"
-
-#. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
-#. 'Abort' is a verb.
-#: ../bleachbit/Constant.py ../bleachbit/GuiWindow.py
-msgid "Abort"
-msgstr "Ginmhilleadh"
 
 #. TRANSLATORS: This is the name of a cleaning action. 'Clean' is a verb.
 #. It shows in the log of actions that would be performed (preview mode) or
@@ -2312,6 +2351,12 @@ msgstr "Ag íoslódáil ábhar inspioráide…"
 msgid "Make files"
 msgstr "Déan comhaid"
 
+#. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
+#. 'Abort' is a verb.
+#: ../bleachbit/GuiChaff.py ../bleachbit/GuiWindow.py
+msgid "Abort"
+msgstr "Ginmhilleadh"
+
 #. TRANSLATORS: Error message shown when downloading
 #. chaff models failed.
 #: ../bleachbit/GuiChaff.py
@@ -2441,6 +2486,8 @@ msgstr[4] ""
 msgid "Loading cookies…"
 msgstr "Ag lódáil fianáin…"
 
+#. TRANSLATORS: Shown as a tooltip in the preferences window and as
+#. a description in a confirmation dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid ""
 "Expert mode enables advanced features and relaxes guardrails. Use extra "
@@ -3815,10 +3862,6 @@ msgstr "_Maidir le BleachBit"
 #~ msgctxt "nsis:MULTIUSER_INSTALLATION_FOR_CURRENT_USER_NOT_SUPPORTED"
 #~ msgid "The operating system doesn't support current user installations."
 #~ msgstr "Ní thacaíonn an córas oibriúcháin le suiteálacha úsáideoirí reatha."
-
-#~ msgctxt "nsis:SECTION_UNINSTALL_NAME"
-#~ msgid "Uninstall"
-#~ msgstr "Díshuiteáil"
 
 #~ msgid "DOM Storage"
 #~ msgstr "Stóráil DOM"

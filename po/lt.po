@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 20:43-0700\n"
+"POT-Creation-Date: 2026-12-17 10:04-0700\n"
 "PO-Revision-Date: 2025-03-13 19:09+0000\n"
 "Last-Translator: J4mm3ris <dr.simonas@gmail.com>\n"
 "Language-Team: Lithuanian <https://hosted.weblate.org/projects/bleachbit/"
@@ -144,7 +144,7 @@ msgstr "Multimedijos žiūryklė"
 #: ../cleaners/gimp.xml ../cleaners/hippo_opensim_viewer.xml
 #: ../cleaners/adobe_reader.xml ../cleaners/brave.xml ../cleaners/claude.xml
 #: ../cleaners/zoom.xml ../cleaners/evolution.xml ../cleaners/seamonkey.xml
-#: ../cleaners/flash.xml ../cleaners/google_chrome.xml
+#: ../cleaners/chatgpt.xml ../cleaners/flash.xml ../cleaners/google_chrome.xml
 #: ../cleaners/tremulous.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/gftp.xml ../cleaners/kde.xml ../cleaners/vuze.xml
@@ -168,7 +168,7 @@ msgstr "Podėlis"
 #: ../cleaners/liferea.xml ../cleaners/vscode.xml ../cleaners/gimp.xml
 #: ../cleaners/hippo_opensim_viewer.xml ../cleaners/adobe_reader.xml
 #: ../cleaners/claude.xml ../cleaners/zoom.xml ../cleaners/evolution.xml
-#: ../cleaners/flash.xml ../cleaners/teamviewer.xml
+#: ../cleaners/chatgpt.xml ../cleaners/flash.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/gftp.xml ../cleaners/kde.xml
 #: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Delete the cache"
@@ -332,8 +332,8 @@ msgstr "Ši parinktis ištrins jūsų įrašytus slaptažodžius."
 #: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/waterfox.xml
 #: ../cleaners/zen.xml ../cleaners/chromium.xml ../cleaners/palemoon.xml
 #: ../cleaners/firefox.xml ../cleaners/brave.xml ../cleaners/claude.xml
-#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/opera.xml
+#: ../cleaners/seamonkey.xml ../cleaners/google_chrome.xml
+#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "Session"
 msgstr "Sesija"
 
@@ -341,8 +341,9 @@ msgstr "Sesija"
 #: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
 #: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
 #: ../cleaners/chromium.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
-#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#: ../cleaners/brave.xml ../cleaners/seamonkey.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid "Previously open tabs and windows"
 msgstr ""
 
@@ -672,12 +673,10 @@ msgid "Run"
 msgstr "Vykdyti"
 
 #: ../cleaners/gnome.xml ../cleaners/windows_explorer.xml
-#: ../cleaners/google_toolbar.xml
 msgid "Search history"
 msgstr "Paieškų istorija"
 
 #: ../cleaners/gnome.xml ../cleaners/windows_explorer.xml
-#: ../cleaners/google_toolbar.xml
 msgid "Delete the search history"
 msgstr "Išvalyti paieškos istoriją"
 
@@ -758,8 +757,8 @@ msgstr "Paketų sąrašai"
 msgid "Container platform"
 msgstr ""
 
-#. Label for Claude coding assistant
-#: ../cleaners/docker.xml ../cleaners/claude.xml
+#. AI stands for artificial intelligence. Used for Claude, ChatGPT, and the Docker assistant.
+#: ../cleaners/docker.xml ../cleaners/claude.xml ../cleaners/chatgpt.xml
 msgid "AI assistant"
 msgstr ""
 
@@ -916,6 +915,24 @@ msgstr "Parsiųstų failų sąrašas"
 #: ../cleaners/seamonkey.xml
 msgid "Delete the list of visited web pages"
 msgstr "Ištrinti aplankytų puslapių sąrašą"
+
+#. ChatGPT cleaning option. Local means stored on this Mac.
+#: ../cleaners/chatgpt.xml
+msgid "Local conversation cache"
+msgstr ""
+
+#. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
+#: ../cleaners/chatgpt.xml
+msgid ""
+"Delete local copies of conversations, drafts, custom GPTs, and pinned items"
+msgstr ""
+
+#. Warning when selecting the ChatGPT option. Cleaning leaves conversations saved in the online account intact.
+#: ../cleaners/chatgpt.xml
+msgid ""
+"Drafts saved only on this Mac will be lost. You will need an internet "
+"connection to reload conversations from your account."
+msgstr ""
 
 #. Cleaning option that deletes AI models in a web browser.
 #: ../cleaners/google_chrome.xml
@@ -1337,6 +1354,14 @@ msgstr "Lokalizacijos"
 msgctxt "nsis:SECTION_UNINSTALL_DESCRIPTION"
 msgid "Add an uninstall program."
 msgstr ""
+
+#. TRANSLATORS: Name of the component that removes BleachBit in the Windows uninstaller.
+#: windows/NsisInclude/NsisMultiUserLang.nsh
+#, fuzzy
+#| msgid "Update uninstallers"
+msgctxt "nsis:SECTION_UNINSTALL_NAME"
+msgid "Uninstall"
+msgstr "Atnaujinimų šalinimo programos"
 
 #. TRANSLATORS: Shortcut name for a desktop shortcut that opens a debugging terminal.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1857,6 +1882,28 @@ msgstr "Praleistas"
 msgid "Delete"
 msgstr "Pašalintas"
 
+#. TRANSLATORS: Log entry below a skipped file on
+#. Windows. Sandboxed programs run with restricted
+#. permissions. "It" refers to the file. Marking it
+#. for deletion means scheduling Windows to delete
+#. it the next time the computer starts.
+#: ../bleachbit/Command.py
+msgid ""
+"The file is in use. Sandboxed programs can write to its folder, so it was "
+"not marked for deletion at reboot."
+msgstr ""
+
+#. TRANSLATORS: Log entry below a skipped file.
+#. The user profile is the current user's home
+#. directory on Windows, e.g. C:\Users\Alex.
+#. Marking a file for deletion means scheduling
+#. Windows to delete it at the next restart.
+#: ../bleachbit/Command.py
+msgid ""
+"The file is in use. It is outside your user profile, so it was not marked "
+"for deletion at reboot."
+msgstr ""
+
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
 msgid ""
@@ -1882,12 +1929,6 @@ msgstr "Sutrumpinti"
 #: ../bleachbit/Command.py
 msgid "Delete registry key"
 msgstr "Ištrinti registro raktą"
-
-#. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
-#. 'Abort' is a verb.
-#: ../bleachbit/Constant.py ../bleachbit/GuiWindow.py
-msgid "Abort"
-msgstr "Nutraukti"
 
 #. TRANSLATORS: This is the name of a cleaning action. 'Clean' is a verb.
 #. It shows in the log of actions that would be performed (preview mode) or
@@ -2302,6 +2343,12 @@ msgstr ""
 msgid "Make files"
 msgstr "Sukurti failus"
 
+#. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
+#. 'Abort' is a verb.
+#: ../bleachbit/GuiChaff.py ../bleachbit/GuiWindow.py
+msgid "Abort"
+msgstr "Nutraukti"
+
 #. TRANSLATORS: Error message shown when downloading
 #. chaff models failed.
 #: ../bleachbit/GuiChaff.py
@@ -2429,6 +2476,8 @@ msgstr[2] ""
 msgid "Loading cookies…"
 msgstr "Slapukai"
 
+#. TRANSLATORS: Shown as a tooltip in the preferences window and as
+#. a description in a confirmation dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid ""
 "Expert mode enables advanced features and relaxes guardrails. Use extra "
@@ -3762,12 +3811,6 @@ msgstr "_Apie BleachBit"
 
 #~ msgid "Delete the current and last sessions"
 #~ msgstr "Ištrinti dabartinę ir paskutinę sesijas"
-
-#, fuzzy
-#~| msgid "Update uninstallers"
-#~ msgctxt "nsis:SECTION_UNINSTALL_NAME"
-#~ msgid "Uninstall"
-#~ msgstr "Atnaujinimų šalinimo programos"
 
 #~ msgid "DOM Storage"
 #~ msgstr "DOM saugykla"
