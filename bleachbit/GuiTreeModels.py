@@ -48,7 +48,12 @@ class TreeDisplayModel:
         # TRANSLATORS: Column header for the cleaner name.
         # Used in the tree view on the main screen.
         # 'Name' is a noun.
-        column_name = Gtk.TreeViewColumn(_("Name"), renderer_name, text=0)
+        column_name = Gtk.TreeViewColumn(_("Name"), renderer_name)
+        if self.view.get_direction() == Gtk.TextDirection.RTL:
+            column_name.set_cell_data_func(
+                renderer_name, self._render_rtl_name)
+        else:
+            column_name.add_attribute(renderer_name, "text", 0)
         self.view.append_column(column_name)
         self.view.set_search_column(0)
 
@@ -82,6 +87,15 @@ class TreeDisplayModel:
         # finish
         self.view.expand_all()
         return self.view
+
+    @staticmethod
+    def _render_rtl_name(_column, renderer, model, row, _user_data=None):
+        """Keep leading dots with LTR names in the RTL cleaner tree."""
+        name = model.get_value(row, 0)
+        if name and name.startswith('.'):
+            # A left-to-right mark keeps the dot before the filename.
+            name = '\u200e' + name
+        renderer.set_property('text', name)
 
     def set_cleaner(self, path, model, parent_window, value):
         """Activate or deactivate option of cleaner."""

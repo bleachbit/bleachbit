@@ -422,6 +422,16 @@ class UnixTestCase(common.BleachbitTestCase):
                 "is_broken_xdg_menu: missing required section 'Desktop Entry': '%s'", empty)
 
     @common.skipIfWindows
+    def test_is_broken_xdg_desktop_open_error(self):
+        """Resource and I/O errors cannot establish that a launcher is broken."""
+        pathname = 'valid.desktop'
+        for code in (errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EIO, errno.ESTALE):
+            error = OSError(code, os.strerror(code), pathname)
+            with self.subTest(errno=code), \
+                    mock.patch('bleachbit.Unix.open', side_effect=error, create=True):
+                self.assertFalse(is_broken_xdg_desktop(pathname))
+
+    @common.skipIfWindows
     @mock.patch('bleachbit.Unix.logger.info')
     def test_is_broken_xdg_desktop_read_error(self, mock_logger):
         """is_broken_xdg_desktop() keeps an entry whose read failed part way

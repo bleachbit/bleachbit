@@ -674,7 +674,7 @@ FunctionEnd
 
 UninstallText "$(UNINSTALL_TEXT)"
 
-Section "Uninstall" SectionUninstall
+Section "un.$(SECTION_UNINSTALL_NAME)" SectionUninstall
     Delete $INSTDIR\bleachbit.exe.log
 
     !ifndef NoTranslations

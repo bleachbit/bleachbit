@@ -104,6 +104,7 @@ TRANSLATION_HINTS = {
     'SECTION_SHORTCUTS_NAME': 'Name of the shortcuts section in the Windows installer: user selects which shortcuts to install.',
     'SECTION_START_MENU_NAME': 'Name of the start menu section in the Windows installer: user selects which start menu items to install.',
     'SECTION_TRANSLATIONS_NAME': 'Name of the translations section in the Windows installer: user selects which translations to install.',
+    'SECTION_UNINSTALL_NAME': 'Name of the component that removes BleachBit in the Windows uninstaller.',
     'SHORTCUT_DEBUGGING_TERMINAL': 'Shortcut name for a desktop shortcut that opens a debugging terminal.',
     'SHORTCUT_NO_UAC': 'Shortcut name for a desktop shortcut that runs without UAC elevation (admin privileges).',
     'SHRED_SHELL_MENU': 'Context menu item in Windows Explorer for securely shredding files.',

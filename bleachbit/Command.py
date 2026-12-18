@@ -123,14 +123,22 @@ class Delete:
                         '%s', self.path)
                     ret['label'] = _('Skip')
                     if bleachbit.Windows.untrusted_chain(self.path):
-                        # TRANSLATORS: Shown in the log under a skipped file
                         ret['message'] = _(
+                            # TRANSLATORS: Log entry below a skipped file on
+                            # Windows. Sandboxed programs run with restricted
+                            # permissions. "It" refers to the file. Marking it
+                            # for deletion means scheduling Windows to delete
+                            # it the next time the computer starts.
                             'The file is in use. Sandboxed programs can write '
                             'to its folder, so it was not marked for deletion '
                             'at reboot.')
                     else:
-                        # TRANSLATORS: Shown in the log under a skipped file
                         ret['message'] = _(
+                            # TRANSLATORS: Log entry below a skipped file.
+                            # The user profile is the current user's home
+                            # directory on Windows, e.g. C:\Users\Alex.
+                            # Marking a file for deletion means scheduling
+                            # Windows to delete it at the next restart.
                             'The file is in use. It is outside your user '
                             'profile, so it was not marked for deletion at '
                             'reboot.')

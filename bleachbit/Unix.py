@@ -583,12 +583,14 @@ def is_broken_xdg_desktop(pathname):
         logger.info(
             "is_broken_xdg_menu: %s: '%s'", e, pathname)
         return True
-    except OSError:
+    except OSError as e:
         if not opened:
-            # For example, a dangling symlink or a directory
             logger.info(
                 "is_broken_xdg_menu: cannot read file: '%s'", pathname)
-            return True
+            # Only path and permission errors identify an unusable launcher.
+            # Resource exhaustion or a temporary I/O failure can affect any file.
+            return e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP,
+                               errno.EISDIR, errno.EACCES, errno.EPERM)
         # An I/O error stopped reading part way, so the entry may be
         # incomplete, and before Python 3.11 its values are still lists.
         # Do not report a file broken because reading failed.

@@ -689,6 +689,66 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                  for path in action.paths]
         self.assertIn(os.path.join(profile, 'cookies.sqlite'), paths)
 
+    def test_microsoft_edge_running_by_platform(self):
+        """The Microsoft Edge cleaner notices Edge by the name of each platform
+
+        macOS also watches the lock file that Edge keeps in its data folder.
+        """
+        mac = self._load_real_cleaner_as('microsoft_edge.xml', 'darwin')
+        self.assertEqual(sorted(mac.running), [
+            ('exe', 'Microsoft Edge', True),
+            ('pathname', '~/Library/Application Support/Microsoft Edge/'
+             'SingletonLock', False)])
+        windows = self._load_real_cleaner_as('microsoft_edge.xml', 'win32')
+        self.assertEqual(windows.running, [('exe', 'msedge.exe', True)])
+        linux = self._load_real_cleaner_as('microsoft_edge.xml', 'linux')
+        self.assertEqual(linux.running, [('exe', 'msedge', True)])
+
+    @common.skipIfWindows
+    def test_microsoft_edge_macos_paths(self):
+        """On macOS the Microsoft Edge cleaner finds the profiles and cache"""
+        home = os.path.join(self.tempdir, 'edge-home')
+        base = os.path.join(
+            home, 'Library', 'Application Support', 'Microsoft Edge')
+        for profile in ('Default', 'Profile 1'):
+            os.makedirs(os.path.join(base, profile))
+        mac_cache = os.path.join(home, 'Library', 'Caches', 'Microsoft Edge')
+
+        def option_paths(platform, option):
+            with mock.patch.dict(os.environ, {'HOME': home}):
+                cleaner = self._load_real_cleaner_as(
+                    'microsoft_edge.xml', platform)
+            return [os.path.normpath(path)
+                    for option_id, action in cleaner.actions
+                    if option_id == option
+                    for path in action.paths]
+
+        cookies = option_paths('darwin', 'cookies')
+        self.assertIn(os.path.join(base, 'Default', 'Cookies'), cookies)
+        self.assertIn(os.path.join(base, 'Profile 1', 'Cookies'), cookies)
+        sessions = option_paths('darwin', 'session')
+        for profile in ('Default', 'Profile 1'):
+            for name in ('Sessions', 'Sessions_Encrypted'):
+                self.assertIn(os.path.join(base, profile, name), sessions)
+
+        cache = option_paths('darwin', 'cache')
+        self.assertIn(mac_cache, cache)
+        bundle_cache = os.path.join(
+            home, 'Library', 'Caches', 'com.microsoft.edgemac')
+        for name in ('Cache.db', 'Cache.db-shm', 'Cache.db-wal', 'fsCachedData',
+                     'WebKit/NetworkCache'):
+            self.assertIn(os.path.join(bundle_cache, name), cache)
+        self.assertIn(os.path.join(base, 'component_crx_cache'), cache)
+        # os="unix" applies to macOS, and Edge keeps this file in Default.
+        self.assertIn(
+            os.path.join(base, 'Default', 'Network Persistent State'), cache)
+        for platform in ('win32', 'linux'):
+            paths = option_paths(platform, 'cache')
+            self.assertNotIn(mac_cache, paths)
+            self.assertFalse(any(bundle_cache in path for path in paths))
+            self.assertFalse(any('Sessions_Encrypted' in path
+                                 for path in option_paths(platform, 'session')))
+
     @common.skipUnlessLinux
     def test_running_process_names(self):
         """Cleaners notice their application by its Linux process name"""
@@ -710,6 +770,87 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                 with mock.patch('bleachbit.Process.enumerate_processes',
                                 return_value=[ProcessInfo(1234, exe_name, True)]):
                     self.assertTrue(cleaner.is_process_running())
+
+    def test_seamonkey_options_by_platform(self):
+        """The SeaMonkey cleaner has the macOS paths only on macOS"""
+        caches = '~/Library/Caches/SeaMonkey/Profiles/*/'
+        support = '~/Library/Application Support/SeaMonkey/Profiles/*/'
+        expected = {
+            'cache': [caches + 'Cache/', caches + 'cache2/',
+                      caches + 'startupCache/'],
+            'chat_logs': [support + 'chatzilla/inputHistory.txt',
+                          support + 'chatzilla/urls.txt',
+                          support + 'chatzilla/logs/'],
+            'cookies': [support + 'cookies.sqlite'],
+            'download_history': [support + 'downloads.sqlite',
+                                 support + 'downloads.json'],
+            'history': [support + 'urlbarhistory.sqlite',
+                        support + 'places.sqlite', support + 'favicons.sqlite'],
+            'session': [support + 'sessionstore.bak', support + 'sessionstore.json'],
+        }
+
+        def paths(platform, option):
+            cleaner = self._load_real_cleaner_as('seamonkey.xml', platform)
+            return [os.path.normpath(path)
+                    for option_id, action in cleaner.actions
+                    if option_id == option
+                    for path in action.paths]
+
+        for option, patterns in expected.items():
+            for pattern in patterns:
+                mac_path = os.path.normpath(os.path.expanduser(pattern))
+                with self.subTest(option=option, path=pattern):
+                    self.assertIn(mac_path, paths('darwin', option))
+                    self.assertNotIn(mac_path, paths('win32', option))
+                    self.assertNotIn(mac_path, paths('linux', option))
+
+    @common.skipIfWindows
+    def test_seamonkey_macos_history(self):
+        """Clear visits and all download records while keeping bookmarks."""
+        import sqlite3
+        from contextlib import closing
+        from pathlib import Path
+
+        home = self.mkdtemp()
+        profile = Path(
+            home, 'Library/Application Support/SeaMonkey/Profiles/test')
+        profile.mkdir(parents=True)
+        places = profile / 'places.sqlite'
+        with closing(sqlite3.connect(places)) as db:
+            db.executescript("""
+                CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT,
+                    rev_host TEXT, title TEXT, visit_count, frecency, last_visit_date);
+                CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, fk INTEGER);
+                CREATE TABLE moz_historyvisits (place_id INTEGER);
+                INSERT INTO moz_places (id, url) VALUES (1, 'saved'), (2, 'visited');
+                INSERT INTO moz_bookmarks VALUES (1, 1);
+                INSERT INTO moz_historyvisits VALUES (1), (2);
+            """)
+        downloads = profile / 'downloads.json'
+        partial = {'succeeded': False, 'hasPartialData': True}
+        data = {'list': [{'succeeded': True}, partial], 'version': 1}
+        downloads.write_text(json.dumps(data), encoding='utf-8')
+        session = profile / 'sessionstore.json'
+        session.touch()
+        with common.set_temporary_env('HOME', home):
+            cleaner = self._load_real_cleaner_as('seamonkey.xml', 'darwin')
+            for cmd in cleaner.get_commands('history'):
+                list(cmd.execute(True))
+            self.assertTrue(downloads.exists())
+            commands = list(cleaner.get_commands('download_history'))
+            self.assertEqual(1, len(commands))
+            self.assertIsInstance(commands[0], Command.Delete)
+            list(commands[0].execute(True))
+            self.assertTrue(session.exists())
+            for cmd in cleaner.get_commands('session'):
+                list(cmd.execute(True))
+        self.assertFalse(session.exists())
+        self.assertFalse(downloads.exists())
+        with closing(sqlite3.connect(places)) as db:
+            self.assertEqual([], db.execute(
+                'SELECT * FROM moz_historyvisits').fetchall())
+            self.assertEqual([('saved',)], db.execute(
+                'SELECT url FROM moz_places').fetchall())
 
     def test_pot_fragment(self):
         """Unit test for pot_fragment()"""
