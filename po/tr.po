@@ -6,10 +6,10 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-13 10:51+0000\n"
-"Last-Translator: Emin Tufan Çetin <etc@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-18 17:42+0000\n"
+"Last-Translator: Rimru01 <rimru01@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Turkish <https://hosted.weblate.org/projects/bleachbit/main/"
 "tr/>\n"
 "Language: tr\n"
@@ -500,13 +500,15 @@ msgstr "YZ yardımcısı"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Yerel sohbet önbelleği"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Sohbetlerin, taslakların, özel GPT'lerin ve sabitlenen ögelerin yerel "
+"kopyalarını sil"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -515,6 +517,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"Yalnızca bu Mac'te kayıtlı taslaklar, özel GPT'ler ve sabitlenen ögeler "
+"kaybolur. Sohbetleri hesabınızdan yeniden yüklemek için internet bağlantısı "
+"gerekir."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -1861,6 +1866,8 @@ msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
 msgstr ""
+"Dosya kullanımda. Korumalı alandaki programlar, dosyanın klasörüne "
+"yazabildiği için yeniden başlatmada silinmek üzere işaretlenmedi."
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1872,6 +1879,8 @@ msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
 msgstr ""
+"Dosya kullanımda. Kullanıcı profilinizin dışında olduğu için yeniden "
+"başlatmada silinmek üzere işaretlenmedi."
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
@@ -2419,8 +2428,8 @@ msgstr "Tümünün Seçimini Kaldır"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%(selected)d/%(total)d çerez korunuyor (%(visible)d görünür)"
+msgstr[1] "%(selected)d/%(total)d çerez korunuyor (%(visible)d görünür)"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2428,8 +2437,8 @@ msgstr[1] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%(selected)d/%(total)d çerez korunuyor"
+msgstr[1] "%(selected)d/%(total)d çerez korunuyor"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
