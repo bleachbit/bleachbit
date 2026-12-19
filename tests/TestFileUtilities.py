@@ -1338,7 +1338,7 @@ State=AAAA/wA...
             os.close(fd)
         # No reader, so the write open fails instead of blocking
         with self.assertRaises(OSError):
-            open_for_overwrite(fifo)
+            open_for_overwrite(fifo).close()
         regular = self.write_file(os.path.join(self.mkdtemp(), 'regular'))
         fd = _open_nofollow_fd(regular, os.O_RDONLY)
         try:

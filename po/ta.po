@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-15 11:40-0700\n"
+"POT-Creation-Date: 2026-12-05 20:43-0700\n"
 "PO-Revision-Date: 2026-06-22 08:01+0000\n"
 "Last-Translator: தமிழ்நேரம் <tamilneram247@gmail.com>\n"
 "Language-Team: Tamil <https://hosted.weblate.org/projects/bleachbit/main/ta/"
@@ -38,7 +38,8 @@ msgstr "ஊடக இயக்கி"
 #: ../cleaners/brave.xml ../cleaners/seamonkey.xml ../cleaners/flash.xml
 #: ../cleaners/google_chrome.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/opera.xml ../cleaners/discord.xml ../bleachbit/GuiPreferences.py
+#: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../bleachbit/GuiPreferences.py
 msgid "Cookies"
 msgstr "நினைவிகள்"
 
@@ -52,7 +53,7 @@ msgstr "நினைவிகள்"
 #: ../cleaners/brave.xml ../cleaners/seamonkey.xml ../cleaners/flash.xml
 #: ../cleaners/google_chrome.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
 msgid ""
 "Delete cookies, which store login information, website preferences, and "
 "tracking identifiers"
@@ -1379,6 +1380,16 @@ msgstr ""
 msgid "Deep scan does not support multi-value variables."
 msgstr "ஆழமான வருடு பல மதிப்பு மாறிகளை ஆதரிக்காது."
 
+#. TRANSLATORS: A folder link is a symbolic link or a Windows
+#. junction. %s is the path of the link, not its destination.
+#: ../bleachbit/Action.py
+#, python-format
+msgid ""
+"Skipped scanning this folder link while running as administrator: %s\n"
+"Run BleachBit without administrator privileges, or select the folder the "
+"link points to."
+msgstr ""
+
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
 #. be used with directories instead of with files. Do not translate
@@ -1915,12 +1926,14 @@ msgstr "மவுண்ட் பாயிண்டைத் தவிர்ப�
 msgid "Device or resource is busy: %s"
 msgstr "சாதனம் அல்லது சான்று பிசியாக உள்ளது: %s"
 
-#. TRANSLATORS: Log message where %s is the pathname.
+#. TRANSLATORS: %s is the folder's current path, with
+#. the temporary name assigned during shredding.
 #: ../bleachbit/FileUtilities.py
-#, fuzzy, python-format
-#| msgid "Directory is not empty: %s"
-msgid "Directory was left renamed to: %s"
-msgstr "அடைவு காலியாக இல்லை: %s"
+#, python-format
+msgid ""
+"Could not restore the folder's original name after deletion failed. The "
+"folder is now at: %s"
+msgstr ""
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -1987,6 +2000,15 @@ msgstr "_நீக்கு"
 #: ../bleachbit/GuiApplication.py
 msgid "No paths found in clipboard."
 msgstr "கிளிப்போர்டில் பாதைகள் எதுவும் காணப்படவில்லை."
+
+#. TRANSLATORS: "Shred" means securely delete. %s is the
+#. path of a symbolic link or Windows junction.
+#: ../bleachbit/GuiApplication.py
+#, python-format
+msgid ""
+"Skipped shredding the settings because this path is a folder link: %s\n"
+"Restart BleachBit without administrator privileges and try again."
+msgstr ""
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2165,13 +2187,6 @@ msgstr "இலவச இடம் (%)"
 msgid "Select destination folder"
 msgstr "இலக்கு கோப்புறையைத் தேர்ந்தெடுக்கவும்"
 
-#. TRANSLATORS: Error message shown when chaff file generation fails.
-#. The placeholder is for the technical error details.
-#: ../bleachbit/GuiChaff.py
-#, python-brace-format
-msgid "Error generating chaff: {error}"
-msgstr "சாஃப் உருவாக்குவதில் பிழை: {error}"
-
 #. TRANSLATORS: Progress message shown while deleting chaff files.
 #. 'Deleting files' is a present participle.
 #. To indicate an ongoing operation, include the ellipsis as literal
@@ -2186,6 +2201,13 @@ msgstr "கோப்புகளை நீக்குகிறது…"
 #, python-brace-format
 msgid "Error deleting chaff files: {error}"
 msgstr "சேஃப் கோப்புகளை நீக்குவதில் பிழை: {error}"
+
+#. TRANSLATORS: Error message shown when chaff file generation fails.
+#. The placeholder is for the technical error details.
+#: ../bleachbit/GuiChaff.py
+#, python-brace-format
+msgid "Error generating chaff: {error}"
+msgstr "சாஃப் உருவாக்குவதில் பிழை: {error}"
 
 #. TRANSLATORS: Title for dialog window.
 #. Digital chaff is like physical chaff that airplanes use to protect themselves
@@ -2842,6 +2864,74 @@ msgid ""
 "Removed invalid values from the configuration file %(file)s: %(options)s"
 msgstr ""
 
+#. TRANSLATORS: Title of the dialog shown when the settings
+#. file could not be read and the user tries to clean.
+#: ../bleachbit/GuiWindow.py
+msgid "Settings could not be read"
+msgstr ""
+
+#. TRANSLATORS: "Keep list" is the Preferences page for files and
+#. folders to preserve. Use the translations of "_Reset settings"
+#. and "_Clean for now", but leave out their shortcut underscores.
+#: ../bleachbit/GuiWindow.py
+msgid ""
+"BleachBit could not read the settings file, so cleaning is paused.\n"
+"\n"
+"If you added files or folders to your keep list (items to never delete), "
+"cleaning now may delete them. If you never set up a keep list, this warning "
+"does not apply to you.\n"
+"\n"
+"Click the \"Reset settings\" button to rename the current settings file and "
+"restore the defaults. This does not start cleaning.\n"
+"\n"
+"Click the \"Clean for now\" button to allow cleaning for this session "
+"without resetting your settings. Defaults apply to settings that could not "
+"be read. If the file is still unreadable after you restart BleachBit, this "
+"warning will appear the next time you try to clean.\n"
+"\n"
+"If you repair the settings file yourself, restart BleachBit to load it."
+msgstr ""
+
+#. TRANSLATORS: Button that restores defaults and keeps the old
+#. settings file under a new name. The underscore marks a shortcut key.
+#: ../bleachbit/GuiWindow.py
+msgid "_Reset settings"
+msgstr ""
+
+#. TRANSLATORS: Button that allows cleaning for the current session
+#. without resetting settings. The underscore marks a shortcut key.
+#: ../bleachbit/GuiWindow.py
+msgid "_Clean for now"
+msgstr ""
+
+#. TRANSLATORS: %s is the error that prevented the reset.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Could not reset the settings: %s"
+msgstr ""
+
+#. TRANSLATORS: %s is the error from reading the settings
+#. after attempting a reset.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Could not read the settings file after the reset: %s"
+msgstr ""
+
+#. TRANSLATORS: %s is the new path of the previous settings file.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid ""
+"Settings were reset to the default values. The previous settings file was "
+"renamed to:\n"
+"%s"
+msgstr ""
+
+#. TRANSLATORS: Reset confirmation when there was no previous
+#. settings file to rename.
+#: ../bleachbit/GuiWindow.py
+msgid "Settings were reset to the default values."
+msgstr ""
+
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
 #: ../bleachbit/GuiWindow.py
@@ -3352,6 +3442,17 @@ msgstr "சூப்பர் பயனருக்கு %(bytes)d பைட்
 msgid "Encountered unknown error #0 while truncating file."
 msgstr "கோப்பைத் துண்டிக்கும்போது அறியப்படாத பிழை #0 ஏற்பட்டது."
 
+#. TRANSLATORS: %(error)s is the read error, and %(file)s
+#. is the settings file path. Do not translate the
+#. placeholder names.
+#: ../bleachbit/Worker.py
+#, python-format
+msgid ""
+"Cleaning did not start because the settings file could not be read: "
+"%(error)s\n"
+"To reset the settings, rename or delete this file: %(file)s"
+msgstr ""
+
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
 #. some other cleaner ID.  The special keyword %(msg)s will be
@@ -3360,6 +3461,15 @@ msgstr "கோப்பைத் துண்டிக்கும்போத�
 #, python-format
 msgid "Exception while running operation '%(operation)s': '%(msg)s'"
 msgstr "செயல்பாட்டை இயக்கும்போது விதிவிலக்கு '%(operation)s': '%(msg)s'"
+
+#. TRANSLATORS: %s is the path of the item not deleted.
+#. The target folder is where the link points.
+#: ../bleachbit/Worker.py
+#, python-format
+msgid ""
+"Skipped deleting %s because its folder path could not be verified. If the "
+"path includes a folder link, use the item's path in the target folder."
+msgstr ""
 
 #: ../bleachbit/Worker.py
 #, python-format
@@ -3559,6 +3669,11 @@ msgstr "உதவி (_H)"
 #: ../share/app-menu.ui
 msgid "_About BleachBit"
 msgstr "_About bleachbit"
+
+#, fuzzy, python-format
+#~| msgid "Directory is not empty: %s"
+#~ msgid "Directory was left renamed to: %s"
+#~ msgstr "அடைவு காலியாக இல்லை: %s"
 
 #~ msgid "VIM swap files across system"
 #~ msgstr "கணினி முழுவதும் விம் கோப்புகளை மாற்றவும்"

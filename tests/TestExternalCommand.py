@@ -471,7 +471,9 @@ class ExternalCommandTestCase(common.BleachbitTestCase):
                 result = shell_execute(fMask=shellcon.SEE_MASK_NOCLOSEPROCESS,
                                        **kwargs)
             except pywintypes.error as exc:
-                self.fail(f'Windows could not start the elevated child: {exc}')
+                raise self.failureException(
+                    'Windows could not start the elevated child: '
+                    f'{exc}') from exc
             child = result['hProcess']
             handles.callback(child.Close)
             return result
