@@ -625,7 +625,8 @@ class CLITestCase(common.BleachbitTestCase):
                             # simulate GTK on non-Windows
                             with patch('bleachbit.CLI.IS_WINDOWS', False):
                                 gtk_patch = (
-                                    patch('bleachbit.GtkShim.is_gtk_available', return_value=True)
+                                    patch(
+                                        'bleachbit.GtkShim.is_gtk_available', return_value=True)
                                     if simulate_gtk is not None else nullcontext())
                                 with gtk_patch:
                                     with patch('sys.argv', ['bleachbit', flag]):
@@ -651,7 +652,8 @@ class CLITestCase(common.BleachbitTestCase):
                 with self.assertRaises(SystemExit) as cm:
                     process_cmd_line()
                 self.assertEqual(cm.exception.code, 0)
-                fake_app.run.assert_called_once_with(auto_exit=True, shred_paths=[])
+                fake_app.run.assert_called_once_with(
+                    auto_exit=True, shred_paths=[])
                 notice.assert_not_called()
 
     def test_process_cmd_line_no_command(self):

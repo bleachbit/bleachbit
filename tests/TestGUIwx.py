@@ -156,7 +156,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
 
         model.set_filter('cook')
         visible_cleaners = self._children(model)
-        self.assertEqual([BROWSER1_ID], [node.cleaner_id for node in visible_cleaners])
+        self.assertEqual(
+            [BROWSER1_ID], [node.cleaner_id for node in visible_cleaners])
         b1_item = model.ObjectToItem(visible_cleaners[0])
         self.assertEqual(
             ['cookies'],
@@ -169,7 +170,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
             ['cache', 'cookies'],
             [node.option_id for node in self._children(model, b1_item)])
 
-        cache_item = model.ObjectToItem(model.option_node(BROWSER1_ID, 'cache'))
+        cache_item = model.ObjectToItem(
+            model.option_node(BROWSER1_ID, 'cache'))
         self.assertTrue(model.SetValue(True, cache_item, 0))
         self.assertTrue(options.get_tree(BROWSER1_ID, 'cache'))
         self.assertTrue(model.GetValue(b1_item, 0))
@@ -416,11 +418,14 @@ class GUIwxTestCase(common.BleachbitTestCase):
             proxy.append_text('two')
             proxy.append_text('three', tag='error')
             self.assertEqual(1, len(scheduled_after))
-            scheduled_after[0][0](*scheduled_after[0][1], **scheduled_after[0][2])
-            self.assertEqual(['one', 'two'], [call[1][0] for call in target.calls])
+            callback, args, kwargs = scheduled_after[0]
+            callback(*args, **kwargs)
+            self.assertEqual(
+                ['one', 'two'], [call[1][0] for call in target.calls])
             self.assertEqual(1, len(scheduled_later))
             # Second flush drains the queue; no further reschedule needed.
-            scheduled_later[0][1](*scheduled_later[0][2], **scheduled_later[0][3])
+            _, callback, args, kwargs = scheduled_later[0]
+            callback(*args, **kwargs)
 
         self.assertEqual(
             ['one', 'two', 'three'],
@@ -509,8 +514,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertTrue(options.get(key))
             self.assertTrue(options.config.getboolean('bleachbit', 'debug'))
 
-            keep_panel = prefs._LocationsPanel(dialog, prefs.LOCATIONS_WHITELIST)
-            custom_panel = prefs._LocationsPanel(dialog, prefs.LOCATIONS_CUSTOM)
+            keep_panel = prefs._LocationsPanel(
+                dialog, prefs.LOCATIONS_WHITELIST)
+            custom_panel = prefs._LocationsPanel(
+                dialog, prefs.LOCATIONS_CUSTOM)
             keep_path = os.path.join(self.tempdir, 'bleachbit-wx-keep')
             custom_path = os.path.join(self.tempdir, 'bleachbit-wx-custom')
             keep_panel._add(keep_path, 'file')
@@ -547,9 +554,11 @@ class GUIwxTestCase(common.BleachbitTestCase):
             options.set('forced_language', '', section='bleachbit')
             with mock.patch.object(
                     prefs, 'get_supported_language_code_name_dict',
-                    return_value=langs),                     mock.patch.object(
+                    return_value=langs), \
+                    mock.patch.object(
                         prefs, 'get_active_language_code',
-                        side_effect=active_language),                     mock.patch.object(prefs, 'setup_translation') as setup:
+                        side_effect=active_language), \
+                    mock.patch.object(prefs, 'setup_translation') as setup:
                 dialog = prefs.PreferencesDialog(self.frame)
                 panel = next(
                     child for child in dialog.GetChildren()

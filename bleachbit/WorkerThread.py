@@ -134,7 +134,6 @@ class GtkUIProxy:
         with self._lock:
             return list(self._errors)
 
-
     def __getattr__(self, name):
         if name not in self._FORWARDED:
             raise AttributeError(name)
