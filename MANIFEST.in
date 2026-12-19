@@ -26,6 +26,7 @@ include org.bleachbit.BleachBit.metainfo.xml
 include org.bleachbit.policy
 include po/*po
 include po/Makefile
+include scripts/prune_cleaners.py
 include setup.py
 # openSUSE Build Service uses these tests.
 include tests/*.py
@@ -33,6 +34,7 @@ include tests/localiz*.txt
 include windows/*bat
 include windows/*ps1
 include windows/bleachbit.ico
+include windows/bleachbit.manifest
 include windows/bleachbit.nsi
 include windows/gtk*pot
 include windows/requirements.txt

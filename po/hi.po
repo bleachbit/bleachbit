@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-17 17:59-0600\n"
+"POT-Creation-Date: 2026-12-05 20:43-0700\n"
 "PO-Revision-Date: 2026-03-14 12:09+0000\n"
 "Last-Translator: Arish <arishsamria008@gmail.com>\n"
 "Language-Team: Hindi <https://hosted.weblate.org/projects/bleachbit/main/hi/"
@@ -38,7 +38,8 @@ msgstr "मीडिया प्लेयर"
 #: ../cleaners/brave.xml ../cleaners/seamonkey.xml ../cleaners/flash.xml
 #: ../cleaners/google_chrome.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/opera.xml ../cleaners/discord.xml ../bleachbit/GuiPreferences.py
+#: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../bleachbit/GuiPreferences.py
 msgid "Cookies"
 msgstr "कुकीज़"
 
@@ -52,7 +53,7 @@ msgstr "कुकीज़"
 #: ../cleaners/brave.xml ../cleaners/seamonkey.xml ../cleaners/flash.xml
 #: ../cleaners/google_chrome.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
 #, fuzzy
 #| msgid ""
 #| "Delete cookies, which contain information such as web site preferences, "
@@ -258,6 +259,7 @@ msgid "Crash reports"
 msgstr "क्रैश रिपोर्टें"
 
 #. Description of a cleaning option that deletes files on disk.
+#. Description of a cleaning option that deletes files on disk.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/beagle.xml
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/waterfox.xml ../cleaners/geary.xml ../cleaners/zen.xml
@@ -445,6 +447,13 @@ msgid ""
 "played"
 msgstr "उस डाटाबेस को डिलीट करें जिसमें प्ले काउंट और पिछला प्ले किया जैसी जानकारी हो"
 
+#. Warning shown when the user selects the Database cleaning option in Rhythmbox. 'Song ratings' are star ratings given to music tracks by the user.
+#: ../cleaners/rhythmbox.xml
+msgid ""
+"This option will delete song ratings, internet radio stations, and podcast "
+"subscriptions."
+msgstr ""
+
 #: ../cleaners/microsoft_office.xml ../cleaners/beagle.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/x11.xml ../cleaners/gl-117.xml
 msgid "Debug logs"
@@ -517,18 +526,27 @@ msgid ""
 "Delete the history which includes visited sites, downloads, and thumbnails"
 msgstr "हिस्ट्री हटाएँ जिसमें विजिट की हुई साइटें, डाउनलोड, और थंबनेल शामिल हैं"
 
+#. Name of a cleaning option for usage statistics collected by the browser.
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/transmission.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml
+msgid "Statistics"
+msgstr "आंकड़ें"
+
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
 msgid "Sync"
 msgstr "सिंक करें"
 
+#. Description of the Sync cleaning option. Sync means synchronization of browser data between devices. Sign out means disconnect the browser from the account used for synchronization, not sign out of websites.
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
 #, fuzzy
 #| msgid "Delete the sync data and sign out of the browser"
-msgid "Delete the sync data (including web apps) and sign out of the browser"
+msgid "Delete the sync data and sign out of the browser"
 msgstr "सिंक डाटा डिलीट करें और ब्राउज़र से साइन आउट करें"
 
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
@@ -807,6 +825,22 @@ msgstr "फ़ॉर्म हिस्ट्री"
 msgid "Delete the file history used for /restore"
 msgstr "हाल ही में उपयोग किए दस्तावेजों की लिस्ट हटाएँ"
 
+#. Claude Code's automatically saved notes, reused in later sessions. Memory refers to saved information, not RAM.
+#: ../cleaners/claude.xml
+msgid "Auto memory"
+msgstr ""
+
+#: ../cleaners/claude.xml
+msgid ""
+"Delete the notes Claude Code automatically saves about you and your projects"
+msgstr ""
+
+#: ../cleaners/claude.xml
+msgid ""
+"Claude Code would forget the information it automatically saved about you "
+"and your projects"
+msgstr ""
+
 #: ../cleaners/claude.xml
 msgid "You would lose resume, continue, and rewind for past sessions"
 msgstr ""
@@ -837,10 +871,6 @@ msgstr ""
 #: ../cleaners/deepscan.xml
 msgid "VIM swap files under user profile"
 msgstr "यूजर प्रोफाइल के अंदर VIM स्वाप फाइलें"
-
-#: ../cleaners/deepscan.xml
-msgid "VIM swap files across system"
-msgstr "पूरे सिस्टम में VIM स्वैप फाइलें"
 
 #: ../cleaners/zoom.xml
 msgid "Recordings"
@@ -913,10 +943,6 @@ msgstr "टॉरेन्ट्स"
 #: ../cleaners/transmission.xml
 msgid "Delete the torrents (just the metadata but not the files described)"
 msgstr "टोरेंट डिलीट करें (केवल मेटाडाटा डिलीट करें, बताई गई फाइलें नहीं)"
-
-#: ../cleaners/transmission.xml ../cleaners/vuze.xml
-msgid "Statistics"
-msgstr "आंकड़ें"
 
 #. TRANSLATORS: Description of the Memory dump cleaning option.
 #: ../cleaners/transmission.xml ../cleaners/vlc.xml ../bleachbit/Cleaner.py
@@ -1012,6 +1038,15 @@ msgstr ""
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:BLEACHBIT_MUI_FINISHPAGE_LINK"
 msgid "Visit the ${prodname} website"
+msgstr ""
+
+#. TRANSLATORS: Dialog shown when upgrading while the old version of BleachBit is still running. Instructs the user to close it and click Retry, or click Cancel to exit.
+#: windows/NsisInclude/NsisMultiUserLang.nsh
+msgctxt "nsis:BLEACHBIT_RUNNING"
+msgid ""
+"${prodname} is running.\n"
+"Close it and click 'Retry' to continue, or click 'Cancel' to abort the "
+"installation."
 msgstr ""
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1310,9 +1345,7 @@ msgctxt "nsis:UNINSTALL_TEXT"
 msgid ""
 "${prodname} will be uninstalled from the following folder.\n"
 "Click Uninstall to start the uninstallation.\n"
-"WARNING: The uninstaller completely removes the installation directory, "
-"including any files (such as custom cleaners) that you may have added or "
-"changed."
+"Files you added to this folder, such as custom cleaners, are kept."
 msgstr ""
 
 #. TRANSLATORS: Multi-value variables are explained
@@ -1325,6 +1358,16 @@ msgstr ""
 #| msgid "Deep scan does not support multi-value variable."
 msgid "Deep scan does not support multi-value variables."
 msgstr "डीप स्कैन मल्टी-वैल्यू वेरिएबल को सपोर्ट नहीं करता है।"
+
+#. TRANSLATORS: A folder link is a symbolic link or a Windows
+#. junction. %s is the path of the link, not its destination.
+#: ../bleachbit/Action.py
+#, python-format
+msgid ""
+"Skipped scanning this folder link while running as administrator: %s\n"
+"Run BleachBit without administrator privileges, or select the folder the "
+"link points to."
+msgstr ""
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1358,6 +1401,14 @@ msgstr "कुकीज़"
 #, python-format
 msgid "Run external command: %s"
 msgstr "एक्सटर्नल कमांड रन करें: %s"
+
+#. TRANSLATORS: Label in the log for an action that stops a running
+#. process. 'Terminate' is a verb. {name} is the executable name
+#. (for example, explorer.exe). Do not translate {name}.
+#: ../bleachbit/Action.py
+#, python-brace-format
+msgid "Terminate process: {name}"
+msgstr ""
 
 #. TRANSLATORS: This is the name of an action. 'Refresh' is a verb.
 #: ../bleachbit/Action.py
@@ -1609,6 +1660,15 @@ msgstr "एक मान्य क्लीनर नहीं है: %s"
 msgid "Wildcard characters are not allowed in --except: %s"
 msgstr ""
 
+#. TRANSLATORS: Command-line warning. %s is a cleaner ID,
+#. such as firefox. All options for this cleaner are skipped.
+#. Do not translate variables.
+#: ../bleachbit/CLI.py
+#, fuzzy, python-format
+#| msgid "Error reading cleaner: %s"
+msgid "Skipping cleaner %s"
+msgstr "क्लीनर पढ़ने में एरर: %s"
+
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
 #. Don't translate and add "usage:" - it gets added by Python.
@@ -1744,6 +1804,13 @@ msgstr "--wipe-free-space के लिए कोई डायरेक्ट्
 msgid "Wiping empty space can take a long time."
 msgstr "फ्री स्पेस वाइप करने में लंबा समय लग सकता है।"
 
+#. TRANSLATORS: Error message on the CLI. %s is the path to wipe.
+#. TRANSLATORS: Error message in the log. %s is the path to wipe.
+#: ../bleachbit/CLI.py ../bleachbit/Wipe.py
+#, python-format
+msgid "Path to wipe must be an existing directory: %s"
+msgstr "वाइप का पाथ एक्सिस्टिंग डायरेक्ट्री में होना चाहिए: %s"
+
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
 #, fuzzy
@@ -1795,7 +1862,7 @@ msgstr "रजिस्ट्री की डिलीट करें"
 
 #. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
 #. 'Abort' is a verb.
-#: ../bleachbit/Constant.py
+#: ../bleachbit/Constant.py ../bleachbit/GuiWindow.py
 msgid "Abort"
 msgstr "निरस्त करें"
 
@@ -1825,6 +1892,14 @@ msgstr ""
 msgid "This option requires expert mode. Enable it in Preferences."
 msgstr ""
 
+#. TRANSLATORS: Warning in the log when shredding a file could not
+#. overwrite its contents. %(path)s is the file path; %(error)s is
+#. the reason, such as 'Permission denied'.
+#: ../bleachbit/FileUtilities.py
+#, python-format
+msgid "Could not overwrite the contents of %(path)s: %(error)s"
+msgstr ""
+
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
 #, python-format
@@ -1842,6 +1917,15 @@ msgstr "माउंट पॉइंट स्किप कर रहा है:
 #, python-format
 msgid "Device or resource is busy: %s"
 msgstr "डिवाइस या रिसोर्स बिजी है: %s"
+
+#. TRANSLATORS: %s is the folder's current path, with
+#. the temporary name assigned during shredding.
+#: ../bleachbit/FileUtilities.py
+#, python-format
+msgid ""
+"Could not restore the folder's original name after deletion failed. The "
+"folder is now at: %s"
+msgstr ""
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -1908,6 +1992,15 @@ msgstr "_डिलीट करें"
 #: ../bleachbit/GuiApplication.py
 msgid "No paths found in clipboard."
 msgstr "क्लिपबोर्ड में कोई पाथ नहीं मिले।"
+
+#. TRANSLATORS: "Shred" means securely delete. %s is the
+#. path of a symbolic link or Windows junction.
+#: ../bleachbit/GuiApplication.py
+#, python-format
+msgid ""
+"Skipped shredding the settings because this path is a folder link: %s\n"
+"Restart BleachBit without administrator privileges and try again."
+msgstr ""
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2099,13 +2192,6 @@ msgstr "डिस्क में जगह खाली करें"
 msgid "Select destination folder"
 msgstr "डेस्टिनेशन फोल्डर सिलेक्ट करें"
 
-#. TRANSLATORS: Error message shown when chaff file generation fails.
-#. The placeholder is for the technical error details.
-#: ../bleachbit/GuiChaff.py
-#, python-brace-format
-msgid "Error generating chaff: {error}"
-msgstr ""
-
 #. TRANSLATORS: Progress message shown while deleting chaff files.
 #. 'Deleting files' is a present participle.
 #. To indicate an ongoing operation, include the ellipsis as literal
@@ -2121,6 +2207,13 @@ msgstr "फ़ाइलें डिलीट कर रहा है"
 #: ../bleachbit/GuiChaff.py
 #, python-brace-format
 msgid "Error deleting chaff files: {error}"
+msgstr ""
+
+#. TRANSLATORS: Error message shown when chaff file generation fails.
+#. The placeholder is for the technical error details.
+#: ../bleachbit/GuiChaff.py
+#, python-brace-format
+msgid "Error generating chaff: {error}"
 msgstr ""
 
 #. TRANSLATORS: Title for dialog window.
@@ -2258,6 +2351,15 @@ msgstr ""
 #. TRANSLATORS: Tooltip for the "Show Selected" toggle button.
 #: ../bleachbit/GuiCookie.py
 msgid "Only show cookies that are currently selected"
+msgstr ""
+
+#. TRANSLATORS: Warning in the manage cookies dialog when the
+#. saved list is damaged or cannot be opened. Selected cookies
+#. are kept, not deleted. Changing the selection replaces the list.
+#: ../bleachbit/GuiCookie.py
+msgid ""
+"The list of cookies to keep could not be read, so cookies will not be "
+"deleted. Change the selection to save a new list."
 msgstr ""
 
 #. TRANSLATORS: Column header in the manage cookies dialog.
@@ -2777,6 +2879,111 @@ msgstr ""
 "\n"
 "%(warning)s"
 
+#. TRANSLATORS: Error message shown in the log on the main window.
+#. %(file)s is the configuration file path. %(options)s is a
+#. comma-separated list of setting names, not their invalid values.
+#. Do not translate variables.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid ""
+"Removed invalid values from the configuration file %(file)s: %(options)s"
+msgstr ""
+
+#. TRANSLATORS: Title of the dialog shown when the settings
+#. file could not be read and the user tries to clean.
+#: ../bleachbit/GuiWindow.py
+msgid "Settings could not be read"
+msgstr ""
+
+#. TRANSLATORS: "Keep list" is the Preferences page for files and
+#. folders to preserve. Use the translations of "_Reset settings"
+#. and "_Clean for now", but leave out their shortcut underscores.
+#: ../bleachbit/GuiWindow.py
+msgid ""
+"BleachBit could not read the settings file, so cleaning is paused.\n"
+"\n"
+"If you added files or folders to your keep list (items to never delete), "
+"cleaning now may delete them. If you never set up a keep list, this warning "
+"does not apply to you.\n"
+"\n"
+"Click the \"Reset settings\" button to rename the current settings file and "
+"restore the defaults. This does not start cleaning.\n"
+"\n"
+"Click the \"Clean for now\" button to allow cleaning for this session "
+"without resetting your settings. Defaults apply to settings that could not "
+"be read. If the file is still unreadable after you restart BleachBit, this "
+"warning will appear the next time you try to clean.\n"
+"\n"
+"If you repair the settings file yourself, restart BleachBit to load it."
+msgstr ""
+
+#. TRANSLATORS: Button that restores defaults and keeps the old
+#. settings file under a new name. The underscore marks a shortcut key.
+#: ../bleachbit/GuiWindow.py
+msgid "_Reset settings"
+msgstr ""
+
+#. TRANSLATORS: Button that allows cleaning for the current session
+#. without resetting settings. The underscore marks a shortcut key.
+#: ../bleachbit/GuiWindow.py
+msgid "_Clean for now"
+msgstr ""
+
+#. TRANSLATORS: %s is the error that prevented the reset.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Could not reset the settings: %s"
+msgstr ""
+
+#. TRANSLATORS: %s is the error from reading the settings
+#. after attempting a reset.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Could not read the settings file after the reset: %s"
+msgstr ""
+
+#. TRANSLATORS: %s is the new path of the previous settings file.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid ""
+"Settings were reset to the default values. The previous settings file was "
+"renamed to:\n"
+"%s"
+msgstr ""
+
+#. TRANSLATORS: Reset confirmation when there was no previous
+#. settings file to rename.
+#: ../bleachbit/GuiWindow.py
+msgid "Settings were reset to the default values."
+msgstr ""
+
+#. TRANSLATORS: Error message shown in the infobar when the user
+#. starts an operation while another one is running.
+#: ../bleachbit/GuiWindow.py
+msgid "Wait for the current operation to finish."
+msgstr ""
+
+#. TRANSLATORS: Error message shown when a cleaner option
+#. cannot be used because expert mode is disabled.
+#. %(cleaner)s is the cleaner name, %(option)s is the option name.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid ""
+"%(cleaner)s - %(option)s cannot be cleaned because expert mode is disabled."
+msgstr ""
+
+#. TRANSLATORS: Error message shown in the infobar when the user clicks
+#. the preview or clean button without selecting any cleaner options.
+#: ../bleachbit/GuiWindow.py
+msgid "You must select an operation"
+msgstr "आपको कोई एक ऑपरेशन चुनना होगा"
+
+#. TRANSLATORS: Status message shown on the progress bar and in a popup
+#. notification.
+#: ../bleachbit/GuiWindow.py
+msgid "Done."
+msgstr "पूरा हुआ।"
+
 #. TRANSLATORS: Button label on the headerbar and context menu item
 #. in the treeview.
 #. 'Preview' is a verb.
@@ -2799,34 +3006,6 @@ msgstr "साफ करें"
 #| msgid "Cookies"
 msgid "Manage cookies to keep…"
 msgstr "कुकीज़"
-
-#. TRANSLATORS: Error message shown in the log on the main window.
-#. %s is the file path.
-#: ../bleachbit/GuiWindow.py
-#, python-format
-msgid "Resetting the configuration file because it is corrupt: %s"
-msgstr "कॉन्फ़िगुरेशन फाइल रीसेट कर रहा है क्योंकि ये करप्ट है: %s"
-
-#. TRANSLATORS: Error message shown when a cleaner option
-#. cannot be used because expert mode is disabled.
-#. %(cleaner)s is the cleaner name, %(option)s is the option name.
-#: ../bleachbit/GuiWindow.py
-#, python-format
-msgid ""
-"%(cleaner)s - %(option)s cannot be cleaned because expert mode is disabled."
-msgstr ""
-
-#. TRANSLATORS: Error message shown in the infobar when the user clicks
-#. the preview or clean button without selecting any cleaner options.
-#: ../bleachbit/GuiWindow.py
-msgid "You must select an operation"
-msgstr "आपको कोई एक ऑपरेशन चुनना होगा"
-
-#. TRANSLATORS: Status message shown on the progress bar and in a popup
-#. notification.
-#: ../bleachbit/GuiWindow.py
-msgid "Done."
-msgstr "पूरा हुआ।"
 
 #. TRANSLATORS: Context menu item in the tree view that opens the preferences dialog.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
@@ -3096,6 +3275,17 @@ msgctxt "column_label"
 msgid "Filename"
 msgstr "फ़ाइलनेम"
 
+#. TRANSLATORS: Notice shown when the installed version is more than
+#. a year old and a newer version may exist. The application still
+#. works; this only suggests checking for a newer version. Keep the
+#. URL unchanged.
+#: ../bleachbit/SystemInformation.py
+msgid ""
+"This version of BleachBit is more than a year old. We regularly release "
+"improvements and bug fixes. You can check for a newer version at https://"
+"www.bleachbit.org."
+msgstr ""
+
 #: ../bleachbit/Unix.py
 #, python-format
 msgid "Executable not found: %s"
@@ -3110,6 +3300,14 @@ msgid ""
 msgstr ""
 "%s को क्लीन नहीं किया जा सकता क्योंकि ये अभी रन नहीं कर रही है। इसे बंद करें और फिर से "
 "ट्राय करें।"
+
+#. TRANSLATORS: %s is the package manager, such as Yum or Dnf.
+#. Root privileges are system administrator permissions.
+#. Do not translate variables.
+#: ../bleachbit/Unix.py
+#, python-format
+msgid "%s cannot be cleaned without root privileges."
+msgstr ""
 
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
@@ -3207,11 +3405,6 @@ msgstr ""
 msgid "Wiping path %(pathname)s with file system type %(fstype)s"
 msgstr ""
 
-#: ../bleachbit/Wipe.py
-#, python-format
-msgid "Path to wipe must be an existing directory: %s"
-msgstr "वाइप का पाथ एक्सिस्टिंग डायरेक्ट्री में होना चाहिए: %s"
-
 #. TRANSLATORS: Warning in the log. BleachBit wipes free space by
 #. creating temporary files in the chosen folder. This folder can be
 #. changed by any user on the computer, so another user could tamper
@@ -3275,6 +3468,17 @@ msgstr "सुपर यूज़र को {bytes:,} बाइट और {inodes:,
 msgid "Encountered unknown error #0 while truncating file."
 msgstr "फाइल ट्रंकेट करते समय अज्ञात एरर #0 मिली।"
 
+#. TRANSLATORS: %(error)s is the read error, and %(file)s
+#. is the settings file path. Do not translate the
+#. placeholder names.
+#: ../bleachbit/Worker.py
+#, python-format
+msgid ""
+"Cleaning did not start because the settings file could not be read: "
+"%(error)s\n"
+"To reset the settings, rename or delete this file: %(file)s"
+msgstr ""
+
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
 #. some other cleaner ID.  The special keyword %(msg)s will be
@@ -3283,6 +3487,15 @@ msgstr "फाइल ट्रंकेट करते समय अज्ञ�
 #, python-format
 msgid "Exception while running operation '%(operation)s': '%(msg)s'"
 msgstr "ऑपरेशन '%(operation)s' रन करते समय अवपाद: '%(msg)s'"
+
+#. TRANSLATORS: %s is the path of the item not deleted.
+#. The target folder is where the link points.
+#: ../bleachbit/Worker.py
+#, python-format
+msgid ""
+"Skipped deleting %s because its folder path could not be verified. If the "
+"path includes a folder link, use the item's path in the target folder."
+msgstr ""
 
 #: ../bleachbit/Worker.py
 #, fuzzy, python-format
@@ -3483,6 +3696,18 @@ msgstr "_सहायता"
 #: ../share/app-menu.ui
 msgid "_About BleachBit"
 msgstr "_BleachBit के बारे में"
+
+#, fuzzy, python-format
+#~| msgid "Directory is not empty: %s"
+#~ msgid "Directory was left renamed to: %s"
+#~ msgstr "डायरेक्ट्री खाली नहीं है: %s"
+
+#~ msgid "VIM swap files across system"
+#~ msgstr "पूरे सिस्टम में VIM स्वैप फाइलें"
+
+#, python-format
+#~ msgid "Resetting the configuration file because it is corrupt: %s"
+#~ msgstr "कॉन्फ़िगुरेशन फाइल रीसेट कर रहा है क्योंकि ये करप्ट है: %s"
 
 #, fuzzy
 #~| msgid "A history of forms entered in web sites and in the Search bar"

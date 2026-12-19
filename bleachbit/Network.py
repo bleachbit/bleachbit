@@ -20,7 +20,7 @@ import sys
 import platform
 import warnings
 from collections.abc import Callable
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 
 # local imports
 from bleachbit import bleachbit_exe_path, comms_check_url, APP_VERSION, ARCH_BITS, General, IS_LINUX, IS_MAC, IS_NETBSD, IS_WINDOWS
@@ -89,12 +89,12 @@ def download_url_to_fn(url, fn, expected_sha512=None, on_error=None,
     def do_error(msg2):
         if on_error:
             on_error(msg, msg2)
-        delete(fn, ignore_missing=True)  # delete any partial download
 
     try:
         response = fetch_url(url, max_retries=max_retries,
                              backoff_factor=backoff_factor, timeout=timeout)
-    except RequestException as exc:
+    # requests raises a plain OSError for a missing CA bundle
+    except (RequestException, OSError) as exc:
         # For retryable errors (like 503), use a simplified error message
         if HAVE_REQUESTS and isinstance(exc, requests.exceptions.RetryError):
             msg2 = 'Server temporarily unavailable (retries exceeded)'
@@ -115,10 +115,33 @@ def download_url_to_fn(url, fn, expected_sha512=None, on_error=None,
             msg2 = f"SHA-512 mismatch: expected {expected_sha512}, got {hash_actual}"
             do_error(msg2)
             return False
-    General.makedirs(os.path.dirname(fn))
-    with open_for_overwrite(fn, 'wb') as f:
-        f.write(response.content)
+    opened = False
+    try:
+        General.makedirs(os.path.dirname(fn))
+        with open_for_overwrite(fn, 'wb') as f:
+            opened = True
+            f.write(response.content)
+    except OSError as exc:
+        logger.exception(msg)
+        if opened:
+            # a failed open leaves the old file intact, a failed write does not
+            delete(fn, ignore_missing=True)
+        do_error(f'{type(exc).__name__}: {exc}')
+        return False
     return True
+
+
+def _refuse_insecure_redirect(response, **_kwargs):
+    """Raise when a response redirects from https to another scheme
+
+    A requests response hook, so it runs before the redirect is followed.
+    """
+    if not response.is_redirect:
+        return
+    location = urljoin(response.url, response.headers.get('location', ''))
+    if not location.lower().startswith('https://'):
+        raise RequestException(
+            f'refusing redirect from {response.url} to {location}')
 
 
 def fetch_url(url, max_retries=3, backoff_factor=0.5, timeout=60,
@@ -179,8 +202,11 @@ def fetch_url(url, max_retries=3, backoff_factor=0.5, timeout=60,
                 'http://', requests.adapters.HTTPAdapter(max_retries=retries))
             session.mount(
                 'https://', requests.adapters.HTTPAdapter(max_retries=retries))
+        hooks = None
+        if url.lower().startswith('https://'):
+            hooks = {'response': _refuse_insecure_redirect}
         response = session.get(url, headers=request_headers,
-                               timeout=timeout, verify=True)
+                               timeout=timeout, verify=True, hooks=hooks)
     return response
 
 

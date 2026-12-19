@@ -21,6 +21,9 @@ import os
 import shutil
 import tempfile
 
+from tests.sandbox import make_sandbox
+
+
 # BleachBit's atexit handlers (delete-lock cleanup, GTK nonce cleanup) log
 # after pytest has closed its capture streams, printing harmless
 # "I/O operation on closed file" errors. Don't surface those.
@@ -39,8 +42,8 @@ if _worker:
     # contain a worker id such as gw1.
     if (not _options_dir
             or not os.path.basename(_options_dir).startswith(_prefix)):
-        _options_dir = _created_dir = tempfile.mkdtemp(
-            prefix=_prefix, dir=_options_dir or None)
+        _options_dir = _created_dir = make_sandbox(
+            _prefix, _options_dir or None)
         os.environ['BLEACHBIT_TEST_OPTIONS_DIR'] = _options_dir
     # Give each worker a private temporary directory so that tests
     # spawning subprocesses and Windows %TEMP%-based cleaners do
@@ -49,8 +52,7 @@ if _worker:
         os.environ[_env_var] = _options_dir
     tempfile.tempdir = _options_dir
 elif not _options_dir:
-    _options_dir = _created_dir = tempfile.mkdtemp(
-        prefix='bleachbit-test-master-')
+    _options_dir = _created_dir = make_sandbox('bleachbit-test-master-')
     os.environ['BLEACHBIT_TEST_OPTIONS_DIR'] = _options_dir
 
 

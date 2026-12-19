@@ -63,6 +63,41 @@ class GuiStartupTestCase(common.BleachbitTestCase):
             any('Access the application menu' in msg for msg, _ in messages))
         self.assertFalse(stub_options.get('first_start'))
 
+    def test_outdated_build_notice_when_check_disabled(self):
+        """An old build warns when the online update check is disabled"""
+        stub_options = StubOptions()
+        stub_options.values['check_online_updates'] = False
+        with mock.patch.object(GuiStartup, 'options', stub_options), \
+                mock.patch.object(GuiStartup, 'unset_sslkeylogfile', return_value=False), \
+                mock.patch('bleachbit.SystemInformation.get_outdated_build_notice',
+                           return_value='OUTDATED BUILD NOTICE'):
+            messages = GuiStartup.get_startup_messages(auto_exit=False)
+        self.assertIn(('OUTDATED BUILD NOTICE', False), messages)
+
+    def test_outdated_build_notice_when_check_enabled(self):
+        """An old build does not warn while the online check is pending"""
+        stub_options = StubOptions()
+        stub_options.values['check_online_updates'] = True
+        with mock.patch.object(GuiStartup, 'options', stub_options), \
+                mock.patch.object(GuiStartup, 'unset_sslkeylogfile', return_value=False), \
+                mock.patch('bleachbit.online_update_notification_enabled', True), \
+                mock.patch('bleachbit.SystemInformation.get_outdated_build_notice',
+                           return_value='OUTDATED BUILD NOTICE'):
+            messages = GuiStartup.get_startup_messages(auto_exit=False)
+        self.assertNotIn(('OUTDATED BUILD NOTICE', False), messages)
+
+    def test_outdated_build_notice_when_auto_exit(self):
+        """--exit skips the online check, so an old build still warns"""
+        stub_options = StubOptions()
+        stub_options.values['check_online_updates'] = True
+        with mock.patch.object(GuiStartup, 'options', stub_options), \
+                mock.patch.object(GuiStartup, 'unset_sslkeylogfile', return_value=False), \
+                mock.patch('bleachbit.online_update_notification_enabled', True), \
+                mock.patch('bleachbit.SystemInformation.get_outdated_build_notice',
+                           return_value='OUTDATED BUILD NOTICE'):
+            messages = GuiStartup.get_startup_messages(auto_exit=True)
+        self.assertIn(('OUTDATED BUILD NOTICE', False), messages)
+
     def test_has_selected_warning_option(self):
         """Test the function _has_selected_warning_option()"""
         # Register cleaners to populate backends
@@ -123,6 +158,25 @@ class GuiStartupTestCase(common.BleachbitTestCase):
         self.assertTrue(any('Write error' in issue for issue in issues),
                         f"Expected 'Write error' in issues: {issues}")
 
+    @common.skipIfWindows
+    def test_config_permission_link_as_root(self):
+        """As root a link at the configuration file is not followed"""
+        if os.path.exists(bleachbit.options_file):
+            os.unlink(bleachbit.options_file)
+        target = self.write_file('config-link-target')
+        os.symlink(target, bleachbit.options_file)
+        try:
+            with mock.patch('os.geteuid', return_value=0):
+                issues = GuiStartup._get_config_permission_issues()
+        finally:
+            os.unlink(bleachbit.options_file)
+        self.assertTrue(any('Read error' in issue for issue in issues),
+                        issues)
+        self.assertTrue(any('Write error' in issue for issue in issues),
+                        issues)
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'')
+
     def test_config_permission_issues_normal(self):
         """Test that a normal writable config file reports no issues."""
         o = bleachbit.Options.Options()
@@ -144,6 +198,8 @@ class GuiStartupTestCase(common.BleachbitTestCase):
         self.assertNotExists(bleachbit.options_file)
         issues = GuiStartup._get_config_permission_issues()
         self.assertFalse(issues)
+        # Options creates the file itself, with its own mode and owner
+        self.assertNotExists(bleachbit.options_file)
 
     @common.also_with_sudo
     def test_config_permission_nonissue_missing_dir(self):
@@ -154,15 +210,14 @@ class GuiStartupTestCase(common.BleachbitTestCase):
                 mock.patch('bleachbit.options_file', new_file):
             self.assertFalse(GuiStartup._get_config_permission_issues())
         self.assertExists(new_dir)
-        self.assertExists(new_file)
+        self.assertNotExists(new_file)
         if not IS_WINDOWS:
             real_uid = bleachbit.General.get_real_uid()
             self.assertEqual(os.stat(new_dir).st_uid, real_uid)
-            self.assertEqual(os.stat(new_file).st_uid, real_uid)
 
     @common.skipIfWindows
-    def test_config_permission_missing_file_sudo_chown(self):
-        """Creating a missing config file in sudo mode chowns it to the user."""
+    def test_config_permission_missing_file_sudo(self):
+        """In sudo mode, a missing config is neither created nor chowned"""
         new_dir = self.mkdtemp()
         new_file = os.path.join(new_dir, 'bleachbit.ini')
         with mock.patch('bleachbit.options_dir', new_dir), \
@@ -170,11 +225,24 @@ class GuiStartupTestCase(common.BleachbitTestCase):
                 mock.patch('bleachbit.General.sudo_mode', return_value=True), \
                 mock.patch('bleachbit.General.chownself') as mock_chown:
             self.assertFalse(GuiStartup._get_config_permission_issues())
-            mock_chown.assert_called_once_with(new_file)
-            mock_chown.reset_mock()
-            # Existing file should not be re-chowned by the probe
-            self.assertFalse(GuiStartup._get_config_permission_issues())
             mock_chown.assert_not_called()
+        self.assertNotExists(new_file)
+        self.assertEqual([], os.listdir(new_dir))
+
+    @common.skipIfWindows
+    def test_config_permission_issue_symlinked_file(self):
+        """A symlinked config is reported and its target is not created"""
+        options_dir = self.mkdtemp()
+        options_file = os.path.join(options_dir, 'bleachbit.ini')
+        target = os.path.join(options_dir, 'elsewhere')
+        os.symlink(target, options_file)
+        with mock.patch('bleachbit.options_dir', options_dir), \
+                mock.patch('bleachbit.options_file', options_file):
+            issues = GuiStartup._get_config_permission_issues()
+        self.assertIsInstance(issues, list)
+        self.assertTrue(any('Write error' in issue for issue in issues),
+                        f"Expected 'Write error' in issues: {issues}")
+        self.assertNotExists(target)
 
     @common.skipIfWindows
     def test_config_permission_issue_missing_dir_non_writeable_parent(self):
@@ -236,6 +304,22 @@ class GuiStartupTestCase(common.BleachbitTestCase):
         self.assertGreater(len(issues), 0)
         self.assertTrue(any('Write error' in issue for issue in issues),
                         f"Expected 'Write error' in issues: {issues}")
+
+    @common.skipIfWindows
+    def test_config_permission_nonissue_non_writeable_options_dir(self):
+        """A writable config in a read-only options dir can still be saved"""
+        read_only_dir = self.mkdtemp(prefix='read_only_options')
+        options_file = os.path.join(read_only_dir, 'bleachbit.ini')
+        common.touch_file(options_file)
+        os.chmod(read_only_dir, stat.S_IRUSR | stat.S_IXUSR)
+        try:
+            with mock.patch('bleachbit.options_dir', read_only_dir), \
+                    mock.patch('bleachbit.options_file', options_file):
+                issues = GuiStartup._get_config_permission_issues()
+        finally:
+            os.chmod(read_only_dir, stat.S_IRWXU)
+            shutil.rmtree(read_only_dir)
+        self.assertFalse(issues)
 
     @common.also_with_sudo
     def test_permission_issues_normal_file(self):

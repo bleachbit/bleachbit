@@ -9,6 +9,7 @@ Test cases for module CleanerML
 """
 
 # standard imports
+import json
 import os
 import shutil
 import sys
@@ -17,16 +18,20 @@ from unittest import mock
 # first party imports
 import bleachbit
 from tests import common
-from bleachbit import Cleaner
+from bleachbit import Cleaner, Command
 from bleachbit.CleanerML import (
     CleanerML,
     boolstr_to_bool,
+    cleaner_applies_to,
     create_pot,
     default_vars,
     list_cleanerml_files,
     load_cleaners,
-    pot_fragment)
+    pot_fragment,
+    prune_cleaners)
 from bleachbit.General import os_match as general_os_match
+from bleachbit.Options import options
+from bleachbit.Process import ProcessInfo, process_cache
 
 
 class CleanerMLTestCase(common.BleachbitTestCase):
@@ -59,6 +64,31 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         # really delete
         self.run_all(xmlcleaner, True)
 
+    def test_android_studio_macos_vars(self):
+        """On macOS, the macos and unix values must not repeat a path"""
+        with mock.patch(
+                'bleachbit.CleanerML.general_os_match',
+                lambda os_str, _platform: general_os_match(os_str, 'darwin')):
+            xmlc = CleanerML('cleaners/android_studio.xml')
+        for var_name in ('gradle_home', 'android_home', 'as_cache', 'as_logs'):
+            values = xmlc.vars.get(var_name, [])
+            self.assertEqual(len(values), len(set(values)), var_name)
+
+    def _bundled_option_paths(self, cleaner_id, option_id, platform=sys.platform):
+        """Return the paths an option of a bundled cleaner would touch"""
+        cleaner = self._load_real_cleaner_as(f'{cleaner_id}.xml', platform)
+        # glob values end in a separator, so a path can hold '//'
+        return [os.path.normpath(cmd.path)
+                for cmd in cleaner.get_commands(option_id)]
+
+    def _bundled_cleaner_detects(self, cleaner_id, platform, exename):
+        """Return whether a bundled cleaner treats exename as its app running"""
+        cleaner = self._load_real_cleaner_as(f'{cleaner_id}.xml', platform)
+        procs = (ProcessInfo(1234, exename, True),)
+        with mock.patch.object(process_cache, 'get', return_value=procs), \
+                mock.patch('bleachbit.Process.IS_WINDOWS', platform == 'win32'):
+            return cleaner.is_process_running()
+
     def test_boolstr_to_bool(self):
         """Unit test for boolstr_to_bool()"""
         tests = [('True', True),
@@ -69,28 +99,108 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             self.assertEqual(boolstr_to_bool(arg.lower()), output)
             self.assertEqual(boolstr_to_bool(arg.upper()), output)
 
+    def test_claude_session_keeps_memory(self):
+        """Claude > Session keeps the per-project auto-memory"""
+        project = os.path.join(self.tempdir, '.claude',
+                               'projects', '-tmp-proj')
+        transcript = os.path.join(project, 'abc.jsonl')
+        memory = os.path.join(project, 'memory', 'MEMORY.md')
+        common.touch_file(transcript)
+        common.touch_file(memory)
+        env = {'HOME': self.tempdir, 'USERPROFILE': self.tempdir}
+        with mock.patch.dict(os.environ, env):
+            cleaner = CleanerML('cleaners/claude.xml').get_cleaner()
+        paths = [path for option_id, action in cleaner.actions
+                 if option_id == 'session' for path in action.get_paths()]
+        self.assertIn(transcript, paths)
+        self.assertNotIn(memory, paths)
+        self.assertNotIn(os.path.dirname(memory), paths)
+
+    def test_claude_memory(self):
+        """Claude > Auto memory deletes only the per-project auto-memory"""
+        home = self.mkdtemp(prefix='bleachbit-claude-memory')
+        project = os.path.join(home, '.claude', 'projects', '-tmp-proj')
+        common.touch_file(os.path.join(project, 'abc.jsonl'))
+        memory = os.path.join(project, 'memory', 'MEMORY.md')
+        common.touch_file(memory)
+        env = {'HOME': home, 'USERPROFILE': home}
+        with mock.patch.dict(os.environ, env):
+            cleaner = CleanerML('cleaners/claude.xml').get_cleaner()
+        paths = [path for option_id, action in cleaner.actions
+                 if option_id == 'memory' for path in action.get_paths()]
+        self.assertEqual([memory, os.path.dirname(memory)], paths)
+
+    def test_pot_fragment_one_line(self):
+        """A newline in a string or a translator note cannot add a .pot line"""
+        fragment = pot_fragment('a\nb "c"', 'x.xml', 'note\nmore')
+        self.assertEqual(fragment,
+                         '#. note more\n#: x.xml\nmsgid "a\\nb \\"c\\""\n'
+                         'msgstr ""\n\n')
+
+    @common.skipIfWindows
+    def test_create_pot_refuses_root(self):
+        """create_pot() is a developer option, not for root"""
+        with mock.patch('os.geteuid', return_value=0):
+            with self.assertRaises(RuntimeError):
+                create_pot()
+
     def test_create_pot(self):
         """Unit test for create_pot()"""
         os.chdir('po')
         try:
             create_pot()
+            with open('cleanerml.pot', encoding='utf-8') as f:
+                refs = [line for line in f if line.startswith('#: ')]
         finally:
             os.chdir('..')
+        self.assertTrue(refs)
+        for ref in refs:
+            self.assertTrue(ref.startswith('#: ../cleaners/'), ref)
 
     def test_default_vars_windows_system(self):
         """Unit test WindowsSystem in default_vars()"""
         env = {
-            'WinDir': r'C:\Windows',
             'ProgramFiles': r'C:\Program Files (x86)',
             'ProgramW6432': r'C:\Program Files',
         }
         with mock.patch('bleachbit.CleanerML.IS_WINDOWS', True), \
                 mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch('bleachbit.Windows.get_system_windows_directory',
+                           return_value=r'C:\Windows'), \
                 mock.patch('bleachbit.Windows.ARCH_BITS', 32):
             variables = default_vars()
         self.assertEqual(
             [r'C:\Windows\Sysnative', r'C:\Windows\SysWOW64'],
             variables['WindowsSystem'])
+
+    @common.skipUnlessLinux
+    def test_dnf_running(self):
+        """The DNF and yum cleaners notice a running dnf or yum"""
+        for path in ('cleaners/dnf.xml', 'cleaners/yum.xml'):
+            cleaner = CleanerML(path).get_cleaner()
+            for name in ('dnf', 'dnf4', 'dnf5', 'yum'):
+                procs = (ProcessInfo(1234, name, False),)
+                with mock.patch('bleachbit.Process.process_cache.get', return_value=procs):
+                    self.assertTrue(cleaner.is_process_running(), (path, name))
+
+    @common.skipUnlessLinux
+    def test_geary_paths_listed_once(self):
+        """Geary lists each path once under the default XDG directories"""
+        env = {'HOME': self.tempdir,
+               'XDG_CACHE_HOME': os.path.join(self.tempdir, '.cache'),
+               'XDG_DATA_HOME': os.path.join(self.tempdir, '.local', 'share')}
+        common.touch_file(os.path.join(
+            env['XDG_CACHE_HOME'], 'geary', 'a.bin'))
+        common.touch_file(os.path.join(
+            env['XDG_DATA_HOME'], 'geary', 'acct', 'attachments', 'x.bin'))
+        with mock.patch.dict(os.environ, env):
+            cleaner = CleanerML('cleaners/geary.xml').get_cleaner()
+        for option_id in ('cache', 'attachments'):
+            with self.subTest(option_id=option_id):
+                paths = [path for oid, action in cleaner.actions
+                         if oid == option_id for path in action.get_paths()]
+                self.assertTrue(paths)
+                self.assertEqual(len(paths), len(set(paths)))
 
     def test_list_cleanerml_files(self):
         """Unit test for list_cleanerml_files()"""
@@ -128,6 +238,66 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         shutil.rmtree(bleachbit.personal_cleaners_dir)
         bleachbit.personal_cleaners_dir = pcd
 
+    def test_load_cleaners_yields_by_time(self):
+        """load_cleaners() yields on a deadline, not once per file"""
+        with mock.patch.object(bleachbit.CleanerML, '_YIELD_SECONDS', 3600):
+            self.assertEqual(list(load_cleaners()), [])
+        with mock.patch.object(bleachbit.CleanerML, '_YIELD_SECONDS', 0):
+            self.assertEqual(len(list(load_cleaners())),
+                             len(list(list_cleanerml_files())))
+
+    def test_load_cleaners_same_id(self):
+        """A personal cleaner does not replace a bundled one with the same id
+
+        Swap the directory names so the result cannot come from sorting paths.
+        """
+        xml_str = ('<cleaner id="test_same_id"><label>{label}</label>'
+                   '<option id="o"><label>O</label><description>D</description>'
+                   '<action command="delete" search="file" path="{base}/nonexistent"/>'
+                   '</option></cleaner>')
+        self.addCleanup(Cleaner.backends.pop, 'test_same_id', None)
+        for personal_name, system_name in (('a', 'b'), ('b', 'a')):
+            with self.subTest(personal=personal_name, system=system_name):
+                base = self.mkdtemp(prefix='bleachbit-cleanerml-same-id')
+                dirs = {'personal': os.path.join(base, personal_name),
+                        'system': os.path.join(base, system_name)}
+                for label, dirname in dirs.items():
+                    os.mkdir(dirname, 0o700)
+                    fn = os.path.join(dirname, 'same_id.xml')
+                    self.write_file(fn, text=xml_str.format(
+                        label=label, base=base))
+                    os.chmod(fn, 0o600)
+                with mock.patch.multiple(bleachbit,
+                                         personal_cleaners_dir=dirs['personal'],
+                                         system_cleaners_dir=dirs['system'],
+                                         local_cleaners_dir=None), \
+                        self.assertLogs('bleachbit.CleanerML', level='WARNING'):
+                    list(load_cleaners())
+                self.assertEqual(
+                    'system', Cleaner.backends['test_same_id'].name)
+
+    def test_load_cleaners_bad_id(self):
+        """A cleaner whose id cannot be a configuration key is skipped"""
+        xml_str = ('<cleaner id="{cid}"><label>L</label>'
+                   '<option id="o"><label>O</label><description>D</description>'
+                   '<action command="delete" search="file" path="{base}/none"/>'
+                   '</option></cleaner>')
+        self.addCleanup(Cleaner.backends.pop, 'test_good_id', None)
+        base = self.mkdtemp(prefix='bleachbit-cleanerml-bad-id')
+        personal = self.mkdir(os.path.join(base, 'personal'))
+        os.chmod(personal, 0o700)
+        for name, cid in (('bad.xml', 'a=b'), ('good.xml', 'test_good_id')):
+            fn = os.path.join(personal, name)
+            self.write_file(fn, text=xml_str.format(cid=cid, base=base))
+            os.chmod(fn, 0o600)
+        with mock.patch.multiple(bleachbit, personal_cleaners_dir=personal,
+                                 system_cleaners_dir=os.path.join(base, 'x'),
+                                 local_cleaners_dir=None), \
+                self.assertLogs('bleachbit.CleanerML', level='ERROR'):
+            list(load_cleaners())
+        self.assertIn('test_good_id', Cleaner.backends)
+        self.assertNotIn('a=b', Cleaner.backends)
+
     def test_load_cleaners_invalid_utf8(self):
         """Unit test for load_cleaners() with invalid UTF-8 encoding"""
         pcd = bleachbit.personal_cleaners_dir
@@ -138,6 +308,31 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         list(load_cleaners())
         shutil.rmtree(bleachbit.personal_cleaners_dir)
         bleachbit.personal_cleaners_dir = pcd
+
+    @common.skipUnlessLinux
+    def test_load_cleaners_twice_localizations(self):
+        """Reloading cleaners does not add the localization rules again"""
+        from bleachbit import Unix
+        tempdir = self.mkdtemp(prefix='bleachbit-cleanerml-loc')
+        os.makedirs(os.path.join(tempdir, 'share', 'locale', 'fr'))
+        cleaners_dir = os.path.join(tempdir, 'cleaners')
+        os.mkdir(cleaners_dir)
+        self.write_file(os.path.join(cleaners_dir, 'loc.xml'), text=(
+            '<cleaner id="loctest" os="linux"><label>x</label><localizations>'
+            f'<path location="{tempdir}/share"><path location="locale" filter="*"/></path>'
+            '</localizations></cleaner>'))
+        with mock.patch.object(bleachbit, 'personal_cleaners_dir', cleaners_dir), \
+                mock.patch.object(bleachbit, 'local_cleaners_dir', None), \
+                mock.patch.object(bleachbit, 'system_cleaners_dir', None), \
+                mock.patch.object(Unix, 'locales', Unix.Locales()), \
+                mock.patch.dict(Cleaner.backends):
+            list(load_cleaners())
+            list(load_cleaners())
+            # pylint: disable-next=protected-access
+            self.assertEqual(len(Unix.locales._paths.children), 1)
+            paths = list(Unix.locales.localization_paths(['en']))
+        self.assertEqual(
+            paths, [os.path.join(tempdir, 'share', 'locale', 'fr')])
 
     def test_untrusted_process_action(self):
         """A process action is ignored for an untrusted cleaner"""
@@ -151,6 +346,7 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             '    <description>Opt</description>\n'
             '    <action command="delete" search="file" path="test-does-not-exist"/>\n'
             '    <action command="process" cmd="calc.exe"/>\n'
+            '    <action command="process.terminate" name="calc.exe"/>\n'
             '  </option>\n'
             '</cleaner>\n')
         fn = os.path.join(self.mkdtemp(prefix='bleachbit-cleanerml-trust'),
@@ -160,12 +356,14 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         def action_classes(cleaner):
             return [a.__class__.__name__ for (_option_id, a) in cleaner.actions]
 
-        self.assertIn('Process', action_classes(
-            CleanerML(fn, trusted=True).cleaner))
+        trusted = action_classes(CleanerML(fn, trusted=True).cleaner)
+        self.assertIn('Process', trusted)
+        self.assertIn('ProcessTerminate', trusted)
 
-        # The delete action stays; only the process action is dropped
+        # The delete action stays; only the process actions are dropped
         untrusted = action_classes(CleanerML(fn, trusted=False).cleaner)
         self.assertNotIn('Process', untrusted)
+        self.assertNotIn('ProcessTerminate', untrusted)
         self.assertIn('Delete', untrusted)
 
     def test_untrusted_winreg_action_allowed(self):
@@ -297,6 +495,78 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                          xmlcleaner.cleaner.options['opt'][1])
         commands = list(xmlcleaner.cleaner.get_commands('opt'))
         self.assertEqual(0, len(commands))
+
+    def test_cleaner_applies_to(self):
+        """Unit test for cleaner_applies_to()"""
+        # bundled cleaners: the cleaner-level os attribute is not always
+        # literally the platform, which the old grep in the Makefile missed
+        tests = (
+            ('chromium.xml', {'linux': True, 'win32': True, 'darwin': True}),
+            ('safari.xml', {'linux': False, 'win32': False, 'darwin': True}),
+            ('teamviewer.xml',
+             {'linux': False, 'win32': True, 'darwin': True}),
+            ('windows_explorer.xml',
+             {'linux': False, 'win32': True, 'darwin': False}),
+            # no <action>, the <localizations> element adds one on POSIX
+            ('localizations.xml',
+             {'linux': True, 'win32': False, 'darwin': False,
+              'freebsd14': True}),
+        )
+        for fn, expected in tests:
+            for platform, applies in expected.items():
+                self.assertEqual(
+                    cleaner_applies_to(os.path.join('cleaners', fn), platform),
+                    applies, f'{fn} on {platform}')
+
+        # the os attribute on options and actions counts, too
+        base = self.mkdtemp(prefix='bleachbit-cleanerml-applies')
+        xml_str = """<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="test"{cleaner_os}>
+  <label>Test</label>
+  <description>Test</description>
+  <option id="opt"{option_os}>
+    <label>Test</label>
+    <description>Test</description>
+    <action command="delete" search="file" path="~/.cache/foo"{action_os}/>
+  </option>
+</cleaner>"""
+        tests = (
+            ('', '', '', {'linux': True, 'win32': True}),
+            (' os="windows"', '', '', {'linux': False, 'win32': True}),
+            ('', ' os="windows"', '', {'linux': False, 'win32': True}),
+            ('', '', ' os="windows"', {'linux': False, 'win32': True}),
+            ('', '', ' os="unix,!macos"',
+             {'linux': True, 'win32': False, 'darwin': False}),
+        )
+        fn = os.path.join(base, 'test.xml')
+        for cleaner_os, option_os, action_os, expected in tests:
+            self.write_file(fn, text=xml_str.format(
+                cleaner_os=cleaner_os, option_os=option_os,
+                action_os=action_os))
+            for platform, applies in expected.items():
+                self.assertEqual(
+                    cleaner_applies_to(fn, platform), applies,
+                    f'{cleaner_os}{option_os}{action_os} on {platform}')
+
+        fn = os.path.join(base, 'empty.xml')
+        self.write_file(fn, text='<?xml version="1.0"?><nothing/>')
+        with self.assertRaises(ValueError):
+            cleaner_applies_to(fn, 'linux')
+
+    def test_prune_cleaners(self):
+        """Unit test for prune_cleaners()"""
+        base = self.mkdtemp(prefix='bleachbit-cleanerml-prune')
+        for fn in ('chromium.xml', 'safari.xml', 'windows_explorer.xml'):
+            shutil.copy(os.path.join('cleaners', fn), base)
+        # non-XML files are left alone
+        readme = os.path.join(base, 'README.txt')
+        self.write_file(readme, text='not a cleaner')
+        deleted = prune_cleaners(base, 'linux')
+        self.assertEqual(deleted, [os.path.join(base, 'safari.xml'),
+                                   os.path.join(base, 'windows_explorer.xml')])
+        self.assertEqual(sorted(os.listdir(base)),
+                         ['README.txt', 'chromium.xml'])
+        self.assertEqual(prune_cleaners(base, 'linux'), [])
 
     def test_os_match(self):
         """Unit test for os_match"""
@@ -461,6 +731,60 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         self.assertEqual(sorted(linux.options), [])
         self.assertEqual(linux.actions, [])
 
+    def test_waterfox_options_by_platform(self):
+        """The Waterfox cleaner has the macOS cache only on macOS"""
+        mac_cache = os.path.normpath(
+            os.path.expanduser('~/Library/Caches/Waterfox/Profiles/*/'))
+
+        def cache_paths(platform):
+            cleaner = self._load_real_cleaner_as('waterfox.xml', platform)
+            return [os.path.normpath(path)
+                    for option_id, action in cleaner.actions
+                    if option_id == 'cache'
+                    for path in action.paths]
+
+        self.assertIn(mac_cache, cache_paths('darwin'))
+        self.assertNotIn(mac_cache, cache_paths('win32'))
+        self.assertNotIn(mac_cache, cache_paths('linux'))
+
+    @common.skipIfWindows
+    def test_waterfox_macos_profile_var(self):
+        """On macOS the profile variable finds the Waterfox profile"""
+        home = os.path.join(self.tempdir, 'waterfox-home')
+        profile = os.path.join(
+            home, 'Library', 'Application Support', 'Waterfox', 'Profiles',
+            'abcd1234.default-release')
+        os.makedirs(profile)
+        with mock.patch.dict(os.environ, {'HOME': home}):
+            cleaner = self._load_real_cleaner_as('waterfox.xml', 'darwin')
+        paths = [os.path.normpath(path)
+                 for option_id, action in cleaner.actions
+                 if option_id == 'cookies'
+                 for path in action.paths]
+        self.assertIn(os.path.join(profile, 'cookies.sqlite'), paths)
+
+    @common.skipUnlessLinux
+    def test_running_process_names(self):
+        """Cleaners notice their application by its Linux process name"""
+        cases = (
+            ('android_studio', 'studio'),
+            ('apt', 'apt'),
+            ('apt', 'aptitude'),
+            ('rhythmbox', 'rhythmbox'),
+            ('slack', 'slack'),
+            ('transmission', 'transmission-daemon'),
+            ('transmission', 'transmission-gtk'),
+            ('transmission', 'transmission-qt'),
+        )
+        self.addCleanup(process_cache.invalidate)
+        for cleaner_id, exe_name in cases:
+            with self.subTest(cleaner_id=cleaner_id, exe_name=exe_name):
+                cleaner = CleanerML(f'cleaners/{cleaner_id}.xml').get_cleaner()
+                process_cache.invalidate()
+                with mock.patch('bleachbit.Process.enumerate_processes',
+                                return_value=[ProcessInfo(1234, exe_name, True)]):
+                    self.assertTrue(cleaner.is_process_running())
+
     def test_pot_fragment(self):
         """Unit test for pot_fragment()"""
         self.assertIsString(pot_fragment("Foo", 'bar.xml'))
@@ -511,3 +835,452 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         self.run_all(xmlc, True)
         self.assertNotExists(test_log_path_a)
         self.assertNotExists(test_log_path_b)
+
+    def test_xlate_cb_source_text(self):
+        """The .pot callback gets the source text, not its translation"""
+        xml_str = f"""<cleaner id="xlate">
+    <label translate="true">Label</label>
+    <description>Description</description>
+    <option id="option1">
+        <label>Option label</label>
+        <description>Option description</description>
+        <warning>Option warning</warning>
+        <action search="file" command="delete" path="{self.tempdir}/nonexistent"/>
+    </option>
+</cleaner>
+"""
+        cml_path = os.path.join(self.tempdir, 'xlate.xml')
+        self.write_file(cml_path, xml_str.encode(sys.getdefaultencoding()))
+        strings = []
+        with mock.patch('bleachbit.CleanerML._', lambda s: 'translated ' + s):
+            xmlc = CleanerML(cml_path,
+                             lambda s, translators=None: strings.append(s))
+        self.assertEqual(['Label', 'Description', 'Option label',
+                          'Option description', 'Option warning'], strings)
+        self.assertEqual('translated Label', xmlc.cleaner.name)
+
+    def test_vuze_macos_profile(self):
+        """The Vuze profile and other folders are macOS paths only on macOS"""
+        profile = '~/Library/Application Support/Vuze'
+        saved_state = ('~/Library/Saved Application State/'
+                       'com.azureus.vuze.savedState')
+        expected = {
+            'backup': [profile],
+            'cache': [profile + '/cache', profile + '/ipfilter.cache',
+                      '~/Library/Caches/com.azureus.vuze',
+                      '~/Library/HTTPStorages/com.azureus.vuze'],
+            'cookies': ['~/Library/Cookies/com.azureus.vuze.binarycookies',
+                        '~/Library/HTTPStorages/com.azureus.vuze.binarycookies'],
+            'logs': [profile + '/logs'],
+            'stats': [profile + '/stats', profile + '/azureus.statistics'],
+            'temp': [profile + '/tmp', saved_state],
+        }
+
+        def paths(platform, option):
+            cleaner = self._load_real_cleaner_as('vuze.xml', platform)
+            return [os.path.normpath(path)
+                    for option_id, action in cleaner.actions
+                    if option_id == option
+                    for path in action.paths]
+
+        for option, patterns in expected.items():
+            for pattern in patterns:
+                mac_path = os.path.normpath(os.path.expanduser(pattern))
+                with self.subTest(option=option, path=pattern):
+                    self.assertIn(mac_path, paths('darwin', option))
+                    self.assertNotIn(mac_path, paths('win32', option))
+                    self.assertNotIn(mac_path, paths('linux', option))
+
+    @common.skipUnlessWindows
+    def test_vuze_program_files(self):
+        """Vuze actions under Program Files stay in the Vuze folder"""
+        roots = (r'C:\Program Files (x86)', r'C:\Program Files')
+        env = {'ProgramFiles': roots[0], 'ProgramW6432': roots[1]}
+        with mock.patch.dict(os.environ, env):
+            cleaner = CleanerML('cleaners/vuze.xml').get_cleaner()
+        vuze_dirs = tuple(root + '\\Vuze\\' for root in roots)
+        checked = 0
+        for _option_id, action in cleaner.actions:
+            for path in getattr(action, 'paths', ()):
+                if path.startswith(roots):
+                    self.assertTrue(path.startswith(vuze_dirs), path)
+                    checked += 1
+        self.assertGreater(checked, 0)
+
+    def test_var_glob(self):
+        """A glob <var> value does not leave '//' in action paths"""
+        basedir = self.mkdtemp(prefix='bleachbit-cleanerml-glob')
+        xml_str = f"""
+<cleaner id="testvarglob">
+    <label>cleaner label</label>
+    <description>cleaner description</description>
+    <var name="profile">
+        <value search="glob">{basedir}/*</value>
+    </var>
+    <option id="option1">
+        <label>option1 label</label>
+        <description>option1 description</description>
+        <action search="file" command="delete" path="$$profile$$/test.log" />
+    </option>
+</cleaner>
+"""
+        cml_path = os.path.join(self.mkdtemp(), 'test_var_glob.xml')
+        self.write_file(cml_path, xml_str.encode(sys.getdefaultencoding()))
+        profile = os.path.join(basedir, 'profile')
+        test_log_path = os.path.join(profile, 'test.log')
+        common.touch_file(test_log_path)
+        # The glob matches directories only
+        common.touch_file(os.path.join(basedir, 'profiles.ini'))
+
+        xmlc = CleanerML(cml_path)
+        self.assertEqual([profile], xmlc.vars['profile'])
+        commands = list(xmlc.cleaner.get_commands('option1'))
+        self.assertEqual([test_log_path], [cmd.path for cmd in commands])
+
+        options.set_whitelist_paths([('file', test_log_path)])
+        for cmd in commands:
+            for result in cmd.execute(False):
+                self.assertEqual(0, result['n_deleted'])
+        self.assertExists(test_log_path)
+
+    @common.skipIfWindows
+    def test_safari_cookies_skip_other_apps(self):
+        """Safari cookies leave other apps' jars in ~/Library/HTTPStorages"""
+        home = self.mkdtemp(prefix='bleachbit-safari-home')
+        storages = os.path.join(home, 'Library', 'HTTPStorages')
+        safari_jar = os.path.join(storages, 'com.apple.Safari.binarycookies')
+        other_jar = os.path.join(storages, 'us.zoom.xos.binarycookies')
+        common.touch_file(safari_jar)
+        common.touch_file(other_jar)
+        with common.set_temporary_env('HOME', home):
+            paths = self._bundled_option_paths('safari', 'cookies', 'darwin')
+        self.assertIn(safari_jar, paths)
+        self.assertNotIn(other_jar, paths)
+
+    @common.skipIfWindows
+    def test_vivaldi_cookies_network(self):
+        """Vivaldi cookies cover the Network/ subdirectory used on Windows"""
+        config = self.mkdtemp(prefix='bleachbit-vivaldi-config')
+        cookies = os.path.join(
+            config, 'vivaldi', 'Default', 'Network', 'Cookies')
+        common.touch_file(cookies)
+        with common.set_temporary_env('XDG_CONFIG_HOME', config):
+            self.assertIn(cookies, self._bundled_option_paths(
+                'vivaldi', 'cookies', 'linux'))
+            self.assertIn(cookies, self._bundled_option_paths(
+                'vivaldi', 'vacuum', 'linux'))
+
+    @common.skipIfWindows
+    def test_vivaldi_cache_disk_cache(self):
+        """Vivaldi cache covers the HTTP disk cache"""
+        cache_home = self.mkdtemp(prefix='bleachbit-vivaldi-cache')
+        entry = os.path.join(cache_home, 'vivaldi', 'Default', 'Cache',
+                             'Cache_Data', 'f_000001')
+        common.touch_file(entry)
+        with common.set_temporary_env('XDG_CACHE_HOME', cache_home):
+            self.assertIn(entry, self._bundled_option_paths(
+                'vivaldi', 'cache', 'linux'))
+
+    @common.skipIfWindows
+    def test_xdg_cache_rules_are_unix_only(self):
+        """The XDG cache rules of Chromium-based browsers are Unix-only"""
+        cache_home = self.mkdtemp(prefix='bleachbit-xdg-cache')
+        folders = {
+            'brave': 'BraveSoftware/Brave-Browser',
+            'chromium': 'chromium',
+            'google_chrome': 'google-chrome',
+            'opera': 'opera',
+            'vivaldi': 'vivaldi',
+        }
+        with common.set_temporary_env('XDG_CACHE_HOME', cache_home):
+            for cleaner_id, folder in folders.items():
+                with self.subTest(cleaner_id=cleaner_id):
+                    entry = os.path.join(
+                        cache_home, folder, 'Cache', 'f_000001')
+                    common.touch_file(entry)
+                    self.assertIn(entry, self._bundled_option_paths(
+                        cleaner_id, 'cache', 'linux'))
+                    self.assertNotIn(entry, self._bundled_option_paths(
+                        cleaner_id, 'cache', 'win32'))
+
+    @common.skipIfWindows
+    def test_site_data_keeps_extension_state(self):
+        """Chromium-based site data leaves the extension StateStore alone"""
+        config = self.mkdtemp(prefix='bleachbit-extension-state')
+        profiles = {
+            'brave': 'BraveSoftware/Brave-Browser/Default',
+            'chromium': 'chromium/Default',
+            'microsoft_edge': 'microsoft-edge/Default',
+            'opera': 'opera',
+        }
+        with common.set_temporary_env('XDG_CONFIG_HOME', config):
+            for cleaner_id, profile in profiles.items():
+                with self.subTest(cleaner_id=cleaner_id):
+                    local_storage = os.path.join(
+                        config, profile, 'Local Storage', '000003.log')
+                    state = os.path.join(
+                        config, profile, 'Extension State', '000003.log')
+                    common.touch_file(local_storage)
+                    common.touch_file(state)
+                    paths = self._bundled_option_paths(
+                        cleaner_id, 'site_data', 'linux')
+                    self.assertIn(local_storage, paths)
+                    self.assertNotIn(state, paths)
+
+    @common.skipIfWindows
+    def test_chromium_sync_keeps_profile_list(self):
+        """Signing out keeps every profile in Local State but no account"""
+        config = self.mkdtemp(prefix='bleachbit-chromium-sync')
+        browsers = {
+            'brave': ('BraveSoftware/Brave-Browser', None),
+            'chromium': ('chromium', 'Google Profile Picture.png'),
+            'google_chrome': ('google-chrome', 'Google Profile Picture.png'),
+            'helium': ('net.imput.helium', 'Google Profile Picture.png'),
+            'microsoft_edge': ('microsoft-edge', 'Edge Profile Picture.png'),
+        }
+        account = {
+            'gaia_given_name': 'Me', 'gaia_id': '123', 'gaia_name': 'Me Me',
+            'gaia_picture_file_name': 'Google Profile Picture.png',
+            'hosted_domain': 'example.com',
+            'is_consented_primary_account': True,
+            'last_downloaded_gaia_picture_url_with_size': 'https://x/s256',
+            'user_name': 'me@example.com',
+        }
+        for cleaner_id, (folder, picture) in browsers.items():
+            with self.subTest(cleaner_id=cleaner_id):
+                base = os.path.join(config, folder)
+                local_state = os.path.join(base, 'Local State')
+                os.makedirs(base)
+                # Brave never downloads the account photo
+                fields = {k: v for k, v in account.items()
+                          if picture or 'picture' not in k}
+                info_cache = {
+                    'Default': {'name': 'Personal', **fields},
+                    'Profile 1': {'name': 'Work', **fields},
+                }
+                self.write_file(local_state, text=json.dumps(
+                    {'profile': {'info_cache': info_cache,
+                                 'last_used': 'Profile 1'}}))
+                if picture:
+                    common.touch_file(os.path.join(base, 'Default', picture))
+                with common.set_temporary_env('XDG_CONFIG_HOME', config):
+                    cleaner = self._load_real_cleaner_as(
+                        f'{cleaner_id}.xml', 'linux')
+                    paths = []
+                    for cmd in cleaner.get_commands('sync'):
+                        paths.append(os.path.normpath(cmd.path))
+                        if paths[-1] == local_state:
+                            list(cmd.execute(True))
+                with open(local_state, encoding='utf-8') as f:
+                    profile = json.load(f)['profile']
+                self.assertEqual('Profile 1', profile['last_used'])
+                self.assertEqual({'Default': {'name': 'Personal'},
+                                  'Profile 1': {'name': 'Work'}},
+                                 profile['info_cache'])
+                if picture:
+                    self.assertIn(os.path.join(base, 'Default', picture),
+                                  paths)
+
+    @common.skipIfWindows
+    def test_chromium_network_hsts_nel(self):
+        """HSTS in the profile and NEL under Network/ are cleaned"""
+        config = self.mkdtemp(prefix='bleachbit-network-hsts')
+        profiles = {
+            'brave': 'BraveSoftware/Brave-Browser/Default',
+            'chromium': 'chromium/Default',
+            'google_chrome': 'google-chrome/Default',
+            'microsoft_edge': 'microsoft-edge/Default',
+            'opera': 'opera',
+            'vivaldi': 'vivaldi/Default',
+        }
+        with common.set_temporary_env('XDG_CONFIG_HOME', config):
+            for cleaner_id, profile in profiles.items():
+                with self.subTest(cleaner_id=cleaner_id):
+                    hsts = os.path.join(config, profile, 'TransportSecurity')
+                    nel = os.path.join(
+                        config, profile, 'Network', 'Reporting and NEL')
+                    common.touch_file(hsts)
+                    common.touch_file(nel)
+                    self.assertIn(hsts, self._bundled_option_paths(
+                        cleaner_id, 'cookies', 'linux'))
+                    if cleaner_id != 'vivaldi':
+                        self.assertIn(nel, self._bundled_option_paths(
+                            cleaner_id, 'history', 'linux'))
+
+    def test_ie_history_keeps_feature_control(self):
+        """IE history leaves the Internet Feature Control settings alone"""
+        cleaner = self._load_real_cleaner_as('internet_explorer.xml', 'win32')
+        with mock.patch('bleachbit.Action.IS_WINDOWS', True):
+            keys = [cmd.keyname for cmd in cleaner.get_commands('history')
+                    if isinstance(cmd, Command.Winreg)]
+        self.assertIn(
+            r'HKCU\Software\Microsoft\Internet Explorer\TypedURLs', keys)
+        self.assertNotIn(
+            r'HKCU\Software\Microsoft\Internet Explorer\Main\FeatureControl', keys)
+
+    def test_chromium_running_debian(self):
+        """Chromium is detected under the name Debian and Arch run it as"""
+        self.assertTrue(self._bundled_cleaner_detects(
+            'chromium', 'linux', 'chromium'))
+
+    @common.skipIfWindows
+    def test_chromium_running_snap(self):
+        """A snap Chromium is detected by its SingletonLock"""
+        home = self.mkdtemp(prefix='bleachbit-chromium-snap')
+        lock = os.path.join(home, 'snap', 'chromium', 'common', 'chromium',
+                            'SingletonLock')
+        os.makedirs(os.path.dirname(lock))
+        os.symlink(f'myhost-{os.getpid()}', lock)
+        cleaner = self._load_real_cleaner_as('chromium.xml', 'linux')
+        for pid, expected in ((os.getpid(), True), (os.getpid() + 1, False)):
+            procs = (ProcessInfo(pid, 'chrome', True),)
+            with self.subTest(pid=pid), \
+                    common.set_temporary_env('HOME', home), \
+                    mock.patch.object(process_cache, 'get',
+                                      return_value=procs):
+                self.assertEqual(expected, cleaner.is_process_running())
+
+    def test_firefox_running_esr(self):
+        """Debian's Firefox ESR is detected as a running Firefox"""
+        self.assertTrue(self._bundled_cleaner_detects(
+            'firefox', 'linux', 'firefox-esr'))
+
+    def test_librewolf_running_windows(self):
+        """LibreWolf is detected as running on Windows"""
+        self.assertTrue(self._bundled_cleaner_detects(
+            'librewolf', 'win32', 'librewolf.exe'))
+
+    def test_zen_running(self):
+        """Zen is detected under the names its builds run as"""
+        for platform, exename in (('linux', 'zen'), ('linux', 'zen-bin'),
+                                  ('darwin', 'zen'), ('win32', 'zen.exe')):
+            with self.subTest(platform=platform, exename=exename):
+                self.assertTrue(self._bundled_cleaner_detects(
+                    'zen', platform, exename))
+
+    @common.skipIfWindows
+    def test_chromium_based_every_profile(self):
+        """Chromium, Brave and Vivaldi clean profiles other than Default"""
+        config = self.mkdtemp(prefix='bleachbit-chromium-profiles')
+        bases = {
+            'brave': 'BraveSoftware/Brave-Browser',
+            'chromium': 'chromium',
+            'vivaldi': 'vivaldi',
+        }
+        with common.set_temporary_env('XDG_CONFIG_HOME', config):
+            for cleaner_id, base in bases.items():
+                with self.subTest(cleaner_id=cleaner_id):
+                    history = os.path.join(
+                        config, base, 'Profile 1', 'History')
+                    common.touch_file(history)
+                    self.assertIn(history, self._bundled_option_paths(
+                        cleaner_id, 'history', 'linux'))
+
+    @common.skipIfWindows
+    def test_passwords_login_data_for_account(self):
+        """Passwords delete the account password store too"""
+        config = self.mkdtemp(prefix='bleachbit-login-data')
+        profiles = {
+            'brave': 'BraveSoftware/Brave-Browser/Default',
+            'chromium': 'chromium/Default',
+            'google_chrome': 'google-chrome/Default',
+            'microsoft_edge': 'microsoft-edge/Default',
+            'opera': 'opera',
+            'vivaldi': 'vivaldi/Default',
+        }
+        with common.set_temporary_env('XDG_CONFIG_HOME', config):
+            for cleaner_id, profile in profiles.items():
+                with self.subTest(cleaner_id=cleaner_id):
+                    login_data = os.path.join(
+                        config, profile, 'Login Data For Account')
+                    common.touch_file(login_data)
+                    self.assertIn(login_data, self._bundled_option_paths(
+                        cleaner_id, 'passwords', 'linux'))
+
+    @common.skipIfWindows
+    def test_chrome_vacuum_skips_journal(self):
+        """Chrome vacuum does not open a rollback journal as a database"""
+        config = self.mkdtemp(prefix='bleachbit-chrome-vacuum')
+        profile = os.path.join(config, 'google-chrome', 'Default')
+        favicons = os.path.join(profile, 'Favicons')
+        journal = os.path.join(profile, 'Favicons-journal')
+        common.touch_file(favicons)
+        common.touch_file(journal)
+        with common.set_temporary_env('XDG_CONFIG_HOME', config):
+            paths = self._bundled_option_paths(
+                'google_chrome', 'vacuum', 'linux')
+        self.assertIn(favicons, paths)
+        self.assertNotIn(journal, paths)
+
+    @common.skipIfWindows
+    def test_vivaldi_opera_paths_once(self):
+        """Vivaldi and snap Opera list each file once"""
+        home = self.mkdtemp(prefix='bleachbit-duplicate-paths')
+        config = os.path.join(home, '.config')
+        vivaldi_history = os.path.join(config, 'vivaldi', 'Default', 'History')
+        opera_history = os.path.join(
+            home, 'snap', 'opera', '420', '.config', 'opera', 'History')
+        common.touch_file(vivaldi_history)
+        common.touch_file(opera_history)
+        os.symlink('420', os.path.join(home, 'snap', 'opera', 'current'))
+        # Bootstrap points XDG_CONFIG_HOME at ~/.config when it is unset
+        with common.set_temporary_env('HOME', home), \
+                common.set_temporary_env('XDG_CONFIG_HOME', config):
+            vivaldi_paths = self._bundled_option_paths(
+                'vivaldi', 'history', 'linux')
+            opera_paths = self._bundled_option_paths(
+                'opera', 'history', 'linux')
+        self.assertEqual(1, vivaldi_paths.count(vivaldi_history))
+        opera_real = [os.path.realpath(path) for path in opera_paths]
+        self.assertEqual(1, opera_real.count(os.path.realpath(opera_history)))
+
+    @common.skipIfWindows
+    def test_edge_cache_linux_disk_cache(self):
+        """Edge cache covers its disk cache under XDG_CACHE_HOME on Linux"""
+        cache_home = self.mkdtemp(prefix='bleachbit-edge-cache')
+        with common.set_temporary_env('XDG_CACHE_HOME', cache_home):
+            for channel in ('microsoft-edge', 'microsoft-edge-beta'):
+                with self.subTest(channel=channel):
+                    entry = os.path.join(cache_home, channel, 'Default',
+                                         'Cache', 'Cache_Data', 'f_000001')
+                    common.touch_file(entry)
+                    self.assertIn(entry, self._bundled_option_paths(
+                        'microsoft_edge', 'cache', 'linux'))
+                    for platform in ('darwin', 'win32'):
+                        self.assertNotIn(entry, self._bundled_option_paths(
+                            'microsoft_edge', 'cache', platform))
+
+    @common.skipIfWindows
+    def test_thunderbird_epiphany_cookie_keep_list(self):
+        """Thunderbird and Epiphany cookies go through the keep list"""
+        home = self.mkdtemp(prefix='bleachbit-cookie-keep')
+        config = os.path.join(home, '.config')
+        databases = {
+            'epiphany': os.path.join(config, 'epiphany', 'cookies.sqlite'),
+            'thunderbird': os.path.join(
+                home, '.thunderbird', 'abcd1234.default', 'cookies.sqlite'),
+        }
+        for path in databases.values():
+            common.touch_file(path)
+        with common.set_temporary_env('HOME', home), \
+                common.set_temporary_env('XDG_CONFIG_HOME', config), \
+                mock.patch('bleachbit.Action.load_keep_list',
+                           return_value={'example.com'}):
+            for cleaner_id, path in databases.items():
+                with self.subTest(cleaner_id=cleaner_id):
+                    cleaner = self._load_real_cleaner_as(
+                        f'{cleaner_id}.xml', 'linux')
+                    commands = [cmd for cmd in cleaner.get_commands('cookies')
+                                if os.path.normpath(cmd.path) == path]
+                    self.assertEqual(1, len(commands))
+                    self.assertIsInstance(commands[0], Command.Function)
+
+    def test_thunderbird_running_snap(self):
+        """The Thunderbird snap is detected under its thunderbird-bin name"""
+        self.assertTrue(self._bundled_cleaner_detects(
+            'thunderbird', 'linux', 'thunderbird-bin'))
+
+    def test_opera_running_developer(self):
+        """The Opera developer snap, whose data Opera cleans, is detected"""
+        self.assertTrue(self._bundled_cleaner_detects(
+            'opera', 'linux', 'opera-developer'))

@@ -42,6 +42,7 @@ from bleachbit.Constant import (EMPTY_SPACE_WARNING, REQUIRES_EXPERT_MODE,
                                 URL_COOKIE_MGR)
 from bleachbit.Cookie import (COOKIE_KEEP_LIST_FILENAME, list_unique_cookies,
                               load_keep_list)
+from bleachbit.FileUtilities import is_privileged
 from bleachbit.General import sanitize_surrogates
 from bleachbit.GUIwx.Accessibility import (NoticeBar, set_accessible_description,
                                            set_accessible_name, set_tooltip)
@@ -1165,7 +1166,7 @@ class PreferencesDialog(wx.Dialog):
             # TRANSLATORS: Section title on the preferences general page,
             # labelling options for OS integration and advanced/developer features.
             page, sizer, _('Integration and advanced'))
-        if not IS_WINDOWS:
+        if IS_POSIX and not is_privileged():
             self._add_checkbox(
                 box, box_sizer,
                 # TRANSLATORS: Checkbox label in the preferences dialog.

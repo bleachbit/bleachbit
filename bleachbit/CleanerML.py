@@ -12,14 +12,17 @@ Create cleaners from CleanerML (markup language)
 # standard library
 import logging
 import os
+import re
 import sys
+import time
 import xml.etree.ElementTree
 
 # local import
 import bleachbit
 from bleachbit import IS_POSIX, IS_WINDOWS
 from bleachbit.Action import ActionProvider
-from bleachbit.FileUtilities import expand_glob_join, listdir
+from bleachbit.FileUtilities import (
+    expand_glob_join, listdir, open_for_overwrite)
 from bleachbit.General import boolstr_to_bool
 from bleachbit.General import os_match as general_os_match
 from bleachbit.General import reject_xml_dtd
@@ -31,11 +34,14 @@ if IS_WINDOWS:
 
 logger = logging.getLogger(__name__)
 
+# Longest a CleanerML load runs before yielding to the GUI main loop
+_YIELD_SECONDS = 0.05
+
 """Actions blocked for untrusted (user-writable) cleaners.
 
 Deletion stays allowed, so blocking registry deletion too would buy nothing.
 """
-UNTRUSTED_BLOCKED_COMMANDS = ('process',)
+UNTRUSTED_BLOCKED_COMMANDS = ('process', 'process.terminate')
 
 
 class _ETSimpleTextNode:
@@ -84,6 +90,9 @@ class _ETActionElementAdapter:
     def getAttribute(self, name):
         return self._element.attrib.get(name, '')
 
+    def hasAttribute(self, name):
+        return name in self._element.attrib
+
 
 def _gettext_etree(element):
     """Return text like General.getText() would for minidom nodes."""
@@ -123,6 +132,48 @@ def _parse_cleaner_xml(pathname):
         data = f.read()
     reject_xml_dtd(data, 'CleanerML')
     return xml.etree.ElementTree.fromstring(data)
+
+
+def cleaner_applies_to(pathname, platform):
+    """Return whether the CleanerML file has any action for the platform
+
+    This only reads the os attributes, so unlike CleanerML() it does not
+    construct the actions and works for any platform on any host.
+    """
+    root = _parse_cleaner_xml(pathname)
+    cleaner = root if root.tag == 'cleaner' else root.find('.//cleaner')
+    if cleaner is None:
+        raise ValueError(f'missing <cleaner> element in {pathname}')
+    if not general_os_match(cleaner.attrib.get('os', ''), platform):
+        return False
+    # handle_localizations() adds an action on POSIX
+    if cleaner.find('localizations') is not None and \
+            general_os_match('unix', platform):
+        return True
+    for option in cleaner.findall('option'):
+        if not general_os_match(option.attrib.get('os', ''), platform):
+            continue
+        for action in option.findall('action'):
+            if general_os_match(action.attrib.get('os', ''), platform):
+                return True
+    return False
+
+
+def prune_cleaners(dirname, platform):
+    """Delete the cleaners in dirname that have no action for the platform
+
+    This is for packaging. Returns the deleted pathnames.
+    """
+    deleted = []
+    for fn in sorted(os.listdir(dirname)):
+        pathname = os.path.join(dirname, fn)
+        if not fn.lower().endswith('.xml') or not os.path.isfile(pathname):
+            continue
+        if cleaner_applies_to(pathname, platform):
+            continue
+        os.remove(pathname)
+        deleted.append(pathname)
+    return deleted
 
 
 class CleanerML:
@@ -199,7 +250,7 @@ class CleanerML:
 
     def handle_cleaner(self, cleaner):
         """<cleaner> element"""
-        self.cleaner.id = cleaner.attrib.get('id', '')
+        self.cleaner.id = _checked_id(cleaner.attrib.get('id', ''))
         if not self.os_match(cleaner.attrib.get('os', '')):
             return
 
@@ -261,7 +312,7 @@ class CleanerML:
         """<option> element"""
         if not self.os_match(option.attrib.get('os', '')):
             return
-        self.option_id = option.attrib.get('id', '')
+        self.option_id = _checked_id(option.attrib.get('id', ''))
         self.option_description = None
         self.option_name = None
 
@@ -359,7 +410,9 @@ class CleanerML:
             value_str = _gettext_etree(value_element)
             search_type = value_element.attrib.get('search', '')
             if search_type == 'glob':
-                value_list = expand_glob_join(value_str, '')
+                # Drop the trailing separator, or '$$var$$/x' becomes 'dir//x'
+                value_list = [os.path.normpath(value)
+                              for value in expand_glob_join(value_str, '')]
             elif search_type == 'winreg':
                 if not IS_WINDOWS:
                     continue
@@ -401,19 +454,26 @@ def reject_world_writable(pathname):
 
 
 def list_cleanerml_files(local_only=False, system_only=False):
-    """List CleanerML files"""
+    """List CleanerML files
+
+    The directories come in order of precedence (local, system, personal)
+    and the files are sorted within each one.
+    """
     cleanerdirs = ()
-    if not system_only:
-        cleanerdirs += (bleachbit.personal_cleaners_dir, )
-        if bleachbit.local_cleaners_dir:
-            # If the application is installed, locale_cleaners_dir is None.
-            # If portable mode, local_cleaners_dir is under the directory of
-            # `bleachbit.py`.
-            cleanerdirs += (bleachbit.local_cleaners_dir, )
+    if not system_only and bleachbit.local_cleaners_dir:
+        # If the application is installed, locale_cleaners_dir is None.
+        # If portable mode, local_cleaners_dir is under the directory of
+        # `bleachbit.py`.
+        cleanerdirs += (bleachbit.local_cleaners_dir, )
     if not local_only and bleachbit.system_cleaners_dir:
         cleanerdirs += (bleachbit.system_cleaners_dir, )
+    # In portable mode on Windows, the personal directory is the local one.
+    if not system_only and bleachbit.personal_cleaners_dir not in cleanerdirs:
+        cleanerdirs += (bleachbit.personal_cleaners_dir, )
     check_world_writable = not IS_WINDOWS
-    for pathname in listdir(cleanerdirs):
+    pathnames = (pathname for cleanerdir in cleanerdirs
+                 for pathname in sorted(listdir(cleanerdir)))
+    for pathname in pathnames:
         if not pathname.lower().endswith('.xml'):
             continue
         if check_world_writable:
@@ -447,10 +507,28 @@ def is_trusted_cleaner(pathname):
     return False
 
 
+_ID_RE = re.compile(r'[A-Za-z0-9_.-]*')
+
+
+def _checked_id(value):
+    """Return a cleaner or option id, which becomes a configuration key"""
+    if not _ID_RE.fullmatch(value):
+        raise RuntimeError(f'invalid id: {value!r}')
+    return value
+
+
 def load_cleaners(cb_progress=lambda x: None, allow_local=True):
-    """Scan for CleanerML and load them"""
+    """Scan for CleanerML and load them
+
+    When two files share a cleaner id, the first one listed wins, so a
+    personal cleaner cannot replace a bundled one.
+    """
+    if IS_POSIX:
+        from bleachbit import Unix
+        # handle_localizations() adds to this tree on every load
+        Unix.locales = Unix.Locales()
     cleanerml_files = list(list_cleanerml_files(system_only=not allow_local))
-    cleanerml_files.sort()
+    bleachbit.log_startup_time('CleanerML files listed')
     if not cleanerml_files:
         logger.debug('No CleanerML files to load.')
         return
@@ -458,6 +536,8 @@ def load_cleaners(cb_progress=lambda x: None, allow_local=True):
     cb_progress(0.0)
     files_done = 0
     not_usable = []
+    loaded = {}
+    deadline = time.monotonic() + _YIELD_SECONDS
     for pathname in cleanerml_files:
         try:
             xmlcleaner = CleanerML(
@@ -466,21 +546,23 @@ def load_cleaners(cb_progress=lambda x: None, allow_local=True):
             # TRANSLATORS: Error message printed to the log.
             # %s expands to the path of the XML cleaner file
             logger.exception(_("Error reading cleaner: %s"), pathname)
-            files_done += 1
-            cb_progress(1.0 * files_done / total_files)
-            yield True
-            continue
-        cleaner = xmlcleaner.get_cleaner()
-        if cleaner.is_usable():
-            Cleaner.backends[cleaner.id] = cleaner
         else:
-            if cleaner.id:
+            cleaner = xmlcleaner.get_cleaner()
+            if cleaner.id in loaded:
+                logger.warning('Ignoring cleaner %s because %s has the same id',
+                               pathname, loaded[cleaner.id])
+            elif cleaner.is_usable():
+                Cleaner.backends[cleaner.id] = cleaner
+                loaded[cleaner.id] = pathname
+            elif cleaner.id:
                 not_usable.append(cleaner.id)
             else:
                 not_usable.append(os.path.basename(pathname))
         files_done += 1
         cb_progress(1.0 * files_done / total_files)
-        yield True
+        if time.monotonic() >= deadline:
+            yield True
+            deadline = time.monotonic() + _YIELD_SECONDS
     if not_usable:
         logger.debug(
             "%d cleaners are not usable on this OS because they have no actions: %s", len(not_usable), ', '.join(not_usable))
@@ -489,8 +571,9 @@ def load_cleaners(cb_progress=lambda x: None, allow_local=True):
 def pot_fragment(msgid, pathname, translators=None):
     """Create a string fragment for generating .pot files"""
     msgid = msgid.replace('"', '\\"')  # escape quotation mark
+    msgid = msgid.replace('\n', '\\n')  # a raw newline would end the entry
     if translators:
-        translators = f"#. {translators}\n"
+        translators = f"#. {' '.join(translators.split())}\n"
     else:
         translators = ""
     pathname = pathname.replace('\\', '/')
@@ -509,8 +592,13 @@ def create_pot():
     Paths and newlines are normalized to Unix style.
     """
 
-    with open('../po/cleanerml.pot', 'w', encoding='utf-8', newline='\n') as f:
-        for pathname in listdir('../cleaners'):
+    if hasattr(os, 'geteuid') and os.geteuid() == 0:
+        raise RuntimeError('--pot is a developer option, not for root')
+    # Relative to the source tree, not to the working directory
+    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    pot = os.path.join(base, 'po', 'cleanerml.pot')
+    with open_for_overwrite(pot, encoding='utf-8', newline='\n') as f:
+        for pathname in listdir(os.path.join(base, 'cleaners')):
             if not pathname.lower().endswith(".xml"):
                 continue
             strings = []
@@ -521,5 +609,7 @@ def create_pot():
             except Exception:
                 logger.exception(_("Error reading cleaner: %s"), pathname)
                 continue
+            # As the .po files reference it, not by this checkout's path
+            ref = '../cleaners/' + os.path.basename(pathname)
             for (string, translators) in strings:
-                f.write(pot_fragment(string, pathname, translators))
+                f.write(pot_fragment(string, ref, translators))

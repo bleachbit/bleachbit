@@ -20,12 +20,16 @@ import warnings
 
 # first party imports
 from bleachbit import DeepScan, FileUtilities, IS_WINDOWS
+from bleachbit.Action import FileActionProvider
 from bleachbit.Cleaner import backends
 from bleachbit.Constant import EMPTY_SPACE_WARNING
 from bleachbit.GtkShim import ignore_pygobject_asyncio_warnings
 from bleachbit.Language import get_text as _, nget_text as ngettext
 from bleachbit.FileUtilities import close_delete_parent_lock
 from bleachbit.Process import process_cache
+
+if IS_WINDOWS:
+    from bleachbit import Windows
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +80,21 @@ class Worker:
         self.is_aborted = False
         if not self.operations:
             raise RuntimeError("No work to do")
+        if really_delete:
+            import bleachbit
+            from bleachbit.Options import options
+            if options.read_error:
+                raise RuntimeError(
+                    # TRANSLATORS: %(error)s is the read error, and %(file)s
+                    # is the settings file path. Do not translate the
+                    # placeholder names.
+                    _("Cleaning did not start because the settings file "
+                      "could not be read: %(error)s\n"
+                      "To reset the settings, rename or delete this file: %(file)s")
+                    % {'error': options.read_error,
+                       'file': bleachbit.options_file})
+        # A folder can have been replaced since the last run
+        FileUtilities.clear_path_spellings()
 
     def abort(self):
         """Stop the preview/cleaning operation"""
@@ -108,7 +127,16 @@ class Worker:
         except SystemExit:
             logger.debug('%s raised SystemExit, which we do not honor', cmd)
         except Exception as e:
-            if isinstance(e, OSError) and e.errno == errno.ENOENT:
+            # pylint: disable-next=possibly-used-before-assignment
+            if IS_WINDOWS and isinstance(e, Windows.UnsafeDeletePathError):
+                logger.error(
+                    # TRANSLATORS: %s is the path of the item not deleted.
+                    # The target folder is where the link points.
+                    _("Skipped deleting %s because its folder path could not "
+                      "be verified. If the path includes a folder link, "
+                      "use the item's path in the target folder."),
+                    FileUtilities.extended_path_undo(e.filename))
+            elif isinstance(e, OSError) and e.errno == errno.ENOENT:
                 # ENOENT (Error NO ENTry) means file not found.
                 # Normalize Windows extended paths (\\?\) before logging
                 # so the user sees the canonical form and tests avoid
@@ -118,8 +146,10 @@ class Worker:
                     filename = FileUtilities.extended_path_undo(filename)
                 # Do not show traceback.
                 logger.error(_("File not found: %s"), filename)
-            elif isinstance(e, OSError) and e.errno == errno.EACCES:
-                # EACCES (Error ACCESS) means access denied.
+            elif isinstance(e, OSError) and e.errno in (
+                    errno.EACCES, errno.ELOOP, errno.ENOTDIR):
+                # EACCES means access denied; ELOOP and ENOTDIR also occur when
+                # O_NOFOLLOW refuses a symlink swapped in for a file or dir.
                 # Do not show traceback.
                 if e.strerror == "Access denied in delete_locked_file()":
                     # This comes from Windows.delete_locked_file()
@@ -147,7 +177,10 @@ class Worker:
                 # The special keyword {command} will be replaced by the
                 # cleaning action that failed. Do not translate the placeholders.
                 msg = _('Error: {operation_option}: {command}')
-                data = {'command': cmd, 'operation_option': operation_option}
+                # Strings only: a translation could walk an object's
+                # attributes into the log
+                data = {'command': str(cmd),
+                        'operation_option': str(operation_option)}
                 logger.error(msg.format(**data), exc_info=True)
             self.total_errors += 1
         else:
@@ -198,6 +231,8 @@ class Worker:
 
         total_size = 0
         for option_id in operation_options:
+            if self.is_aborted:
+                break
             self.size = 0
             assert isinstance(option_id, str)
             # normal scan
@@ -208,13 +243,13 @@ class Worker:
                         # it responding allow the user to abort
                         self.yield_time = time.time()
                         yield True
-                if self.is_aborted:
-                    break
                 if time.time() - self.yield_time > 0.25:
                     if self.really_delete:
                         self.ui.update_total_size(self.total_bytes)
                     yield True
                     self.yield_time = time.time()
+                if self.is_aborted:
+                    break
 
             self.ui.update_item_size(operation, option_id, self.size)
             total_size += self.size
@@ -256,6 +291,8 @@ class Worker:
             raise RuntimeError("Unexpected option_id in delayed ops")
         self.ui.update_progress_bar(msg)
         for cmd in self.backends[operation].get_commands(option_id):
+            if self.is_aborted:
+                return
             for ret in self.execute(cmd, '%s.%s' % (operation, option_id)):
                 if isinstance(ret, tuple):
                     # Display progress (for free disk space)
@@ -293,6 +330,8 @@ class Worker:
         # Otherwise a scan from an earlier run still reports an application
         # the user has just closed.
         process_cache.invalidate()
+        # A cached walk.files listing goes stale once a run deletes files
+        FileActionProvider.invalidate_cache()
         # Keep the cleaners in case a refresh clears backends mid-run
         self.backends = {operation: backends[operation]
                          for operation in self.operations}
@@ -307,38 +346,46 @@ class Worker:
                     self.operations[operation].remove(delayable)
                     self.delayed_ops.append((priority, operation, delayable))
 
-        # standard operations
-        with warnings.catch_warnings(record=True) as ws:
-            # This warning system allows general warnings. Duplicate will
-            # be removed, and the warnings will show near the end of
-            # the log.
+        try:
+            # standard operations
+            with warnings.catch_warnings(record=True) as ws:
+                # This warning system allows general warnings. Duplicate will
+                # be removed, and the warnings will show near the end of
+                # the log.
 
-            warnings.simplefilter('once')
-            # simplefilter('once') prepends a catch-all filter that would
-            # capture PyGObject's asyncio deprecation warnings and re-log
-            # them as red errors in the GUI.  Re-install the ignore filter
-            # so it takes precedence over the 'once' filter.
-            ignore_pygobject_asyncio_warnings()
-            for _dummy in self.run_operations(self.operations):
-                # yield to GTK+ idle loop
-                yield True
-            for w in ws:
-                logger.warning(w.message)
+                warnings.simplefilter('once')
+                # simplefilter('once') prepends a catch-all filter that would
+                # capture PyGObject's asyncio deprecation warnings and re-log
+                # them as red errors in the GUI.  Re-install the ignore filter
+                # so it takes precedence over the 'once' filter.
+                ignore_pygobject_asyncio_warnings()
+                for _dummy in self.run_operations(self.operations):
+                    # yield to GTK+ idle loop
+                    yield True
+                for w in ws:
+                    logger.warning(w.message)
 
-        # run deep scan
-        if self.deepscans:
-            yield from self.run_deep_scan()
+            # run deep scan
+            if self.deepscans and not self.is_aborted:
+                yield from self.run_deep_scan()
 
-        # After standard operations and deep scan, close the lock
-        # of the parent directory.
-        close_delete_parent_lock()
+            # After standard operations and deep scan, close the lock
+            # of the parent directory.
+            close_delete_parent_lock()
 
-        # delayed operations
-        for _priority, operation, option_id in sorted(
-                self.delayed_ops, key=lambda op: op[0]):
-            for _ret in self.run_delayed_op(operation, option_id):
-                # yield to GTK+ idle loop
-                yield True
+            # delayed operations
+            for _priority, operation, option_id in sorted(
+                    self.delayed_ops, key=lambda op: op[0]):
+                if self.is_aborted:
+                    break
+                for _ret in self.run_delayed_op(operation, option_id):
+                    # yield to GTK+ idle loop
+                    yield True
+        finally:
+            # Wiping empty space takes the lock again
+            close_delete_parent_lock()
+            # Nothing replays the listings after the run, so free them
+            FileActionProvider.invalidate_cache()
 
         # print final stats
         bytes_delete = FileUtilities.bytes_to_human(self.total_bytes)
@@ -392,6 +439,8 @@ class Worker:
         ds = DeepScan.DeepScan(self.deepscans)
 
         for cmd in ds.scan():
+            if self.is_aborted:
+                break
             if cmd is True:
                 yield True
                 continue
@@ -401,6 +450,8 @@ class Worker:
     def run_operations(self, my_operations):
         """Run a set of operations (general, memory, free disk space)"""
         for count, operation in enumerate(my_operations):
+            if self.is_aborted:
+                break
             self.ui.update_progress_bar(1.0 * count / len(my_operations))
             name = self.backends[operation].get_name()
             if self.really_delete:

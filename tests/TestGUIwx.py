@@ -96,7 +96,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 app.ExitMainLoop()
             except Exception:
                 pass
-            cls.app = None
+            # wxGTK shares the GLib loop with subsequent GTK tests. Keep
+            # the app alive while GLib can still dispatch its idle handler.
+            if wx.Platform != '__WXGTK__':
+                cls.app = None
         super().tearDownClass()
 
     def setUp(self):
@@ -443,14 +446,14 @@ class GUIwxTestCase(common.BleachbitTestCase):
             proxy.append_text('two')
             proxy.append_text('three', tag='error')
             self.assertEqual(1, len(scheduled_after))
-            scheduled_after[0][0](*scheduled_after[0][1],
-                                  **scheduled_after[0][2])
-            self.assertEqual(['one', 'two'], [call[1][0]
-                             for call in target.calls])
+            callback, args, kwargs = scheduled_after[0]
+            callback(*args, **kwargs)
+            self.assertEqual(
+                ['one', 'two'], [call[1][0] for call in target.calls])
             self.assertEqual(1, len(scheduled_later))
             # Second flush drains the queue; no further reschedule needed.
-            scheduled_later[0][1](*scheduled_later[0][2],
-                                  **scheduled_later[0][3])
+            _, callback, args, kwargs = scheduled_later[0]
+            callback(*args, **kwargs)
 
         self.assertEqual(
             ['one', 'two', 'three'],
@@ -459,6 +462,51 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertEqual([], proxy.errors)
         with self.assertRaises(AttributeError):
             getattr(proxy, 'not_forwarded')
+
+    def test_unreadable_settings_block_cleaning(self):
+        """Refusing to clean leaves the action buttons usable."""
+        frame = self.frame
+        buttons = (frame.btn_preview, frame.btn_clean, frame.btn_abort)
+        enabled = [btn.IsEnabled() for btn in buttons]
+        with mock.patch.object(options, 'read_error', 'test read error'), \
+                mock.patch.object(wx, 'MessageBox') as show_error:
+            frame._start_worker(True, {'_gui': ['files']})
+        self.assertIn('test read error', show_error.call_args.args[0])
+        self.assertIsNone(frame._worker_thread)
+        self.assertEqual(enabled, [btn.IsEnabled() for btn in buttons])
+
+    def test_worker_abort_delivers_completion(self):
+        """Let the generator send worker_done even after an abort."""
+        target = mock.Mock()
+        thread = self.WorkerThreadModule.WorkerThread(
+            target, False, {'system': ['tmp']})
+
+        def run():
+            thread.abort()
+            yield True
+            thread.worker.ui.worker_done(thread.worker, False)
+
+        with mock.patch.object(thread.worker, 'run', run):
+            thread.run()
+        self.app.ProcessPendingEvents()
+        self.assertTrue(thread.worker.is_aborted)
+        target.worker_done.assert_called_once_with(thread.worker, False)
+
+    def test_worker_failure_restores_controls(self):
+        """An exception during a preview must not leave the frame busy."""
+        frame = self.frame
+        with mock.patch.object(frame, '_loader_thread', None), \
+                mock.patch('bleachbit.Worker.Worker.run',
+                           side_effect=RuntimeError('test failure')), \
+                self.assertLogs(self.WorkerThreadModule.logger, 'ERROR'):
+            frame._start_worker(False, {'system': ['tmp']})
+            frame._worker_thread.join(timeout=5)
+            self.app.ProcessPendingEvents()
+        self.assertIsNone(frame._worker_thread)
+        self.assertEqual('test failure', frame.status.GetLabel())
+        self.assertTrue(frame.btn_preview.IsEnabled())
+        self.assertTrue(frame.btn_clean.IsEnabled())
+        self.assertFalse(frame.btn_abort.IsEnabled())
 
     def _show_updates_page(self):
         """Show the Updates page during this test.
@@ -534,20 +582,22 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 dialog, prefs.LOCATIONS_WHITELIST)
             custom_panel = prefs._LocationsPanel(
                 dialog, prefs.LOCATIONS_CUSTOM)
-            keep_panel._add('/tmp/bleachbit-wx-keep', 'file')
-            self.assertIn('/tmp/bleachbit-wx-keep',
+            keep_path = os.path.join(self.tempdir, 'bleachbit-wx-keep')
+            custom_path = os.path.join(self.tempdir, 'bleachbit-wx-custom')
+            keep_panel._add(keep_path, 'file')
+            self.assertIn(keep_path,
                           dialog._infobar.get_message())
             with mock.patch.object(prefs.ProtectedPath,
                                    'check_protected_path', return_value=None):
-                custom_panel._add('/tmp/bleachbit-wx-custom', 'folder')
+                custom_panel._add(custom_path, 'folder')
             self.assertEqual(
-                [('file', '/tmp/bleachbit-wx-keep')],
+                [('file', keep_path)],
                 options.get_whitelist_paths())
             self.assertEqual(
-                [('folder', '/tmp/bleachbit-wx-custom')],
+                [('folder', custom_path)],
                 options.get_custom_paths())
             # A path cannot be in both lists.
-            custom_panel._add('/tmp/bleachbit-wx-keep', 'file')
+            custom_panel._add(keep_path, 'file')
             self.assertEqual(1, len(options.get_custom_paths()))
             keep_panel._list.Select(0)
             keep_panel._on_remove(None)
@@ -851,7 +901,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
         saved_expert = options.get('expert_mode')
         dialog = None
         match = {'case_sensitive': True}
-        path = '/tmp/bleachbit-wx-protected'
+        path = self.mkdtemp(prefix='bleachbit-wx-protected')
         try:
             options.set_custom_paths([])
             options.set('expert_mode', False)
@@ -1159,8 +1209,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
 
     def test_kde_shred_menu_write_failure_is_reported(self):
         """A failed write by the real installer reverts the option."""
-        # Not skipped on Windows, where the wx tests run in CI: the menu
-        # is Linux-only, but HOME and fchmod are mocked, so this works.
+        # Simulate an unprivileged POSIX user even on Windows CI.
         import errno
         prefs = self.PreferencesModule
         home = self.mkdtemp(prefix='bb-kde-home')
@@ -1172,6 +1221,9 @@ class GUIwxTestCase(common.BleachbitTestCase):
         try:
             options.set('kde_shred_menu_option', True)
             with mock.patch.dict(os.environ, {'HOME': home}, clear=False), \
+                    mock.patch('bleachbit.DesktopMenuOptions.IS_POSIX', True), \
+                    mock.patch('bleachbit.DesktopMenuOptions.is_privileged',
+                               return_value=False), \
                     mock.patch('bleachbit.DesktopMenuOptions.os.fchmod',
                                create=True,
                                side_effect=OSError(errno.ENOSPC, 'No space',
@@ -1466,6 +1518,21 @@ class GUIwxTestCase(common.BleachbitTestCase):
             options.set('expert_mode', saved_expert)
             for oid, value in saved_tree.items():
                 options.set_tree(BROWSER1_ID, oid, value)
+
+    def test_worker_receives_only_allowed_options(self):
+        """A mixed selection must not pass protected options to the worker."""
+        self._register_fake_cleaner()
+        frame = self.frame
+        self.addCleanup(options.set, 'expert_mode', options.get('expert_mode'))
+        options.set('expert_mode', False)
+        with mock.patch.object(self.MainFrameModule, 'WorkerThread') as worker:
+            frame._start_worker(True, {BROWSER1_ID: ['cache', 'cookies']})
+            try:
+                worker.assert_called_once_with(
+                    frame, True, {BROWSER1_ID: ['cookies']})
+                worker.return_value.start.assert_called_once()
+            finally:
+                frame._finish_worker(True)
 
     def test_delete_confirmation_needs_expert_mode(self):
         """Only expert mode can skip the delete confirmation."""

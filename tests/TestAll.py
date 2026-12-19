@@ -12,10 +12,15 @@ Usage:
 """
 
 import os
-import unittest
+import shutil
 import sys
-import tempfile
 import time
+import unittest
+
+if __package__:
+    from tests.sandbox import make_sandbox
+else:
+    from sandbox import make_sandbox  # pylint: disable=import-error
 
 
 def main():
@@ -31,7 +36,8 @@ def main():
     pytest tests/TestCLI.py::CLITestCase::test_encoding           # run only a single test""")
 
     start_time = time.time()
-    with tempfile.TemporaryDirectory(prefix='TestAll ' + __name__) as testdir:
+    testdir = make_sandbox('TestAll ' + __name__)
+    try:
         # bleachbit reads this once at import, so it must be set before
         # anything imports bleachbit (tests.common included).
         os.environ['BLEACHBIT_TEST_OPTIONS_DIR'] = testdir
@@ -39,7 +45,9 @@ def main():
             os.getcwd(), pattern='Test*.py')
         success = unittest.TextTestRunner(
             verbosity=2).run(suite).wasSuccessful()
+    finally:
         os.environ.pop('BLEACHBIT_TEST_OPTIONS_DIR', None)
+        shutil.rmtree(testdir)
 
     elapsed_time = time.time() - start_time
     minutes = int(elapsed_time // 60)

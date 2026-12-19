@@ -1,11 +1,15 @@
 """Helper utilities to install optional desktop service menus."""
 
 import contextlib
+import logging
 import os
 from pathlib import Path
 
-from bleachbit.FileUtilities import open_for_overwrite
+from bleachbit import IS_POSIX
+from bleachbit.FileUtilities import is_privileged, open_for_overwrite
 from bleachbit.Options import options
+
+logger = logging.getLogger(__name__)
 
 
 def install_kde_service_menu_file():
@@ -14,6 +18,9 @@ def install_kde_service_menu_file():
     Raises OSError if the entry cannot be created or removed, so the
     caller can tell the user and keep the option in step with the menu.
     """
+    if not IS_POSIX or is_privileged():
+        logger.warning('KDE service menu changes require an unprivileged user')
+        return
     try:
         # Honor the XDG Base Directory Specification first
         # and check if $XDG_DATA_HOME has already been defined.

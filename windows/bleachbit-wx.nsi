@@ -1,6 +1,10 @@
 ; Simple NSIS installer for BleachBit wxWidgets MVP
 ; vim: ts=4:sw=4:expandtab
 
+!if ${NSIS_PACKEDVERSION} < 0x03012000
+  !error "NSIS 3.12 or later is required"
+!endif
+
 !include "MUI2.nsh"
 
 !define prodname "BleachBit"
