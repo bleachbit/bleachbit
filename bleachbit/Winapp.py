@@ -18,7 +18,7 @@ import time
 
 import bleachbit
 from bleachbit import Cleaner, IS_WINDOWS, Windows
-from bleachbit.Action import Delete, Winreg
+from bleachbit.Action import Delete, Winreg, has_empty_var
 from bleachbit.CleanerML import reject_world_writable
 from bleachbit.FileUtilities import detect_encoding
 from bleachbit.Language import get_text as _
@@ -147,22 +147,29 @@ def detectos(required_ver, mock=False):
     return True
 
 
-def winapp_expand_vars(pathname):
+def winapp_expand_vars(pathname, skip_empty=False):
     """Expand environment variables using special Winapp2.ini rules
 
-    Returns the list of candidate paths to try, which is one or two long.
+    Returns the list of candidate paths to try, at most two long. With
+    skip_empty, a candidate that uses an empty variable is left out.
     """
-    # This is the regular expansion
-    expand1 = os.path.expandvars(pathname)
+    candidates = [pathname]
     # Winapp2.ini expands %ProgramFiles% to %ProgramW6432%, etc.
     for pattern, sub_repl in _WINAPP_VAR_SUBS:
         if pattern.match(pathname):
-            expand2 = os.path.expandvars(pattern.sub(sub_repl, pathname))
-            # A 64-bit process sees the same directory through both
-            if expand2 != expand1:
-                return [expand1, expand2]
+            candidates.append(pattern.sub(sub_repl, pathname))
             break
-    return [expand1]
+    expanded = []
+    for candidate in candidates:
+        if skip_empty and has_empty_var(candidate):
+            logger.debug('Skipping path with an empty variable: %s',
+                         candidate)
+            continue
+        path = os.path.expandvars(candidate)
+        # A 64-bit process sees the same directory through both
+        if path not in expanded:
+            expanded.append(path)
+    return expanded
 
 
 def detect_file(pathname):
@@ -561,7 +568,10 @@ class Winapp:
         Section is [Application Name] and option is the FileKey#"""
         elements = self.parser.get(
             ini_section, ini_option).strip().split('|')
-        dirnames = winapp_expand_vars(elements.pop(0))
+        # Expanded here, so Action can no longer see an empty variable
+        dirnames = winapp_expand_vars(elements.pop(0), skip_empty=True)
+        # An empty folder would become the root below
+        dirnames = [dirname for dirname in dirnames if dirname]
         filenames = ""
         if elements:
             filenames = elements.pop(0)

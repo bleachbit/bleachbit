@@ -374,6 +374,8 @@ class CleanerML:
                 value_list = [value_list, ]
             else:
                 value_list = [value_str, ]
+            # An empty value, like an empty registry value, turns $$var$$/x into /x
+            value_list = [value for value in value_list if value]
             if var_name in self.vars:
                 # append
                 self.vars[var_name] = value_list + self.vars[var_name]

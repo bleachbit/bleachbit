@@ -1101,6 +1101,39 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                 self.assertEqual(0, result['n_deleted'])
         self.assertExists(test_log_path)
 
+    def test_var_empty_value(self):
+        """An empty <value> is dropped, so $$var$$/x does not become /x"""
+        xml_str = f"""<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="testvarempty">
+    <label>cleaner label</label>
+    <description>cleaner description</description>
+    <var name="base">
+        <value></value>
+        <value>{self.tempdir}</value>
+    </var>
+    <var name="nothing">
+        <value/>
+    </var>
+    <option id="option1">
+        <label>option1 label</label>
+        <description>option1 description</description>
+        <action search="file" command="delete" path="$$base$$/test.log" />
+        <action search="file" command="delete" path="$$nothing$$/test.log" />
+    </option>
+</cleaner>
+"""
+        cml_path = os.path.join(self.mkdtemp(), 'test_var_empty.xml')
+        self.write_file(cml_path, xml_str.encode(sys.getdefaultencoding()))
+
+        xmlc = CleanerML(cml_path)
+        self.assertEqual([self.tempdir], xmlc.vars['base'])
+        self.assertEqual([], xmlc.vars['nothing'])
+        paths = [action.paths for (option_id, action) in xmlc.cleaner.actions
+                 if option_id == 'option1']
+        self.assertEqual(
+            [[os.path.normpath(os.path.join(self.tempdir, 'test.log'))], []],
+            paths)
+
     @common.skipIfWindows
     def test_safari_cookies_skip_other_apps(self):
         """Safari cookies leave other apps' jars in ~/Library/HTTPStorages"""
