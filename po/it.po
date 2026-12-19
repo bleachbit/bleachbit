@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-18 05:41+0000\n"
+"PO-Revision-Date: 2026-12-20 07:51+0000\n"
 "Last-Translator: bovirus <bovirus@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Italian <https://hosted.weblate.org/projects/bleachbit/main/"
 "it/>\n"
@@ -500,13 +500,15 @@ msgstr "Assistente IA"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Cache conversazioni locali"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Elimina copie locali conversazioni, bozze, GPT personalizzati ed elementi "
+"aggiunti"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -515,6 +517,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"Andranno perse le bozze, i GPT personalizzati e gli elementi aggiunti "
+"salvati solo su questo Mac. Avrai bisogno di una connessione Internet per "
+"ricaricare le conversazioni dall'account."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -1886,6 +1891,8 @@ msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
 msgstr ""
+"Il file è in uso. I programmi in modalità sandbox possono scrivere nella sua "
+"cartella, quindi non è stata contrassegnata per l'eliminazione al riavvio."
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1897,6 +1904,8 @@ msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
 msgstr ""
+"Il file è in uso. È esterno al profilo utente, quindi non è stato "
+"contrassegnato per l'eliminazione al riavvio."
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
