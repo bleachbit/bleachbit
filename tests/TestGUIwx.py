@@ -901,7 +901,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
         saved_expert = options.get('expert_mode')
         dialog = None
         match = {'case_sensitive': True}
-        path = '/tmp/bleachbit-wx-protected'
+        path = self.mkdtemp(prefix='bleachbit-wx-protected')
         try:
             options.set_custom_paths([])
             options.set('expert_mode', False)

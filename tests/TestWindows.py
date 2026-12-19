@@ -802,12 +802,13 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             self.skipTest('icacls could not set the literal directory label')
         self.assertLess(Windows._mandatory_label_rid(low), 0x2000)
         self.assertEqual(Windows._mandatory_label_rid(medium), 0x2000)
-        self.assertTrue(Windows.reboot_delete_allowed(
-            os.path.join(medium, 'file')))
-        self.assertTrue(Windows._delete_parent_lock_needed(
-            os.path.join(low, 'file')))
-        self.assertFalse(Windows.reboot_delete_allowed(
-            os.path.join(low, 'file')))
+        # GetLongPathName needs existing files to expand 8.3 names in TEMP.
+        medium_file = self.write_file(os.path.join(medium, 'file'))
+        low_file = self.write_file(os.path.join(low, 'file'))
+        self.addCleanup(os.remove, low_file)
+        self.assertTrue(Windows.reboot_delete_allowed(medium_file))
+        self.assertTrue(Windows._delete_parent_lock_needed(low_file))
+        self.assertFalse(Windows.reboot_delete_allowed(low_file))
 
     def test_path_in_user_profile_short_names(self):
         """A path spelled with 8.3 names is still inside the user profile"""
