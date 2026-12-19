@@ -768,7 +768,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             self.start_time = time.time()
             self.worker.start()
 
-    def worker_done(self, worker, really_delete):
+    def worker_done(self, _worker, really_delete):
         """Callback for when Worker is done"""
         # Remove the temporary _gui cleaner used for shred-paths and
         # wipe-empty-space operations, so it does not leak into the tree

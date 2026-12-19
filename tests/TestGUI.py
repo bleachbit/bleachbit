@@ -779,7 +779,8 @@ class GUITestCase(common.BleachbitTestCase):
 
         # run_operations runs the delete on a background GtkWorkerThread, so
         # wait for the worker to finish before asserting the file is gone.
-        self.assertTrue(self.wait_until(lambda: not os.path.exists(file_to_clean)))
+        self.assertTrue(self.wait_until(
+            lambda: not os.path.exists(file_to_clean)))
         self.assertNotExists(file_to_clean)
 
     def test_cb_run_option(self):

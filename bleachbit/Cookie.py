@@ -327,7 +327,7 @@ def delete_cookies(path, keep_list, really_delete=False):
         }
 
 
-def list_unique_cookies():
+def list_unique_cookies(cleaners=None):
     """Return unique cookie hostnames across all cleaners with cookie actions.
 
     Iterates through every registered cleaner, locates actions whose
@@ -335,15 +335,20 @@ def list_unique_cookies():
     they target.  Each database is opened using :func:`list_cookies`, and the
     distinct host entries are returned as a sorted list.
 
+    Args:
+        cleaners: Cleaners to scan. Defaults to the registered cleaners.
+
     Returns:
         list[str]: Sorted, de-duplicated list of cookie host strings.
     """
 
     import sqlite3
     cookie_files = set()
-    # Import backends here to avoid a circular import.
-    from bleachbit.Cleaner import backends as cleaner_backends
-    for cleaner in cleaner_backends.values():
+    if cleaners is None:
+        # Import backends here to avoid a circular import.
+        from bleachbit.Cleaner import backends
+        cleaners = tuple(backends.values())
+    for cleaner in cleaners:
         actions = getattr(cleaner, 'actions', ())
         for option_id, action in actions:
             if getattr(action, 'action_key', None) != 'cookie':

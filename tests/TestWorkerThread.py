@@ -27,6 +27,9 @@ us verify FIFO order, batching, ``begin_batch``/``end_batch`` hooks,
 and end-to-end behaviour of :class:`GtkWorkerThread` without GTK.
 """
 
+# These tests reach into internals on purpose.
+# pylint: disable=protected-access
+
 import os
 import tempfile
 import threading
@@ -69,7 +72,7 @@ class _RecordingTarget:
     def update_item_size(self, op, opid, size):
         self.calls.append(('update_item_size', op, opid, size))
 
-    def worker_done(self, worker, really_delete):
+    def worker_done(self, _worker, really_delete):
         self.calls.append(('worker_done', really_delete))
 
 
@@ -207,7 +210,7 @@ class GtkUIProxyTestCase(common.BleachbitTestCase):
                 self.calls = []
 
             def append_text(self, msg, tag=None):
-                self.calls.append(msg)
+                self.calls.append((msg, tag) if tag is not None else msg)
                 if msg == 'boom':
                     raise RuntimeError('ka-boom')
         target = Boom()
@@ -359,7 +362,8 @@ class GtkWorkerThreadTestCase(common.BleachbitTestCase):
         self.assertNotExists(path)
         # worker_done must have been delivered exactly once.
         done = [c for c in target.calls if c[0] == 'worker_done']
-        self.assertEqual(len(done), 1, 'worker_done not delivered exactly once')
+        self.assertEqual(
+            len(done), 1, 'worker_done not delivered exactly once')
         self.assertEqual(done[0][1], True)  # really_delete
         # The underlying Worker should have been created and reachable.
         self.assertIsNotNone(wt.worker)
@@ -395,6 +399,7 @@ class GtkWorkerThreadTestCase(common.BleachbitTestCase):
 
         class _ManyDelete(_DummyCleaner):
             def __init__(self, paths):
+                super().__init__(paths[0])
                 self._paths = paths
 
             def get_commands(self, _option_id):
