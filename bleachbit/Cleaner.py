@@ -618,7 +618,8 @@ class System(Cleaner):
                         continue
                     if gdbus_nonce_re.match(os.path.basename(filename)):
                         try:
-                            age = time.time() - os.stat(filename).st_mtime
+                            age = time.time() - os.stat(
+                                FileUtilities.extended_path(filename)).st_mtime
                         except OSError:
                             continue
                         if age < gdbus_nonce_max_age_seconds:

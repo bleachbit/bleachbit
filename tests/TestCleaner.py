@@ -1043,6 +1043,37 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         self.assertIn(os.path.join(link, 'file.tmp'), paths)
         self.assertExists(inside)
 
+    @common.skipUnlessWindows
+    def test_system_tmp_long_nonce(self):
+        """An old D-Bus nonce file past MAX_PATH is cleaned, a recent one kept"""
+        root = self.mkdtemp(prefix='bleachbit-long-nonce')
+        self.addCleanup(shutil.rmtree, extended_path(root), ignore_errors=True)
+        deep = root
+        while len(deep) < 250:
+            deep = os.path.join(deep, 'd' * 40)
+        os.makedirs(extended_path(deep))
+        old = os.path.join(deep, 'gdbus-nonce-file-OLD001')
+        recent = os.path.join(deep, 'gdbus-nonce-file-NEW001')
+        self.assertGreater(len(old), 260)
+        for path in (old, recent):
+            common.touch_file(extended_path(path))
+        week_ago = time.time() - 8 * 24 * 60 * 60
+        os.utime(extended_path(old), (week_ago, week_ago))
+        real_stat = os.stat
+
+        def stat_short_only(path, *args, **kwargs):
+            # As with LongPathsEnabled=0, plain paths stop at MAX_PATH
+            if isinstance(path, str) and len(path) >= 260 and \
+                    not path.startswith('\\\\?\\'):
+                raise FileNotFoundError(path)
+            return real_stat(path, *args, **kwargs)
+        with mock.patch.dict(os.environ, {'TEMP': root}), \
+                mock.patch('os.stat', stat_short_only):
+            paths = [cmd.path for cmd in
+                     backends['system'].get_commands('tmp')]
+        self.assertIn(old, paths)
+        self.assertNotIn(recent, paths)
+
     def test_system_tmp_top(self):
         """Temporary files are deleted relative to their temporary directory"""
         for cmd in backends['system'].get_commands('tmp'):
