@@ -36,7 +36,7 @@ $themes_dir = Join-Path $python_home "share\themes"
 $python_exists = Test-Path "$python_home\python.exe"
 # location of this .ps1 script
 $script_dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$base_download_url = "https://github.com/bleachbit/pygtkwin/releases/download/v2026-12-01/"
+$base_download_url = "https://github.com/bleachbit/pygtkwin/releases/download/v2026-12-18-rc1"
 
 function Assert-FileHash($Path, $Expected) {
     $actual = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
@@ -109,7 +109,7 @@ if (-not (Test-Path $GTK_ARCHIVE_FN)) {
 } else {
     Write-Host "Python and GTK+ are already downloaded."
 }
-Assert-FileHash $GTK_ARCHIVE_FN "b49f62b2e66bae23c20d18b1c6df6a46d46541b5afb5c3fddb75eaf6f3245637"
+Assert-FileHash $GTK_ARCHIVE_FN "54ea861bd233cb13a4e503a77b526293533cf6e74bd51c94f8ac95af50bca2d1"
 
 if (-not (Test-Path $python_home\python.exe)) {
     Write-Host "Unpacking Python and GTK+..."
@@ -249,7 +249,7 @@ if (-not (Test-Path $PYGOBJECT_FN)) {
 } else {
     Write-Host "PyGObject is already downloaded."
 }
-Assert-FileHash $PYGOBJECT_FN "6e39d12f8c345fc52cb5049078a95edd96ef47860debc7eadd14ab0c399a262f"
+Assert-FileHash $PYGOBJECT_FN "ca0c57d05f1fc1d232a147336a60c40c393de21e4a42f3f06970fc7d7e7fdbc7"
 
 if (-not $python_exists) {
     Write-Host "pip install $PYGOBJECT_FN..."
