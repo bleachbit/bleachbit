@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-13 10:51+0000\n"
+"PO-Revision-Date: 2026-12-20 07:51+0000\n"
 "Last-Translator: Andrei Stepanov <adem@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Russian <https://hosted.weblate.org/projects/bleachbit/main/"
 "ru/>\n"
@@ -502,13 +502,15 @@ msgstr "ИИ-помощник"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Локальный кэш переписок"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Удалить локальные копии переписок, черновиков, пользовательских GPT и "
+"закреплённых элементов"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -517,6 +519,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"Черновики, пользовательские GPT и закреплённые элементы, сохранённые только "
+"на этом Mac, будут потеряны. Для повторной загрузки переписок из вашей "
+"учётной записи потребуется подключение к интернету."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -1361,11 +1366,9 @@ msgstr "Добавить программу удаления."
 
 #. TRANSLATORS: Name of the component that removes BleachBit in the Windows uninstaller.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgid "Update uninstallers"
 msgctxt "nsis:SECTION_UNINSTALL_NAME"
 msgid "Uninstall"
-msgstr "Деинсталляторы обновлений"
+msgstr "Удалить"
 
 #. TRANSLATORS: Shortcut name for a desktop shortcut that opens a debugging terminal.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1883,6 +1886,8 @@ msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
 msgstr ""
+"Файл используется. Программы в песочнице могут записывать в его папку, "
+"поэтому он не был помечен для удаления при перезагрузке."
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1894,6 +1899,8 @@ msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
 msgstr ""
+"Файл используется. Он находится вне вашего профиля пользователя, поэтому не "
+"был помечен для удаления при перезагрузке."
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
@@ -2461,9 +2468,9 @@ msgstr "Снять выделение со всех"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
+msgstr[0] "Сохранено %(selected)d из %(total)d cookie (видно %(visible)d)"
+msgstr[1] "Сохранено %(selected)d из %(total)d cookie (видно %(visible)d)"
+msgstr[2] "Сохранено %(selected)d из %(total)d cookie (видно %(visible)d)"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2471,9 +2478,9 @@ msgstr[2] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
+msgstr[0] "Сохранено %(selected)d из %(total)d cookie"
+msgstr[1] "Сохранено %(selected)d из %(total)d cookie"
+msgstr[2] "Сохранено %(selected)d из %(total)d cookie"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
