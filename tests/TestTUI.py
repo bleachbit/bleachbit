@@ -12,6 +12,7 @@ Test case for BleachBit TUI module
 # pylint: disable=protected-access
 import asyncio
 import sys
+from unittest import mock
 
 from textual.markup import to_content
 
@@ -60,6 +61,21 @@ class FileListMarkupTestCase(common.BleachbitTestCase):
                 "/tmp/[(x)",
         ):
             self.assertEqual(to_content(_escape_markup(path)).plain, path)
+
+
+class BindingTranslationTestCase(_CleanerTreeEventLoopMixin, common.BleachbitTestCase):
+    """Test that each widget gets its own translated key descriptions."""
+
+    def test_descriptions_follow_language_at_creation(self):
+        with mock.patch("bleachbit.tui.bindings._", side_effect=lambda text: "fr " + text):
+            first = CleanerTree()
+        with mock.patch("bleachbit.tui.bindings._", side_effect=lambda text: "de " + text):
+            second = CleanerTree()
+
+        for tree, expected in ((first, "fr Expand"), (second, "de Expand")):
+            binding = tree._bindings.get_bindings_for_key("right")[0]
+            self.assertEqual(binding.description, expected)
+            self.assertFalse(binding.show)
 
 
 class CleanerTreeNodeDataTestCase(_CleanerTreeEventLoopMixin, common.BleachbitTestCase):

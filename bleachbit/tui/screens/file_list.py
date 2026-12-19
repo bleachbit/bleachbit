@@ -20,6 +20,7 @@ from textual.binding import Binding
 
 from bleachbit.FileUtilities import bytes_to_human
 from bleachbit.Language import get_text as _
+from bleachbit.tui.bindings import TranslatedBindingsMixin
 
 
 def _escape_markup(text: str) -> str:
@@ -33,17 +34,17 @@ def _escape_markup(text: str) -> str:
     return text.replace("[", r"\[")
 
 
-class FileListWidget(VerticalScroll):
+class FileListWidget(TranslatedBindingsMixin, VerticalScroll):
     """Scrollable file list widget — reusable for both inline and overlay modes."""
 
     BINDINGS = [
-        Binding("escape", "dismiss_inline", _("Close"), show=False),
-        Binding("c", "copy_clipboard", _("Copy to clipboard"), show=False),
-        Binding("e", "export_file", _("Export to file"), show=False),
-        Binding("n", "next_page", _("Next page"), show=False),
-        Binding("p", "prev_page", _("Previous page"), show=False),
-        Binding("m", "context_menu", _("Context menu"), show=False),
-        Binding("a", "select_all", _("Select all"), show=False),
+        Binding("escape", "dismiss_inline", "Close", show=False),
+        Binding("c", "copy_clipboard", "Copy to clipboard", show=False),
+        Binding("e", "export_file", "Export to file", show=False),
+        Binding("n", "next_page", "Next page", show=False),
+        Binding("p", "prev_page", "Previous page", show=False),
+        Binding("m", "context_menu", "Context menu", show=False),
+        Binding("a", "select_all", "Select all", show=False),
     ]
 
     PAGE_SIZE = 500
@@ -214,17 +215,17 @@ class FileListWidget(VerticalScroll):
             screen.dismiss(None)
 
 
-class FileListOverlay(ModalScreen):
+class FileListOverlay(TranslatedBindingsMixin, ModalScreen):
     """Prototype B: Full-screen overlay file list."""
 
     BINDINGS = [
-        Binding("escape", "dismiss", _("Close")),
-        Binding("c", "copy_clipboard", _("Copy to clipboard")),
-        Binding("e", "export_file", _("Export to file")),
-        Binding("n", "next_page", _("Next page")),
-        Binding("p", "prev_page", _("Previous page")),
-        Binding("m", "context_menu", _("Context menu")),
-        Binding("a", "select_all", _("Select all")),
+        Binding("escape", "dismiss", "Close"),
+        Binding("c", "copy_clipboard", "Copy to clipboard"),
+        Binding("e", "export_file", "Export to file"),
+        Binding("n", "next_page", "Next page"),
+        Binding("p", "prev_page", "Previous page"),
+        Binding("m", "context_menu", "Context menu"),
+        Binding("a", "select_all", "Select all"),
     ]
 
     def __init__(self, cleaner_name: str, option_name: str):

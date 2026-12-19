@@ -14,15 +14,16 @@ from textual.binding import Binding
 
 
 from bleachbit.Language import get_text as _
+from bleachbit.tui.bindings import TranslatedBindingsMixin
 
 
-class HelpScreen(ModalScreen):
+class HelpScreen(TranslatedBindingsMixin, ModalScreen):
     """Help overlay showing all key bindings."""
 
     BINDINGS = [
-        Binding("escape", "dismiss", _("Close")),
-        Binding("q", "dismiss", _("Close")),
-        Binding("question_mark", "dismiss", _("Close")),
+        Binding("escape", "dismiss", "Close"),
+        Binding("q", "dismiss", "Close"),
+        Binding("question_mark", "dismiss", "Close"),
     ]
 
     CSS = """
@@ -45,7 +46,8 @@ class HelpScreen(ModalScreen):
     }
     """
 
-    HELP_TEXT = _("""[bold]BleachBit TUI — Key Bindings[/bold]
+    def compose(self) -> ComposeResult:
+        help_text = _("""[bold]BleachBit TUI — Key Bindings[/bold]
 
   [bold]Navigation[/bold]
     up / down  Move within current depth
@@ -81,10 +83,9 @@ class HelpScreen(ModalScreen):
     Ctrl+P     Preferences
     q          Quit""")
 
-    def compose(self) -> ComposeResult:
         with Container(id="help-dialog"):
             yield Static(_(r"\[?] Help"), id="help-title")
-            yield Static(self.HELP_TEXT)
+            yield Static(help_text)
 
     async def action_dismiss(self, result=None):
         self.dismiss(result)

@@ -2,7 +2,8 @@ APP = bleachbit
 POFILES = $(wildcard *.po)
 MOFILES = $(patsubst %.po,%.mo,$(POFILES))
 PY_SRC = $(wildcard ../bleachbit/*.py) $(wildcard ../bleachbit/tui/*.py) $(wildcard ../bleachbit/tui/screens/*.py)
-PY_KEYWORDS = --keyword="_n:1,2" --keyword="_p:1c,2"
+# Textual binding descriptions are translated when the widget is created.
+PY_KEYWORDS = --keyword="_n:1,2" --keyword="_p:1c,2" --keyword="Binding:3"
 UI_SRC = ../share/app-menu.ui
 SRC = $(PY_SRC) $(UI_SRC)
 POTFILE = $(APP).pot
@@ -147,6 +148,10 @@ tests: require-gettext
 	@echo '_n("cookie", "cookies", count)' | \
 		xgettext --language=Python $(PY_KEYWORDS) -o - - | \
 		grep -Fxq 'msgid_plural "cookies"'
+	@echo "* Checking TUI binding description extraction"
+	@echo 'Binding("p", "preview", "Preview")' | \
+		xgettext --language=Python $(PY_KEYWORDS) -o - - | \
+		grep -Fxq 'msgid "Preview"'
 	@echo "* Checking .po files with msgfmt --check"
 	@# msgfmt has no option to make warnings fatal, so fail on any output
 	@rc=0; \

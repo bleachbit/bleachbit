@@ -23,9 +23,10 @@ from rich.text import Text
 from bleachbit.FileUtilities import bytes_to_human
 from bleachbit.Options import options
 from bleachbit.Language import get_text as _, nget_text as ngettext
+from bleachbit.tui.bindings import TranslatedBindingsMixin
 
 
-class CleanerTree(Tree):
+class CleanerTree(TranslatedBindingsMixin, Tree):
     """Custom tree widget for navigating cleaners and options.
 
     Three-level tree:
@@ -40,14 +41,14 @@ class CleanerTree(Tree):
     """
 
     BINDINGS = [
-        Binding("space", "toggle_enabled", _("Toggle enable/disable"), show=True),
-        Binding("enter", "show_file_list", _("Show file list"), show=True),
-        Binding("right", "expand_node", _("Expand"), show=False),
-        Binding("left", "collapse_node", _("Collapse"), show=False),
-        Binding("g", "jump_to_top", _("Jump to top"), show=False),
-        Binding("G", "jump_to_bottom", _("Jump to bottom"), show=False),
-        Binding("home", "jump_to_top", _("Jump to top"), show=False),
-        Binding("end", "jump_to_bottom", _("Jump to bottom"), show=False),
+        Binding("space", "toggle_enabled", "Toggle enable/disable", show=True),
+        Binding("enter", "show_file_list", "Show file list", show=True),
+        Binding("right", "expand_node", "Expand", show=False),
+        Binding("left", "collapse_node", "Collapse", show=False),
+        Binding("g", "jump_to_top", "Jump to top", show=False),
+        Binding("G", "jump_to_bottom", "Jump to bottom", show=False),
+        Binding("home", "jump_to_top", "Jump to top", show=False),
+        Binding("end", "jump_to_bottom", "Jump to bottom", show=False),
     ]
 
     class OptionSelected(Message):

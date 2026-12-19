@@ -38,14 +38,12 @@ from bleachbit.tui.backend import (
 )
 from bleachbit.FileUtilities import bytes_to_human
 from bleachbit.Options import options
-from bleachbit.Language import get_text as _, nget_text as ngettext
+from bleachbit.Language import get_text as _, nget_text as ngettext, setup_translation
+from bleachbit.tui.bindings import TranslatedBindingsMixin
 
 
-class BleachBitTUI(App):
+class BleachBitTUI(TranslatedBindingsMixin, App):
     """BleachBit Terminal UI — keyboard-driven system cleaner."""
-
-    TITLE = _("BleachBit TUI")
-    SUB_TITLE = _("Phase 2 MVP")
 
     CSS = """
     #alpha-banner {
@@ -133,21 +131,24 @@ class BleachBitTUI(App):
     """
 
     BINDINGS = [
-        Binding("p", "preview", _("Preview"), show=True),
-        Binding("d", "delete", _("Delete"), show=True),
-        Binding("P", "preview_focused", _("Preview focused"), show=True),
-        Binding("D", "delete_focused", _("Delete focused"), show=True),
-        Binding("o", "toggle_overwrite", _("Overwrite"), show=True),
-        Binding("i", "toggle_file_mode", _("File mode"), show=True),
-        Binding("slash", "start_filter", _("Filter"), show=True),
-        Binding("ctrl_p", "show_preferences", _("Preferences"), show=True),
-        Binding("question_mark", "show_help", _("Help"), show=True),
-        Binding("q", "quit", _("Quit"), show=True),
-        Binding("escape", "handle_escape", _("Back"), show=False),
+        Binding("p", "preview", "Preview", show=True),
+        Binding("d", "delete", "Delete", show=True),
+        Binding("P", "preview_focused", "Preview focused", show=True),
+        Binding("D", "delete_focused", "Delete focused", show=True),
+        Binding("o", "toggle_overwrite", "Overwrite", show=True),
+        Binding("i", "toggle_file_mode", "File mode", show=True),
+        Binding("slash", "start_filter", "Filter", show=True),
+        Binding("ctrl_p", "show_preferences", "Preferences", show=True),
+        Binding("question_mark", "show_help", "Help", show=True),
+        Binding("q", "quit", "Quit", show=True),
+        Binding("escape", "handle_escape", "Back", show=False),
     ]
 
     def __init__(self):
+        setup_translation()
         super().__init__()
+        self.title = _("BleachBit TUI")
+        self.sub_title = _("Phase 2 MVP")
         self._file_list_mode = "overlay"  # "overlay" or "inline"
         self._is_working = False
         self._inline_file_list = None
@@ -178,8 +179,6 @@ class BleachBitTUI(App):
 
     def on_mount(self):
         """Load real cleaner data and set up."""
-        from bleachbit.Language import setup_translation
-        setup_translation()
         try:
             load_cleaners()
             self._tree.populate_tree(get_cleaner_tree_data())

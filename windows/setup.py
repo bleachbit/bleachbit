@@ -538,7 +538,7 @@ def build_py2exe():
                      'setuptools', 'pydoc_data', 'tomli', 'wheel', 'backports',
                      'importlib_metadata', 'zipp', 'packaging', 'distutils',
                      'unittest', 'test',
-                     'email', 'pygments',
+                     'pygments',
                      'multiprocessing',
                      'concurrent.futures.process',
                      'chardet',  # not present now, but defensive

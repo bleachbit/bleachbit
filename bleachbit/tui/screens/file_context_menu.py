@@ -18,18 +18,19 @@ from textual.binding import Binding
 
 from bleachbit.Options import options
 from bleachbit.Language import get_text as _, nget_text as ngettext
+from bleachbit.tui.bindings import TranslatedBindingsMixin
 
 
-class FileContextMenu(ModalScreen):
+class FileContextMenu(TranslatedBindingsMixin, ModalScreen):
     """Context menu for file list — whitelist, clean list, clipboard, open dir."""
 
     BINDINGS = [
-        Binding("w", "add_whitelist", _("Add to keep list")),
-        Binding("c", "add_cleanlist", _("Add to clean list")),
-        Binding("y", "copy_paths", _("Copy to clipboard")),
-        Binding("o", "open_dir", _("Open directory")),
-        Binding("escape", "dismiss", _("Close")),
-        Binding("q", "dismiss", _("Close")),
+        Binding("w", "add_whitelist", "Add to keep list"),
+        Binding("c", "add_cleanlist", "Add to clean list"),
+        Binding("y", "copy_paths", "Copy to clipboard"),
+        Binding("o", "open_dir", "Open directory"),
+        Binding("escape", "dismiss", "Close"),
+        Binding("q", "dismiss", "Close"),
     ]
 
     CSS = """

@@ -14,26 +14,15 @@ from textual.binding import Binding
 
 from bleachbit.Options import options, OPTION_DEFAULTS
 from bleachbit.Language import get_text as _
+from bleachbit.tui.bindings import TranslatedBindingsMixin
 
 
-# Preferences exposed to the user (key → display label)
-VISIBLE_PREFS = [
-    ("auto_hide", _("Auto-hide unusable cleaners")),
-    ("check_online_updates", _("Check for online updates")),
-    ("dark_mode", _("Dark mode")),
-    ("debug", _("Debug mode")),
-    ("delete_confirmation", _("Delete confirmation dialog")),
-    ("shred", _("Shred (overwrite) files")),
-    ("units_iec", _("Use IEC units (MiB vs MB)")),
-]
-
-
-class PreferencesScreen(ModalScreen):
+class PreferencesScreen(TranslatedBindingsMixin, ModalScreen):
     """Modal screen for editing BleachBit preferences."""
 
     BINDINGS = [
-        Binding("escape", "dismiss", _("Close")),
-        Binding("q", "dismiss", _("Close")),
+        Binding("escape", "dismiss", "Close"),
+        Binding("q", "dismiss", "Close"),
     ]
 
     CSS = """
@@ -80,10 +69,20 @@ class PreferencesScreen(ModalScreen):
     """
 
     def compose(self) -> ComposeResult:
+        # Preferences exposed to the user (key → display label)
+        visible_prefs = [
+            ("auto_hide", _("Auto-hide unusable cleaners")),
+            ("check_online_updates", _("Check for online updates")),
+            ("dark_mode", _("Dark mode")),
+            ("debug", _("Debug mode")),
+            ("delete_confirmation", _("Delete confirmation dialog")),
+            ("shred", _("Shred (overwrite) files")),
+            ("units_iec", _("Use IEC units (MiB vs MB)")),
+        ]
         with Container(id="prefs-dialog"):
             yield Static(_("Preferences"), id="prefs-title")
             with VerticalScroll():
-                for key, label in VISIBLE_PREFS:
+                for key, label in visible_prefs:
                     current = bool(options.get(key))
                     with Horizontal(classes="pref-row"):
                         yield Label(label)
