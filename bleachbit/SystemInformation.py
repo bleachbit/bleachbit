@@ -63,7 +63,38 @@ def get_gtk_info():
     info['GTK prefer dark theme'] = settings.get_property(
         'gtk-application-prefer-dark-theme')
 
+    if IS_WINDOWS:
+        try:
+            info['GTK font'] = settings.get_property('gtk-font-name')
+            context = Gtk.Label().get_pango_context()
+            font = context.load_font(context.get_font_description())
+            info['Pango font'] = font.describe().to_string()
+            info.update(_get_glyph_info(font))
+        except Exception:
+            # System information must still work with missing font APIs.
+            logger.debug('Font diagnostics unavailable', exc_info=True)
+            info['Digit glyph check'] = 'unavailable'
+
     return info
+
+
+def _get_glyph_info(font):
+    """Compare nominal digit glyphs for shaping and drawing on Windows."""
+    from bleachbit.Windows import get_font_glyphs
+
+    sample = '0123456789'
+    name, backend, shaped, drawn = get_font_glyphs(font, sample)
+    different = ''.join(
+        char for char, hb_id, cairo_id in zip(sample, shaped, drawn)
+        if not hb_id or hb_id != cairo_id)
+    return {
+        'HarfBuzz PostScript name': name or 'unknown',
+        'Cairo font backend': backend,
+        f'HarfBuzz glyph IDs ({sample})': ' '.join(map(str, shaped)),
+        f'Cairo glyph IDs ({sample})': ' '.join(map(str, drawn)),
+        'Digit glyph check': (f'different or missing: {different}'
+                              if different else 'match'),
+    }
 
 
 def _get_home_dirs_to_anonymize():

@@ -37,6 +37,48 @@ class SystemInformationTestCase(common.BleachbitTestCase):
             self.assertRegex(
                 ret, r'(?m)^sys\.getwindowsversion\(\) = \d+\.\d+\.\d+$')
 
+    @common.skipUnlessWindows
+    def test_font_glyphs(self):
+        """Check the installed GTK fonts without assuming a specific face."""
+        report = get_system_information()
+        if 'GTK version = ' not in report:
+            self.skipTest('GTK unavailable')
+        for key in ('GTK font', 'Pango font', 'HarfBuzz PostScript name',
+                    'Cairo font backend'):
+            self.assertIn(f'{key} = ', report)
+        for library in ('HarfBuzz', 'Cairo'):
+            self.assertRegex(
+                report, rf'(?m)^{library} glyph IDs \(0123456789\) = '
+                r'\d+(?: \d+){9}$')
+
+    @common.skipUnlessWindows
+    def test_font_glyph_comparison(self):
+        """Flag mismatches and missing glyphs, including two missing IDs."""
+        from bleachbit.SystemInformation import _get_glyph_info
+
+        ids = list(range(19, 29))
+        with mock.patch('bleachbit.Windows.get_font_glyphs') as lookup:
+            lookup.return_value = ('SegoeUI', 'DirectWrite', ids, ids)
+            info = _get_glyph_info(None)
+            self.assertEqual(info['Digit glyph check'], 'match')
+            lookup.return_value = ('Hack-Regular', 'DirectWrite',
+                                   [555, 0] + ids[2:], [19, 0] + ids[2:])
+            info = _get_glyph_info(None)
+            self.assertEqual(info['Digit glyph check'],
+                             'different or missing: 01')
+
+    @common.skipUnlessWindows
+    def test_font_glyphs_unavailable(self):
+        """Missing native APIs must not prevent a bug report."""
+        with mock.patch('bleachbit.Windows.get_font_glyphs',
+                        side_effect=AttributeError) as lookup:
+            report = get_system_information()
+        if 'GTK version = ' not in report:
+            self.skipTest('GTK unavailable')
+        lookup.assert_called_once()
+        self.assertIn('Digit glyph check = unavailable', report)
+        self.assertIn('sys.version = ', report)
+
     def test_get_system_information_mac_version_name(self):
         """macOS dropped the '10.' version prefix starting with 11
         (Big Sur), so the release name must be looked up by the FIRST

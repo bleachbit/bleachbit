@@ -283,6 +283,85 @@ def expand_windows_system_vars(pathname, system_paths=None):
     ]
 
 
+def _gobject_pointer(obj):
+    """Borrow the native pointer while the caller holds the GObject."""
+    python = ctypes.PyDLL('python dll', handle=sys.dllhandle)
+    get_pointer = python.PyCapsule_GetPointer
+    get_pointer.restype = ctypes.c_void_p
+    get_pointer.argtypes = (ctypes.py_object, ctypes.c_char_p)
+    return get_pointer(obj.__gpointer__, None)
+
+
+class _CairoGlyph(ctypes.Structure):
+    _fields_ = [('index', ctypes.c_ulong),
+                ('x', ctypes.c_double),
+                ('y', ctypes.c_double)]
+
+
+def get_font_glyphs(font, sample):
+    """Get the HarfBuzz and Cairo glyph IDs for one Pango font.
+
+    PyGObject does not expose pango_font_get_hb_font(). Borrow both
+    fonts from Pango and use only the DLLs already loaded by GTK.
+    """
+    from ctypes import (POINTER, byref, c_char_p, c_double, c_int, c_uint,
+                        c_void_p)
+
+    def loaded_dll(name):
+        # pylint: disable-next=possibly-used-before-assignment
+        return ctypes.CDLL(name, handle=win32api.GetModuleHandle(name))
+
+    def bind(func, result, *args):
+        func.restype = result
+        func.argtypes = args
+        return func
+
+    pango = loaded_dll('pango-1.0-0.dll')
+    pangocairo = loaded_dll('pangocairo-1.0-0.dll')
+    hb = loaded_dll('harfbuzz.dll')
+    cairo = loaded_dll('cairo-2.dll')
+    pointer = _gobject_pointer(font)
+    hb_font = bind(pango.pango_font_get_hb_font, c_void_p, c_void_p)(pointer)
+    scaled = bind(pangocairo.pango_cairo_font_get_scaled_font,
+                  c_void_p, c_void_p)(pointer)
+    if not hb_font or not scaled:
+        raise ValueError('Pango font unavailable')
+
+    face = bind(hb.hb_font_get_face, c_void_p, c_void_p)(hb_font)
+    get_name = bind(hb.hb_ot_name_get_utf8, c_uint, c_void_p, c_uint,
+                    c_void_p, POINTER(c_uint), c_char_p)
+    name = ctypes.create_string_buffer(256)
+    # OpenType name ID 6 is the PostScript name.
+    get_name(face, 6, None, byref(c_uint(len(name))), name)
+    nominal = bind(hb.hb_font_get_nominal_glyph, c_int, c_void_p, c_uint,
+                   POINTER(c_uint))
+    shaped = []
+    for char in sample:
+        glyph = c_uint()
+        found = nominal(hb_font, ord(char), byref(glyph))
+        shaped.append(glyph.value if found else 0)
+
+    font_type = bind(cairo.cairo_scaled_font_get_type, c_int, c_void_p)(scaled)
+    backends = {1: 'FreeType', 2: 'GDI', 5: 'DirectWrite'}
+    backend = backends.get(font_type, font_type)
+    lookup = bind(cairo.cairo_scaled_font_text_to_glyphs, c_int, c_void_p,
+                  c_double, c_double, c_char_p, c_int,
+                  POINTER(POINTER(_CairoGlyph)), POINTER(c_int),
+                  c_void_p, c_void_p, c_void_p)
+    free = bind(cairo.cairo_glyph_free, None, POINTER(_CairoGlyph))
+    glyphs = POINTER(_CairoGlyph)()
+    count = c_int()
+    status = lookup(scaled, 0, 0, sample.encode('ascii'), -1, byref(glyphs),
+                    byref(count), None, None, None)
+    try:
+        if status or not glyphs or count.value != len(sample):
+            raise ValueError('Cairo glyph lookup failed')
+        drawn = [glyphs[i].index for i in range(count.value)]
+    finally:
+        free(glyphs)
+    return name.value.decode('utf-8', 'replace'), backend, shaped, drawn
+
+
 def _get_window_handle(window):
     """Return the HWND of a GTK window, or None"""
     gdk_window = window.get_window() if window is not None else None
@@ -301,11 +380,7 @@ def _get_window_handle(window):
         get_handle = gdk.gdk_win32_window_get_handle
         get_handle.restype = ctypes.c_void_p
         get_handle.argtypes = (ctypes.c_void_p,)
-        python = ctypes.PyDLL('python dll', handle=sys.dllhandle)
-        get_pointer = python.PyCapsule_GetPointer
-        get_pointer.restype = ctypes.c_void_p
-        get_pointer.argtypes = (ctypes.py_object, ctypes.c_char_p)
-        pointer = get_pointer(gdk_window.__gpointer__, None)
+        pointer = _gobject_pointer(gdk_window)
     except (AttributeError, ValueError):
         logger.debug('no window handle for %r', gdk_window, exc_info=True)
         return None
