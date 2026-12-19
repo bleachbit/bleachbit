@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-12 06:51+0000\n"
+"PO-Revision-Date: 2026-12-20 07:51+0000\n"
 "Last-Translator: Priit Jõerüüt <jrthwlate@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Estonian <https://hosted.weblate.org/projects/bleachbit/main/"
 "et/>\n"
@@ -500,13 +500,15 @@ msgstr "Tehisaru abiline"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Kohalikus seadmes salvestatud tehisaru vestluste puhver"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Kustutad vestluste, kavandite, kohendatud GPT-variantide ja esiletõstetud "
+"objektide kohalikud koopiad"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -515,6 +517,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"Kavandid, kohendatud GPT-variandid ja esiletõstetud objektid lähevad kaotsi "
+"vaid sellest Macist. Sinu kasutajakonto juures leiduvate andmete uuesti "
+"allalaadimiseks vajad internetiühendust."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
