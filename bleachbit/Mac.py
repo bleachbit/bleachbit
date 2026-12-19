@@ -8,6 +8,8 @@
 Integration specific to macOS
 """
 
+import ctypes
+import ctypes.util
 import errno
 import logging
 import os
@@ -18,6 +20,8 @@ import xml.parsers.expat
 from pathlib import Path
 
 from bleachbit import APP_NAME, FileUtilities, IS_MAC
+from bleachbit.General import (_path_is_root_safe, resolve_exe,
+                               sanitize_root_env)
 from bleachbit.Language import normalize_locale_code
 
 logger = logging.getLogger(__name__)
@@ -94,8 +98,10 @@ def _get_apple_locale_via_defaults():
     """
     try:
         result = subprocess.run(
-            ['defaults', 'read', '-g', 'AppleLocale'],
-            capture_output=True, text=True, timeout=2, check=False)
+            [resolve_exe('defaults', '/usr/bin/defaults'),
+             'read', '-g', 'AppleLocale'],
+            capture_output=True, text=True, timeout=2, check=False,
+            env=sanitize_root_env(dict(os.environ)))
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         # SubprocessError covers TimeoutExpired, which is not an OSError.
         logger.debug('failed to read AppleLocale: %s', e)
@@ -147,6 +153,75 @@ def get_macos_locale():
     return value or None
 
 
+def bind_libintl_domain(text_domain, locale_dir):
+    """Bind the gettext text domain through GNU libintl using ctypes.
+
+    Gtk.Builder translates .ui files (such as the hamburger menu) with the
+    C library libintl, not with Python's gettext. Python builds for macOS
+    (Homebrew, python.org) lack locale.bindtextdomain(), so without this
+    call the .mo files are never found and these strings stay in English.
+
+    The candidates are tried in order, so that the libintl that GTK uses
+    is found first (inside an app bundle, DYLD_LIBRARY_PATH can point to
+    the bundled copy).
+
+    Returns True if the domain was bound.
+    """
+    # dlopen() of a bare name searches the working directory, so only
+    # absolute paths, the bundle's DYLD directories first
+    candidates = []
+    for var in ('DYLD_LIBRARY_PATH', 'DYLD_FALLBACK_LIBRARY_PATH'):
+        for lib_dir in os.environ.get(var, '').split(':'):
+            if os.path.isabs(lib_dir):
+                candidates.append(os.path.join(lib_dir, 'libintl.8.dylib'))
+    found = ctypes.util.find_library('intl')
+    if found and os.path.isabs(found) and found not in candidates:
+        candidates.append(found)
+    candidates.extend((
+        '/opt/homebrew/lib/libintl.8.dylib',  # Homebrew on Apple silicon
+        '/usr/local/lib/libintl.8.dylib',  # Homebrew on Intel
+        '/opt/local/lib/libintl.8.dylib',  # MacPorts
+    ))
+    if hasattr(os, 'geteuid') and os.geteuid() == 0:
+        # find_library() looks in ~/lib first, which under sudo is the
+        # user's; Homebrew's prefix is the installing user's too
+        candidates = [name for name in candidates
+                      if _path_is_root_safe(name, regular_file=True)]
+    libintl = None
+    for name in candidates:
+        try:
+            libintl = ctypes.CDLL(name)
+            break
+        except OSError as e:
+            logger.debug('could not load %s: %s', name, e)
+    if libintl is None:
+        logger.warning(
+            'internationalization library (libintl) was not found, '
+            'so translations will not work.')
+        return False
+    try:
+        libintl.libintl_bindtextdomain.argtypes = [
+            ctypes.c_char_p, ctypes.c_char_p]
+        libintl.libintl_bindtextdomain.restype = ctypes.c_char_p
+        libintl.libintl_bind_textdomain_codeset.argtypes = [
+            ctypes.c_char_p, ctypes.c_char_p]
+        libintl.libintl_bind_textdomain_codeset.restype = ctypes.c_char_p
+        libintl.libintl_textdomain.argtypes = [ctypes.c_char_p]
+        libintl.libintl_textdomain.restype = ctypes.c_char_p
+        encoded_domain = text_domain.encode('utf-8')
+        if libintl.libintl_bindtextdomain(
+                encoded_domain, os.fsencode(locale_dir)) is None:
+            logger.warning('libintl_bindtextdomain() failed.')
+            return False
+        libintl.libintl_bind_textdomain_codeset(encoded_domain, b'UTF-8')
+        libintl.libintl_textdomain(encoded_domain)
+    except AttributeError as e:
+        logger.warning('libintl does not export the expected functions: %s', e)
+        return False
+    logger.debug('libintl text domain %s bound to %s', text_domain, locale_dir)
+    return True
+
+
 def notify_macos(msg):
     """Show a pop-up notification on macOS via osascript.
 
@@ -164,8 +239,9 @@ def notify_macos(msg):
     script = 'display notification "{}" with title "{}"'.format(
         _escape(msg), _escape(APP_NAME))
     try:
-        subprocess.run(['osascript', '-e', script],
-                       capture_output=True, timeout=5, check=False)
+        subprocess.run([resolve_exe('osascript', '/usr/bin/osascript'),
+                        '-e', script], capture_output=True, timeout=5,
+                       check=False, env=sanitize_root_env(dict(os.environ)))
     except (OSError, subprocess.SubprocessError) as e:
         logger.debug('osascript notification failed: %s', e)
 
@@ -344,8 +420,21 @@ def list_safari_cookies(path):
     return sorted(domains)
 
 
+def _safari_cookie_checksum(pages):
+    """Return the checksum Safari writes after the pages.
+
+    It is the sum of every fourth byte of each page.
+    """
+    return sum(sum(page[::4]) for page in pages) & 0xffffffff
+
+
 def _read_safari_cookie_records(path):
-    """Read Safari BinaryCookies and return pages with cookie records."""
+    """Read Safari BinaryCookies and return pages with cookie records.
+
+    Returns (pages, trailer). The trailer is what follows the pages: a
+    checksum, a footer and a metadata plist. It is b'' when absent and
+    None when its checksum does not match, so it cannot be rewritten.
+    """
     import struct
 
     with open(path, 'rb') as f:
@@ -364,6 +453,7 @@ def _read_safari_cookie_records(path):
         f">{page_count}I", data, 8)
 
     pages = []
+    raw_pages = []
     offset = page_table_end
 
     for page_size in page_sizes:
@@ -371,6 +461,7 @@ def _read_safari_cookie_records(path):
             raise ValueError(f"invalid Safari cookies page size: {path}")
 
         page = data[offset:offset + page_size]
+        raw_pages.append(page)
 
         # The page marker and end-of-table marker are constants the
         # writer always emits (see safari_pages_to_bytes below); the
@@ -444,10 +535,15 @@ def _read_safari_cookie_records(path):
 
         offset += page_size
 
-    return pages
+    trailer = data[offset:]
+    if trailer and trailer[:4] != struct.pack(
+            ">I", _safari_cookie_checksum(raw_pages)):
+        trailer = None
+
+    return pages, trailer
 
 
-def _serialize_safari_cookie_records(pages):
+def _serialize_safari_cookie_records(pages, trailer=b''):
     """Serialize Safari BinaryCookies pages to bytes.
 
     Per-page layout (all fields little endian), confirmed against
@@ -461,8 +557,14 @@ def _serialize_safari_cookie_records(pages):
     Note this does NOT store the page's own size inside the page: the
     size of each page is only recorded in the file-level page-size
     table (see the caller), exactly as real Safari-written files do.
+
+    trailer comes from _read_safari_cookie_records(); its checksum is
+    recomputed for the new pages and the rest is kept as is.
     """
     import struct
+
+    if trailer is None:
+        raise ValueError("unrecognized Safari cookies trailer")
 
     output_pages = []
 
@@ -503,14 +605,18 @@ def _serialize_safari_cookie_records(pages):
     for page in output_pages:
         data.extend(page)
 
+    if trailer:
+        data.extend(struct.pack(">I", _safari_cookie_checksum(output_pages)))
+        data.extend(trailer[4:])
+
     return bytes(data)
 
 
-def _write_safari_cookie_records(path, pages):
+def _write_safari_cookie_records(path, pages, trailer=b''):
     """Rewrite a Safari BinaryCookies database with selected records."""
     import tempfile
 
-    data = _serialize_safari_cookie_records(pages)
+    data = _serialize_safari_cookie_records(pages, trailer)
 
     directory = str(Path(path).parent)
 
@@ -540,7 +646,7 @@ def _cookie_result(total_deleted, total_kept, skipped, whole_file_deleted,
     """Build a Safari cookie deletion result dict with a stable schema.
 
     Every branch returns the same set of keys; estimation fields default
-    to None when not applicable (e.g. whole-file delete, error fallback).
+    to None when not applicable (e.g. whole-file delete).
     """
     return {
         "total_deleted": total_deleted,
@@ -580,7 +686,9 @@ def _filter_safari_cookie_records(pages, keep_domains):
                 new_records.append((domain, record))
             else:
                 deleted_count += 1
-        new_pages.append({"records": new_records})
+        # Safari never writes an empty page
+        if new_records:
+            new_pages.append({"records": new_records})
 
     return new_pages, total_before, kept_count, deleted_count
 
@@ -588,7 +696,7 @@ def _filter_safari_cookie_records(pages, keep_domains):
 def _preview_safari_cookie_deletion(deleted_count, kept_count, total_before,
                                     original_size):
     """Build a preview result dict without modifying the file."""
-    if kept_count == 0:
+    if kept_count == 0 and deleted_count > 0:
         return _cookie_result(
             total_deleted=deleted_count,
             total_kept=0,
@@ -614,7 +722,7 @@ def _preview_safari_cookie_deletion(deleted_count, kept_count, total_before,
 
 
 def _apply_safari_cookie_deletion(path, new_pages, kept_count, deleted_count,
-                                  original_size, shred_enabled):
+                                  original_size, shred_enabled, trailer):
     """Perform real deletion and return a result dict."""
     if deleted_count == 0:
         return _cookie_result(
@@ -627,40 +735,16 @@ def _apply_safari_cookie_deletion(path, new_pages, kept_count, deleted_count,
         )
 
     if kept_count == 0:
-        try:
-            FileUtilities.delete(path, shred_enabled)
-            return _cookie_result(
-                total_deleted=deleted_count,
-                total_kept=0,
-                skipped=False,
-                whole_file_deleted=True,
-                file_size_reduction=original_size,
-            )
-        except OSError as e:
-            logger.error(
-                "Failed to delete Safari cookie database %s: %s",
-                path, e)
-            return _cookie_result(
-                total_deleted=0,
-                total_kept=0,
-                skipped=True,
-                whole_file_deleted=False,
-                file_size_reduction=0,
-            )
-
-    try:
-        _write_safari_cookie_records(path, new_pages)
-    except (OSError, ValueError) as e:
-        logger.error(
-            "Failed to rewrite Safari cookie database %s: %s",
-            path, e)
+        FileUtilities.delete(path, shred_enabled)
         return _cookie_result(
-            total_deleted=0,
-            total_kept=kept_count,
-            skipped=True,
-            whole_file_deleted=False,
-            file_size_reduction=0,
+            total_deleted=deleted_count,
+            total_kept=0,
+            skipped=False,
+            whole_file_deleted=True,
+            file_size_reduction=original_size,
         )
+
+    _write_safari_cookie_records(path, new_pages, trailer)
 
     new_size = _get_cookie_disk_size(path)
     return _cookie_result(
@@ -699,11 +783,15 @@ def delete_safari_cookies(path, keep_list, really_delete=False):
         raise RuntimeError(
             f"cookies database is empty: {path}")
 
-    pages = _read_safari_cookie_records(path)
+    pages, trailer = _read_safari_cookie_records(path)
     keep_domains = [str(d).lstrip('.').lower() for d in keep_list]
 
     new_pages, total_before, kept_count, deleted_count = \
         _filter_safari_cookie_records(pages, keep_domains)
+
+    # Only a partial rewrite needs the trailer
+    if trailer is None and kept_count and deleted_count:
+        raise ValueError("unrecognized Safari cookies trailer")
 
     if not really_delete:
         return _preview_safari_cookie_deletion(
@@ -711,4 +799,4 @@ def delete_safari_cookies(path, keep_list, really_delete=False):
 
     return _apply_safari_cookie_deletion(
         path, new_pages, kept_count, deleted_count,
-        original_size, shred_enabled)
+        original_size, shred_enabled, trailer)

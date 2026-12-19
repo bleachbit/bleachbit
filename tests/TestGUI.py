@@ -34,7 +34,7 @@ if HAVE_GTK:
     from bleachbit.GuiPreferences import PreferencesDialog
     from bleachbit.GuiUtil import (clear_clipboard, get_font_size_from_name,
                                    get_window_info)
-    from bleachbit.GuiTreeModels import TreeDisplayModel
+    from bleachbit.GuiTreeModels import TreeDisplayModel, TreeInfoModel
 
 bleachbit.online_update_notification_enabled = False
 
@@ -77,14 +77,22 @@ class GUITestCase(common.BleachbitTestCase):
 
     @classmethod
     def tearDownClass(cls):
-        super().tearDownClass()
+        # Per-test warning filters are gone by class teardown, but draining
+        # GTK events still calls PyGObject's deprecated asyncio policy API.
+        cls._install_py314_asyncio_filters()
         options.get_tree = cls.options_get_tree
         cls._lang_env.__exit__(None, None, None)
         window = cls.get_window()
         if window:
+            # The last test can leave frames and style transitions pending,
+            # and destroying the window mid-frame trips GTK's frame clock
+            deadline = time.monotonic() + 0.5
+            while time.monotonic() < deadline:
+                cls.refresh_gui(0.02)
             window.destroy()
             cls.clear_window()
             cls.refresh_gui()
+        super().tearDownClass()
 
     @classmethod
     def get_window(cls):
@@ -97,8 +105,11 @@ class GUITestCase(common.BleachbitTestCase):
 
     @classmethod
     def refresh_gui(cls, delay=0):
-        while Gtk.events_pending():
-            Gtk.main_iteration_do(blocking=False)
+        # Iterate GLib directly; the shared test setup filters PyGObject's
+        # asyncio deprecations for this call.
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
         time.sleep(delay)
 
     @classmethod
@@ -223,6 +234,32 @@ class GUITestCase(common.BleachbitTestCase):
             self.assertEqual(get_font_size_from_name(
                 font_name), expected, f"Font name '{font_name}' should return {expected}")
 
+    def test_splash_screen_only_for_fontconfig_backend(self):
+        """The font cache splash shows only with the fontconfig backend"""
+        from bleachbit import GuiWindow
+        fake_windows = mock.Mock()
+        fake_windows.get_font_conf_file.return_value = __file__
+        cases = ((None, False, False),
+                 ('win32', False, False),
+                 ('fc', False, True),
+                 ('fontconfig', False, True),
+                 ('fc', True, False))
+        with mock.patch.object(GuiWindow, 'IS_WINDOWS', True), \
+                mock.patch.object(GuiWindow, 'Windows', fake_windows,
+                                  create=True), \
+                mock.patch.dict(os.environ):
+            os.environ.pop('BLEACHBIT_SPLASH_SCREEN_DELAY', None)
+            for backend, has_cache, expected in cases:
+                with self.subTest(backend=backend, has_cache=has_cache):
+                    fake_windows.reset_mock()
+                    fake_windows.has_fontconfig_cache.return_value = has_cache
+                    os.environ.pop('PANGOCAIRO_BACKEND', None)
+                    if backend:
+                        os.environ['PANGOCAIRO_BACKEND'] = backend
+                    self.get_window()._show_splash_screen()
+                    self.assertEqual(
+                        fake_windows.splash_thread.start.called, expected)
+
     def test_preferences(self):
         """Opens the preferences dialog and closes it"""
 
@@ -244,6 +281,43 @@ class GUITestCase(common.BleachbitTestCase):
             pref = self.app.get_preferences_dialog()
         self.assertEqual(mock_get.call_count, 1)
         pref.dialog.destroy()
+
+    def test_preferences_refused_while_worker_runs(self):
+        """The Preferences action is blocked during previews and cleans"""
+        gui = self.get_window()
+        self._setup_new_cleaner(gui)
+        operations = {self._NEW_CLEANER_ID: [self._NEW_OPTION_ID]}
+        for really_delete in (False, True):
+            with self.subTest(really_delete=really_delete), \
+                    mock.patch.object(gui, 'get_preferences_dialog') as get_dialog, \
+                    mock.patch.object(gui, 'show_infobar') as show_infobar:
+                self.assertTrue(gui.preview_or_run_operations(
+                    really_delete, operations))
+                self.app.activate_action('preferences', None)
+                self.refresh_gui()
+
+                get_dialog.assert_not_called()
+                show_infobar.assert_called_once_with(
+                    _("Wait for the current operation to finish."))
+
+                self.app.activate_action('preferences', None)
+                get_dialog.assert_called_once_with()
+                get_dialog.return_value.run.assert_called_once_with(None)
+
+    @common.skipIfWindows
+    def test_preferences_keep_language_list(self):
+        """Every locale the localizations cleaner purges can be kept"""
+        from bleachbit.Unix import get_purgeable_locales
+        pref = self.app.get_preferences_dialog()
+        try:
+            page = pref.page_stack.get_child_by_name('languages')
+            model = self.find_widget(page, Gtk.TreeView).get_model()
+            listed = {row[1] for row in model}
+            self.assertIn('cy', listed)
+            self.assertEqual(
+                set(get_purgeable_locales(['en'])) - listed, set())
+        finally:
+            pref.dialog.destroy()
 
     def test_preferences_language_selection(self):
         """Test language selection and sensitivity in preferences dialog"""
@@ -310,6 +384,96 @@ class GUITestCase(common.BleachbitTestCase):
                 pref.dialog.destroy()
                 options.set('auto_detect_lang', True)
                 options.set('forced_language', '')
+
+    def test_preferences_restart_notice_in_new_language(self):
+        """The restart notice after a language change uses the new language"""
+        options.set('auto_detect_lang', True)
+        options.set('forced_language', '')
+        lang = ['old']
+
+        def fake_setup_translation():
+            lang[0] = 'new'
+
+        pref = self.app.get_preferences_dialog()
+        try:
+            with mock.patch('bleachbit.GuiPreferences.setup_translation',
+                            side_effect=fake_setup_translation), \
+                    mock.patch('bleachbit.GuiPreferences._',
+                               side_effect=lambda msg: f'[{lang[0]}] {msg}'), \
+                    mock.patch.object(pref, 'show_infobar') as show_infobar:
+                pref.cb_auto_lang.set_active(False)
+                lang[0] = 'old'
+                pref.on_lang_changed(pref.lang_combo)
+            expected = mock.call('[new] Restart BleachBit for full effect.',
+                                 Gtk.MessageType.INFO)
+            self.assertEqual(show_infobar.call_args_list, [expected] * 2)
+        finally:
+            pref.dialog.destroy()
+            options.set('auto_detect_lang', True)
+            options.set('forced_language', '')
+
+    @pytest.mark.no_xdist
+    def test_preferences_undecodable_path(self):
+        """Paths that are not valid UTF-8 reach GTK only sanitized"""
+        saved = os.path.join(self.tempdir, 'caf\udce9')
+        added = os.path.join(self.tempdir, 'na\udcefve')
+        options.set_list('shred_drives', [saved])
+        pref = self.app.get_preferences_dialog()
+        try:
+            page = pref.page_stack.get_child_by_name('drives')
+            with mock.patch('bleachbit.GuiBasic.browse_folder', return_value=added):
+                self.find_widget(page, Gtk.Button, 'Add').clicked()
+            self.assertEqual(options.get_list('shred_drives'), [saved, added])
+            treeview = self.find_widget(page, Gtk.TreeView)
+            treeview.get_selection().select_path(Gtk.TreePath(0))
+            self.find_widget(page, Gtk.Button, 'Remove').clicked()
+            self.assertEqual(options.get_list('shred_drives'), [added])
+
+            options.set('expert_mode', True)
+            with mock.patch('bleachbit.ProtectedPath.check_protected_path',
+                            return_value={'case_sensitive': True}), \
+                    mock.patch('bleachbit.ProtectedPath.calculate_impact',
+                               return_value={'file_count': 0, 'size_human': '0B'}), \
+                    mock.patch.object(Gtk.Dialog, 'run', return_value=Gtk.ResponseType.OK):
+                self.assertTrue(pref._check_protected_path(saved))
+        finally:
+            pref.dialog.destroy()
+
+    def test_preferences_browse_parent(self):
+        """Choosers opened from Preferences belong to the Preferences dialog"""
+        pref = self.app.get_preferences_dialog()
+        try:
+            buttons = (('drives', 'browse_folder', 'Add'),
+                       ('keep-list', 'browse_file', 'Add file'),
+                       ('keep-list', 'browse_folder', 'Add folder'))
+            for page_name, func, label in buttons:
+                page = pref.page_stack.get_child_by_name(page_name)
+                with mock.patch(f'bleachbit.GuiBasic.{func}',
+                                return_value=None) as browse:
+                    self.find_widget(page, Gtk.Button, label).clicked()
+                self.assertIs(browse.call_args.args[0], pref.dialog, label)
+        finally:
+            pref.dialog.destroy()
+
+    @common.skipUnlessWindows
+    def test_window_handle(self):
+        """The GDK DLL is found and gives the HWND of a GTK window"""
+        # pylint: disable=import-outside-toplevel
+        import win32gui
+        import win32process
+        from bleachbit import Windows
+        pref = self.app.get_preferences_dialog()
+        try:
+            pref.dialog.show_all()
+            self.refresh_gui()
+            # pylint: disable-next=protected-access
+            hwnd = Windows._get_window_handle(pref.dialog)
+            self.assertIsNotNone(hwnd, Windows.GDK_DLL)
+            self.assertTrue(win32gui.IsWindow(hwnd))
+            _thread_id, pid = win32process.GetWindowThreadProcessId(hwnd)
+            self.assertEqual(pid, os.getpid())
+        finally:
+            pref.dialog.destroy()
 
     def test_preferences_cookies_page(self):
         """Opens the preferences dialog and navigates to cookies page"""
@@ -499,6 +663,102 @@ class GUITestCase(common.BleachbitTestCase):
         # only when delete_confirmation option is True.
         mock_delete_confirmation_dialog.assert_called_once()
 
+    def _run_read_error_dialog(self, gui, response):
+        """Run _resolve_settings_read_error() with a mocked dialog response"""
+        dialog = mock.Mock()
+        dialog.run.return_value = response
+        with mock.patch.object(options, 'read_error', 'test read error'), \
+                mock.patch.object(gui, '_build_read_error_dialog',
+                                  return_value=dialog):
+            return gui._resolve_settings_read_error()
+
+    def test_resolve_read_error_unset(self):
+        """Without a read error there is no dialog and cleaning may proceed"""
+        gui = self.get_window()
+        with mock.patch.object(options, 'read_error', None), \
+                mock.patch.object(gui, '_build_read_error_dialog') as build:
+            self.assertTrue(gui._resolve_settings_read_error())
+        build.assert_not_called()
+
+    def test_resolve_read_error_cancel(self):
+        """Cancel keeps cleaning blocked and keeps the error state"""
+        gui = self.get_window()
+        self.assertFalse(self._run_read_error_dialog(
+            gui, Gtk.ResponseType.CANCEL))
+        self.assertIsNone(options.read_error)  # the mock patch reverted
+
+    def test_resolve_read_error_clean_for_now(self):
+        """Clean for now clears the error in memory only"""
+        gui = self.get_window()
+        with mock.patch.object(options, 'read_error', 'test read error'):
+            dialog = mock.Mock()
+            dialog.run.return_value = gui._RESPONSE_CLEAN_FOR_NOW
+            with mock.patch.object(gui, '_build_read_error_dialog',
+                                   return_value=dialog):
+                self.assertTrue(gui._resolve_settings_read_error())
+            # Cleared for this session only; nothing was written to disk.
+            self.assertIsNone(options.read_error)
+
+    def test_resolve_read_error_reset(self):
+        """Reset moves the settings aside but does not start this clean"""
+        gui = self.get_window()
+
+        def fake_reset():
+            options.read_error = None
+            return '/tmp/fake.ini.bad'
+
+        dialog = mock.Mock()
+        dialog.run.return_value = gui._RESPONSE_RESET_SETTINGS
+        with mock.patch.object(options, 'read_error', 'test read error'), \
+                mock.patch.object(options, 'reset',
+                                  side_effect=fake_reset) as mock_reset, \
+                mock.patch.object(gui, '_build_read_error_dialog',
+                                  return_value=dialog), \
+                mock.patch.object(gui, 'show_infobar') as infobar:
+            self.assertFalse(gui._resolve_settings_read_error())
+        mock_reset.assert_called_once()
+        self.assertIsNone(options.read_error)
+        infobar.assert_called_once()
+        self.assertEqual(infobar.call_args[0][1], Gtk.MessageType.INFO)
+
+    def test_resolve_read_error_reset_failure(self):
+        """A failed reset keeps cleaning blocked and reports the error"""
+        gui = self.get_window()
+        dialog = mock.Mock()
+        dialog.run.return_value = gui._RESPONSE_RESET_SETTINGS
+        with mock.patch.object(options, 'read_error', 'test read error'), \
+                mock.patch.object(options, 'reset',
+                                  side_effect=OSError('cannot move')) as mock_reset, \
+                mock.patch.object(gui, '_build_read_error_dialog',
+                                  return_value=dialog), \
+                mock.patch.object(gui, 'show_infobar') as infobar:
+            self.assertFalse(gui._resolve_settings_read_error())
+            self.assertEqual(options.read_error, 'test read error')
+        mock_reset.assert_called_once()
+        infobar.assert_called_once()
+        self.assertEqual(infobar.call_args[0][1], Gtk.MessageType.ERROR)
+
+    def test_confirm_delete_blocked_by_read_error(self):
+        """Cancel in the read-error dialog skips the delete confirmation"""
+        gui = self.get_window()
+        with mock.patch.object(gui, '_resolve_settings_read_error',
+                               return_value=False), \
+                mock.patch('bleachbit.GuiBasic.delete_confirmation_dialog') as confirm:
+            self.assertFalse(gui._confirm_delete(False, False))
+        confirm.assert_not_called()
+
+    def test_confirm_delete_after_clean_for_now(self):
+        """A resolved read error falls through to the normal confirmation"""
+        gui = self.get_window()
+        options.set('expert_mode', True)
+        options.set('delete_confirmation', True)
+        with mock.patch.object(gui, '_resolve_settings_read_error',
+                               return_value=True), \
+                mock.patch('bleachbit.GuiBasic.delete_confirmation_dialog',
+                           return_value=True) as confirm:
+            self.assertTrue(gui._confirm_delete(False, False))
+        confirm.assert_called_once()
+
     def test_shred_paths(self):
         dirname = self.mkdtemp(prefix='bleachbit-test-shred_paths')
         test_files_dirs = [
@@ -521,6 +781,172 @@ class GUITestCase(common.BleachbitTestCase):
 
         for obj in test_files_dirs:
             self.assertNotExists(obj)
+
+    def test_shred_quit_cancel_preserves_unread_settings(self):
+        """Cancel keeps the window and the unread settings file intact"""
+        gui = self.get_window()
+        self.refresh_gui()
+        config_dir = self.mkdtemp()
+        contents = b'settings without a section header\n'
+        config_file = self.write_file(
+            os.path.join(config_dir, 'bleachbit.ini'), contents)
+        self.addCleanup(backends.pop, '_gui', None)
+        dialog = mock.Mock()
+        dialog.run.return_value = Gtk.ResponseType.CANCEL
+
+        with mock.patch.object(bleachbit, 'options_dir', config_dir), \
+                mock.patch.object(bleachbit, 'options_file', config_file), \
+                mock.patch.object(gui, '_quit_after_worker', False), \
+                mock.patch.object(gui, '_build_read_error_dialog', return_value=dialog), \
+                mock.patch.object(gui, 'destroy') as destroy:
+            with self.assertLogs('bleachbit.Options', level='ERROR'):
+                options.restore()
+            options.set('expert_mode', True)
+            options.set('delete_confirmation', False)
+            self.app.cb_shred_quit(None, None)
+            self.refresh_gui()
+
+            dialog.run.assert_called_once_with()
+            with open(config_file, 'rb') as config:
+                self.assertEqual(contents, config.read())
+            destroy.assert_not_called()
+            self.assertNotIn('_gui', backends)
+
+    def test_shred_quit_does_not_quit_after_worker_setup_error(self):
+        """A worker setup failure also prevents quitting and rebuilding settings"""
+        self.refresh_gui()
+        options.set('expert_mode', True)
+        options.set('delete_confirmation', False)
+        self.addCleanup(backends.pop, '_gui', None)
+        with mock.patch('bleachbit.Worker.Worker', side_effect=RuntimeError), \
+                mock.patch.object(self.app, 'quit') as quit_app, \
+                mock.patch.object(self.get_window(), '_quit_after_worker', False), \
+                self.assertLogs('bleachbit.GUI', level='ERROR'):
+            self.app.cb_shred_quit(None, None)
+            self.refresh_gui()
+            quit_app.assert_not_called()
+            self.assertNotIn('_gui', backends)
+
+    def test_shred_quit_destroys_window_when_config_rebuild_fails(self):
+        """An error rebuilding settings after shredding must not prevent quit"""
+        with mock.patch('bleachbit.Options.init_configuration',
+                        side_effect=PermissionError('configuration path refused')), \
+                mock.patch.object(self.get_window(), 'destroy') as destroy, \
+                self.assertLogs('bleachbit.GUI', level='ERROR'):
+            self.app.quit(init_configuration=True)
+
+        destroy.assert_called_once_with()
+
+    @common.skipIfWindows
+    def test_shred_quit_linked_options_dir(self):
+        """Shred settings through a linked options dir, keeping the link"""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        self.write_file(os.path.join(target, 'bleachbit.ini'))
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+
+        with mock.patch.object(bleachbit, 'options_dir', link), \
+                mock.patch('bleachbit.GuiApplication.GUI.shred_paths',
+                           return_value=False) as mock_shred_paths:
+            self.app.cb_shred_quit(None, None)
+            self.assertEqual(mock_shred_paths.call_args.args[1],
+                             [os.path.join(link, 'bleachbit.ini')])
+
+            with mock.patch('bleachbit.GuiApplication.os.listdir',
+                            side_effect=PermissionError):
+                self.app.cb_shred_quit(None, None)
+            self.assertEqual(mock_shred_paths.call_args.args[1], [])
+
+            # Root or an elevated instance shreds the link itself
+            with mock.patch('bleachbit.GuiApplication._protect_settings_links',
+                            return_value=True):
+                self.app.cb_shred_quit(None, None)
+            self.assertEqual(mock_shred_paths.call_args.args[1], [link])
+
+    @common.skipUnlessWindows
+    def test_windows_settings_elevation(self):
+        """Require a matching UAC launcher token to follow an admin settings link."""
+        from bleachbit.GuiApplication import _protect_settings_links
+        cases = (
+            (False, [], None, False),
+            (True, ['--uac-sid-token', 'ABCDEFGH'], 'ABCDEFGH', False),
+            (True, ['--uac-sid-token', 'ABCDEFGH'], 'DIFFERNT', True),
+            (True, [], None, True),
+            (True, ['--uac-sid-token'], None, True),
+            (True, ['--uac-sid-token', 'ABCDEFGH'], None, True),
+        )
+        for admin, args, sid, protect in cases:
+            with self.subTest(admin=admin, args=args, sid=sid), \
+                    mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=admin), \
+                    mock.patch('bleachbit.Windows.sys.argv', ['bleachbit.exe', '--gui', *args]), \
+                    mock.patch('bleachbit.Windows.get_sid_token_48', return_value=sid,
+                               side_effect=RuntimeError('SID unavailable') if sid is None else None):
+                self.assertEqual(_protect_settings_links(), protect)
+
+    @common.skipUnlessWindows
+    def test_shred_quit_windows_settings_junction(self):
+        """An ambiguous elevated launch refuses to shred or rebuild through a junction."""
+        from _winapi import CreateJunction
+        from bleachbit.Windows import is_junction
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        config = self.write_file(os.path.join(target, 'bleachbit.ini'))
+        junction = os.path.join(base, 'junction')
+        CreateJunction(target, junction)
+        self.addCleanup(os.rmdir, junction)
+        gui = self.get_window()
+        self.addCleanup(gui._on_infobar_response, None, None)
+        options.set('expert_mode', True)
+        options.set('delete_confirmation', False)
+
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=True), \
+                mock.patch('bleachbit.Windows.sys.argv', ['bleachbit.exe', '--gui']):
+            cases = ((False, junction, target),
+                     (True, junction, target),
+                     (True, base, junction))
+            for portable, options_dir, cleaners_dir in cases:
+                with self.subTest(portable=portable, options_dir=options_dir), \
+                        mock.patch('bleachbit.GuiApplication.portable_mode', portable), \
+                        mock.patch.object(bleachbit, 'options_dir', options_dir), \
+                        mock.patch.object(bleachbit, 'personal_cleaners_dir', cleaners_dir), \
+                        mock.patch.object(gui, 'destroy') as destroy, \
+                        mock.patch('bleachbit.GuiApplication.GUI.shred_paths',
+                                   return_value=False) as shred:
+                    self.app.cb_shred_quit(None, None)
+                    self.refresh_gui()
+                    shred.assert_not_called()
+                    destroy.assert_not_called()
+                    self.assertTrue(gui.infobar.get_visible())
+                    self.assertEqual(
+                        gui.infobar.get_message_type(), Gtk.MessageType.ERROR)
+                    message = gui.infobar_label.get_text()
+                    self.assertIn(junction, message)
+                    self.assertIn('without administrator privileges', message)
+                    self.assertExists(config)
+                    self.assertTrue(is_junction(junction))
+
+            # Keep the rebuild guard in case the path becomes a link after the check.
+            with mock.patch.object(bleachbit, 'options_dir', junction), \
+                    mock.patch('bleachbit.Options.init_configuration') as rebuild, \
+                    mock.patch.object(gui, 'destroy') as destroy, \
+                    self.assertLogs('bleachbit.GUI', level='WARNING'):
+                self.app.quit(init_configuration=True)
+            rebuild.assert_not_called()
+            destroy.assert_called_once_with()
+
+    @common.skipUnlessWindows
+    def test_elevated_instance_off_session_bus(self):
+        """An elevated instance connects to no session bus"""
+        from bleachbit.GuiApplication import Bleachbit
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                        return_value=True), \
+                mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('DBUS_SESSION_BUS_ADDRESS', None)
+            app = Bleachbit(uac=False)
+            self.assertTrue(app.get_flags() & Gio.ApplicationFlags.NON_UNIQUE)
+            self.assertEqual(os.environ.get('DBUS_SESSION_BUS_ADDRESS'),
+                             'disabled:')
 
     def test_shred_paths_cancel_cleans_temporary_backend(self):
         """Test that shred_paths with cancel cleans up the temporary backend"""
@@ -572,6 +998,183 @@ class GUITestCase(common.BleachbitTestCase):
         finally:
             options.set('delete_confirmation', False)
             backends.pop('_gui', None)
+
+    def test_failed_worker_is_not_left_running(self):
+        """A worker that raises restores the UI and cleans up worker state"""
+        gui = self.get_window()
+        self.addCleanup(gui.set_sensitive, True)
+        self.addCleanup(backends.pop, '_gui', None)
+
+        def failing_run(_worker):
+            yield True
+            raise RuntimeError('worker failed')
+
+        backends['_gui'] = Cleaner()
+        gui._gui_cleaner_cleanup_pending = object()
+        with mock.patch('bleachbit.Worker.Worker.run', failing_run), \
+                mock.patch.object(gui.tree_store, 'refresh_rows',
+                                  wraps=gui.tree_store.refresh_rows) as refresh_rows, \
+                common.capture_glib_exceptions() as glib_errors:
+            gui.preview_or_run_operations(False, {'system': ['tmp']})
+            gui.cb_refresh_operations()
+            self.assertTrue(gui._refresh_pending)
+            self.refresh_gui()
+        self.assertEqual([RuntimeError], [error[0] for error in glib_errors])
+        self.assertIsNone(gui._worker_source)
+        self.assertNotIn('_gui', backends)
+        self.assertIsNone(gui._gui_cleaner_cleanup_pending)
+        self.assertFalse(gui._refresh_pending)
+        refresh_rows.assert_called_once_with()
+        self.assertTrue(gui.run_button_get_sensitive())
+        self.assertFalse(gui.stop_button.get_sensitive())
+        self.assertFalse(gui.progressbar.get_visible())
+
+    def test_worker_step_text_inserted_at_step_end(self):
+        """Text a worker step logs goes in when the step ends, in order"""
+        gui = self.get_window()
+        buf = gui.textbuffer
+
+        def text():
+            return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True)
+
+        buf.set_text('')
+        seen = []
+
+        def run():
+            gui.append_text('a\n', scroll=False)
+            gui.append_text('b\n', 'error')
+            gui.append_text('c\n', 'error', scroll=False)
+            gui.append_text('d\n')
+            seen.append(text())
+            yield True
+
+        with mock.patch.object(
+                buf, 'insert_with_tags_by_name',
+                wraps=buf.insert_with_tags_by_name) as insert_tagged, \
+                mock.patch.object(gui, '_queue_scroll') as queue_scroll:
+            self.assertTrue(gui._step_worker(run()))
+        self.assertEqual(seen, [''])
+        self.assertEqual(text(), 'a\nb\nc\nd\n')
+        error = buf.get_tag_table().lookup('error')
+        self.assertEqual([buf.get_iter_at_offset(i).has_tag(error)
+                          for i in range(8)],
+                         [False, False, True, True, True, True, False, False])
+        # Adjacent lines of one tag go in as one insert
+        insert_tagged.assert_called_once_with(mock.ANY, 'b\nc\n', 'error')
+        # A step with and without scroll lines queues one scroll
+        queue_scroll.assert_called_once_with()
+
+        def failing():
+            gui.append_text('e\n')
+            raise RuntimeError('boom')
+            yield  # pylint: disable=unreachable
+
+        with self.assertRaises(RuntimeError):
+            gui._step_worker(failing())
+        self.assertEqual(text(), 'a\nb\nc\nd\ne\n')
+        # Outside a step the text goes in at once
+        gui.append_text('f\n')
+        self.assertEqual(text(), 'a\nb\nc\nd\ne\nf\n')
+
+    def test_update_item_size(self):
+        """update_item_size() writes the size of an option and its cleaner"""
+        gui = self.get_window()
+        model = gui.view.get_model()
+
+        def size(cleaner_id, option_id=None):
+            for row in model:
+                if row[2] != cleaner_id:
+                    continue
+                if option_id is None:
+                    return row[3]
+                for child in row.iterchildren():
+                    if child[2] == option_id:
+                        return child[3]
+            return None
+
+        row = next(row for row in model if list(row.iterchildren()))
+        cleaner_id = row[2]
+        child = next(row.iterchildren())
+        option_id = child[2]
+        to_human = bleachbit.FileUtilities.bytes_to_human
+        # The model is shared with the other tests
+        for cell in (row, child):
+            self.addCleanup(model.set_value, cell.iter, 3, cell[3])
+        gui.update_item_size(cleaner_id, option_id, 1234)
+        self.assertEqual(size(cleaner_id, option_id), to_human(1234))
+        gui.update_item_size(cleaner_id, -1, 5678)
+        self.assertEqual(size(cleaner_id), to_human(5678))
+        gui.update_item_size(cleaner_id, option_id, 0)
+        self.assertEqual(size(cleaner_id, option_id), '')
+
+    def test_interrupted_worker_is_not_left_running(self):
+        gui = self.get_window()
+        self.addCleanup(gui.set_sensitive, True)
+        self.addCleanup(backends.pop, '_gui', None)
+
+        def interrupted_run(_worker):
+            yield True
+            raise KeyboardInterrupt
+
+        backends['_gui'] = Cleaner()
+        gui._gui_cleaner_cleanup_pending = object()
+        with mock.patch('bleachbit.Worker.Worker.run', interrupted_run), \
+                mock.patch.object(gui.tree_store, 'refresh_rows',
+                                  wraps=gui.tree_store.refresh_rows) as refresh_rows:
+            gui.preview_or_run_operations(False, {'system': ['tmp']})
+            GLib.source_remove(gui._worker_source)
+            gui.cb_refresh_operations()
+            self.assertTrue(gui._step_worker(gui._worker_run))
+            with self.assertRaises(KeyboardInterrupt):
+                gui._step_worker(gui._worker_run)
+            self.refresh_gui()
+        self.assertIsNone(gui._worker_source)
+        self.assertNotIn('_gui', backends)
+        self.assertIsNone(gui._gui_cleaner_cleanup_pending)
+        self.assertFalse(gui._refresh_pending)
+        refresh_rows.assert_called_once_with()
+        self.assertTrue(gui.run_button_get_sensitive())
+        self.assertFalse(gui.stop_button.get_sensitive())
+        self.assertFalse(gui.progressbar.get_visible())
+
+    def test_shred_paths_confirm_stops_running_preview(self):
+        """Confirming a shred stops the preview that is still running"""
+        dirname = self.mkdtemp(prefix='bleachbit-test-shred-confirm')
+        for i in range(20):
+            self.write_file(os.path.join(dirname, f'file{i}'))
+        gui = self.get_window()
+        options.set('delete_confirmation', True)
+        self.refresh_gui()
+
+        try:
+            # Confirm before the preview gets a single idle step
+            with mock.patch.object(gui, '_confirm_delete', return_value=True), \
+                    mock.patch.object(gui, 'worker_done',
+                                      wraps=gui.worker_done) as worker_done:
+                gui.shred_paths([dirname])
+                self.assertTrue(self.wait_until(
+                    lambda: worker_done.called and gui.run_button_get_sensitive()))
+
+            self.assertEqual(
+                [True], [call.args[1] for call in worker_done.call_args_list])
+            self.assertNotExists(dirname)
+        finally:
+            options.set('delete_confirmation', False)
+            backends.pop('_gui', None)
+
+    def test_shred_paths_confirms_without_expert_mode(self):
+        """Shredding asks first unless expert mode turned that off"""
+        gui = self.get_window()
+        options.set('delete_confirmation', False)
+        options.set('expert_mode', False)
+        self.addCleanup(backends.pop, '_gui', None)
+        with mock.patch.object(gui, 'worker', None, create=True), \
+                mock.patch.object(gui, 'preview_or_run_operations') as start, \
+                mock.patch('bleachbit.GuiBasic.delete_confirmation_dialog',
+                           return_value=False) as dialog:
+            self.assertFalse(gui.shred_paths([self.tempdir]))
+        dialog.assert_called_once()
+        start.assert_called_once_with(False, {'_gui': ['files']})
 
     def test_shred_paths_clears_clipboard_mock(self):
         """Test that shred_paths with should_clear_clipboard=True clears the clipboard"""
@@ -626,6 +1229,193 @@ class GUITestCase(common.BleachbitTestCase):
 
         self.assertEqual([], glib_warnings)
 
+    def test_shred_settings_leaves_exit_to_quit(self):
+        """Shred settings and quit exits through quit() even with exit_done"""
+        gui = self.get_window()
+        options.set('exit_done', True)
+        gui.start_time = None
+        self.addCleanup(setattr, gui, '_quit_after_worker', False)
+        self.addCleanup(backends.pop, '_gui', None)
+        worker = mock.Mock()
+        with mock.patch.object(gui, 'worker', worker, create=True), \
+                mock.patch.object(gui, 'preview_or_run_operations', return_value=True), \
+                mock.patch.object(gui, '_confirm_delete', return_value=True), \
+                mock.patch('bleachbit.GuiWindow.sys.exit') as mock_exit:
+            self.assertTrue(gui.shred_paths([self.tempdir],
+                                            shred_settings=True))
+            gui.worker_done(worker, True)
+        mock_exit.assert_not_called()
+
+    def test_worker_setup_error_restores_ui(self):
+        """An error before the worker starts leaves the buttons usable"""
+        gui = self.get_window()
+        with mock.patch.object(gui, '_filter_operations_for_expert_mode',
+                               side_effect=KeyError('not_loaded_yet')), \
+                mock.patch('bleachbit.GuiWindow.logger.exception') as log_exception:
+            gui.preview_or_run_operations(True, {'not_loaded_yet': ['cache']})
+        log_exception.assert_called_once()
+        self.assertTrue(gui.run_button_get_sensitive())
+        self.assertFalse(gui.stop_button.get_sensitive())
+
+    def test_drop_without_file_uris_shreds_nothing(self):
+        """Dropping only links or other non-file URIs starts no shred"""
+        gui = self.get_window()
+        with mock.patch.object(gui, 'drag_dest_set'), \
+                mock.patch.object(gui, 'connect') as connect, \
+                mock.patch.object(gui.textview, 'drag_dest_set'), \
+                mock.patch.object(gui.textview, 'connect'):
+            gui.setup_drag_n_drop()
+        handler = next(call.args[1] for call in connect.call_args_list
+                       if call.args[0] == 'drag_data_received')
+        data = mock.Mock()
+        data.get_uris.return_value = ['https://example.com/', 'trash:///a']
+        widget = mock.Mock()
+        with mock.patch.object(gui, 'shred_paths') as shred_paths:
+            handler(widget, None, 0, 0, data, 80, 0)
+        shred_paths.assert_not_called()
+        # stop_emission() is deprecated and raises under -OO (#2381)
+        widget.stop_emission_by_name.assert_called_once_with(
+            'drag-data-received')
+        widget.stop_emission.assert_not_called()
+
+    def test_shred_and_wipe_refused_while_busy(self):
+        """Shredding and wiping do not start while an operation runs"""
+        test_file = self.write_file('shred-while-busy')
+        gui = self.get_window()
+        gui.set_sensitive(False)
+        self.addCleanup(gui.set_sensitive, True)
+        self.addCleanup(backends.pop, '_gui', None)
+        with mock.patch.object(gui, 'show_infobar') as show_infobar, \
+                mock.patch.object(gui, 'preview_or_run_operations') as start, \
+                mock.patch('bleachbit.GuiBasic.browse_folder',
+                           return_value=self.tempdir):
+            self.assertFalse(gui.shred_paths([test_file]))
+            self.app.cb_wipe_empty_space(None, None)
+        start.assert_not_called()
+        self.assertEqual(2, show_infobar.call_count)
+        self.assertExists(test_file)
+
+    def test_shred_paths_refused_after_reload_during_confirmation(self):
+        """A reload started during the confirmation stops the shred"""
+        dirname = self.mkdtemp(prefix='bleachbit-test-shred-reload')
+        self.write_file(os.path.join(dirname, 'file'))
+        gui = self.get_window()
+        options.set('delete_confirmation', True)
+        self.refresh_gui()
+
+        def fake_confirm_delete(*_args, **_kwargs):
+            # The preview finishes, then e.g. a winapp2 download lands
+            self.assertTrue(self.wait_until(gui.run_button_get_sensitive))
+            gui.cb_refresh_operations()
+            return True
+
+        try:
+            with mock.patch.object(gui, '_confirm_delete',
+                                   side_effect=fake_confirm_delete), \
+                    mock.patch.object(gui, 'show_infobar') as show_infobar:
+                gui.shred_paths([dirname])
+                show_infobar.assert_called_once()
+                self.assertTrue(self.wait_until(gui.run_button_get_sensitive))
+            self.assertExists(dirname)
+            self.assertNotIn('_gui', backends)
+        finally:
+            options.set('delete_confirmation', False)
+            backends.pop('_gui', None)
+
+    def test_shred_paths_leaves_shred_started_during_confirmation(self):
+        """A shred started during another's confirmation runs to the end"""
+        dirname = self.mkdtemp(prefix='bleachbit-test-shred-outer')
+        self.write_file(os.path.join(dirname, 'file'))
+        other = self.mkdtemp(prefix='bleachbit-test-shred-inner')
+        for i in range(20):
+            self.write_file(os.path.join(other, f'file{i}'))
+        gui = self.get_window()
+        options.set('delete_confirmation', True)
+        self.refresh_gui()
+        confirmations = []
+
+        def fake_confirm_delete(*_args, **_kwargs):
+            confirmations.append(True)
+            if len(confirmations) == 1:
+                # e.g. the orphaned wipe file prompt, once the preview is done
+                self.assertTrue(self.wait_until(gui.run_button_get_sensitive))
+                gui.shred_paths([other])
+            return True
+
+        try:
+            with mock.patch.object(gui, '_confirm_delete',
+                                   side_effect=fake_confirm_delete), \
+                    mock.patch.object(gui, 'show_infobar') as show_infobar, \
+                    mock.patch.object(gui, 'worker_done',
+                                      wraps=gui.worker_done) as worker_done:
+                gui.shred_paths([dirname])
+                show_infobar.assert_called_once()
+                self.assertTrue(self.wait_until(gui.run_button_get_sensitive))
+
+            self.assertEqual(
+                [False, True], [call.args[1] for call in worker_done.call_args_list])
+            self.assertNotExists(other)
+            self.assertExists(dirname)
+        finally:
+            options.set('delete_confirmation', False)
+            backends.pop('_gui', None)
+
+    def test_delete_refused_after_reload_during_confirmation(self):
+        """Clean does not start while a reload begun in its dialog runs"""
+        gui = self.get_window()
+        self._setup_new_cleaner(gui)
+
+        def fake_confirm_delete(*_args, **_kwargs):
+            gui.cb_refresh_operations()
+            return True
+
+        with mock.patch.object(gui, '_confirm_delete',
+                               side_effect=fake_confirm_delete), \
+                mock.patch.object(gui, 'show_infobar') as show_infobar, \
+                mock.patch.object(gui, 'preview_or_run_operations') as start:
+            gui.cb_run_option(None, True, self._NEW_CLEANER_ID,
+                              self._NEW_OPTION_ID)
+            gui.cb_run_option(None, False, self._NEW_CLEANER_ID,
+                              self._NEW_OPTION_ID)
+            gui.run_operations(None)
+            self.refresh_gui()
+        start.assert_not_called()
+        self.assertEqual(3, show_infobar.call_count)
+        self.assertTrue(gui.run_button_get_sensitive())
+
+    def test_preview_or_run_operations_refused_while_worker_runs(self):
+        """Starting a second operation does not replace a running worker"""
+        gui = self.get_window()
+        self._setup_new_cleaner(gui)
+        operations = {self._NEW_CLEANER_ID: [self._NEW_OPTION_ID]}
+        gui.preview_or_run_operations(False, operations)
+        first_worker = gui.worker
+        first_source = gui._worker_source
+        first_start_time = gui.start_time
+        with mock.patch.object(gui, 'show_infobar') as show_infobar:
+            gui.preview_or_run_operations(True, operations)
+        show_infobar.assert_called_once()
+        self.assertIs(gui.worker, first_worker)
+        self.assertEqual(gui._worker_source, first_source)
+        self.assertEqual(gui.start_time, first_start_time)
+        self.refresh_gui()
+        self.assertIsNone(gui._worker_source)
+        self.assertTrue(gui.run_button_get_sensitive())
+
+    def test_shred_instance_shreds_its_paths_once(self):
+        """A shred instance runs on its own and shreds its paths only once"""
+        from bleachbit.GuiApplication import Bleachbit
+        paths = [os.path.join(self.tempdir, 'shred-once')]
+        with mock.patch('bleachbit.GuiApplication.GUI') as gui_cls:
+            gui_cls.shred_paths.return_value = False
+            app = Bleachbit(uac=False, shred_paths=paths, auto_exit=False)
+            self.assertTrue(app.get_flags() & Gio.ApplicationFlags.NON_UNIQUE)
+            app.do_activate()
+            app.do_activate()
+            self.refresh_gui()
+        gui_cls.shred_paths.assert_called_once_with(
+            gui_cls.return_value, paths)
+
     def _setup_new_cleaner(self, gui):
         def _create_cleaner_file_in_directory(dirname):
             cleaner_content = ('<?xml version="1.0" encoding="UTF-8"?>'
@@ -673,6 +1463,72 @@ class GUITestCase(common.BleachbitTestCase):
             gui._prompt_orphaned_wipe_files(['/does/not/exist'])
             dialog.assert_called_once()
 
+    @common.skipUnlessWindows
+    def test_prompt_appdata_permissions(self):
+        """Confirming the permissions prompt repairs the configuration folder ACL"""
+        gui = self.get_window()
+        with mock.patch('bleachbit.GuiBasic.message_dialog',
+                        return_value=Gtk.ResponseType.NO) as dialog, \
+                mock.patch('bleachbit.Windows.fix_appdata_acl') as fix_acl:
+            gui._prompt_appdata_permissions()
+            dialog.assert_called_once()
+            fix_acl.assert_not_called()
+
+        with mock.patch('bleachbit.GuiBasic.message_dialog',
+                        return_value=Gtk.ResponseType.YES) as dialog, \
+                mock.patch('bleachbit.Windows.fix_appdata_acl') as fix_acl, \
+                mock.patch('bleachbit.Windows.has_broken_appdata_acl',
+                           return_value=False), \
+                mock.patch.object(gui, 'append_text') as append_text:
+            gui._prompt_appdata_permissions()
+            dialog.assert_called_once()
+            fix_acl.assert_called_once_with()
+            self.assertIn('Repaired permissions',
+                          append_text.call_args.args[0])
+
+        # A failed or ineffective repair is reported, not claimed as success.
+        for fix_side_effect, has_broken in ((OSError('fail'), False),
+                                            (None, True)):
+            with mock.patch('bleachbit.GuiBasic.message_dialog',
+                            return_value=Gtk.ResponseType.YES), \
+                    mock.patch('bleachbit.Windows.fix_appdata_acl',
+                               side_effect=fix_side_effect), \
+                    mock.patch('bleachbit.Windows.has_broken_appdata_acl',
+                               return_value=has_broken), \
+                    mock.patch.object(gui, 'append_text') as append_text:
+                gui._prompt_appdata_permissions()
+                self.assertIn('Could not fully repair',
+                              append_text.call_args.args[0])
+
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin', return_value=False), \
+                mock.patch('bleachbit.Windows.has_broken_appdata_acl') as has_broken:
+            self.assertFalse(gui.check_appdata_permissions())
+            has_broken.assert_not_called()
+
+    def test_update_found_mid_operation(self):
+        """An update found mid-operation leaves Preview/Clean disabled"""
+        class SyncThread:
+            def __init__(self, target=None, args=(), daemon=None):
+                self.target = target
+                self.args = args
+                self.daemon = daemon
+
+            def start(self):
+                self.target(*self.args)
+
+        gui = self.get_window()
+        gui.set_sensitive(False)
+        self.addCleanup(gui.set_sensitive, True)
+        self.addCleanup(gui.update_button.hide)
+        with mock.patch('bleachbit.GuiUtil.threading.Thread', SyncThread), \
+                mock.patch('bleachbit.Update.check_updates',
+                           return_value=[('99.0', 'https://example.invalid/')]):
+            gui.check_online_updates()
+            self.refresh_gui()
+        self.assertTrue(gui.update_button.get_visible())
+        self.assertFalse(gui.run_button.get_sensitive())
+        self.assertTrue(gui.stop_button.get_sensitive())
+
     def test_app_menu_reloads_only_after_setup_translation(self):
         """The app menu is rebuilt only after setup_translation() runs again"""
         gui = self.get_window()
@@ -683,6 +1539,181 @@ class GUITestCase(common.BleachbitTestCase):
         gui.update_headerbar_labels()
         self.assertIsNot(gui.menu_button.get_menu_model(), menu)
 
+    def test_headerbar_labels_follow_language(self):
+        """The button labels are translated again on every update"""
+        gui = self.get_window()
+        with mock.patch('bleachbit.GuiWindow._', side_effect=lambda msg: f'[{msg}]'):
+            gui.update_headerbar_labels()
+            self.assertEqual(gui.preview_button.get_label(), '[Preview]')
+            self.assertEqual(gui.run_button.get_label(), '[Clean]')
+            self.assertEqual(gui.stop_button.get_label(), '[Abort]')
+        gui.update_headerbar_labels()
+
+    @common.skipUnlessWindows
+    def test_startup_widget_direction_follows_saved_language(self):
+        """The saved language sets widget direction after GTK initialization."""
+        from bleachbit.GuiApplication import Bleachbit
+
+        self.addCleanup(setup_translation)
+        self.addCleanup(Gtk.Widget.set_default_direction,
+                        Gtk.Widget.get_default_direction())
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)
+        options.set('auto_detect_lang', False)
+        with mock.patch.dict(os.environ):
+            for language, direction in (('ar', Gtk.TextDirection.RTL),
+                                        ('en', Gtk.TextDirection.LTR)):
+                with self.subTest(language=language):
+                    options.set('forced_language', language)
+                    app = Bleachbit(uac=False)
+                    app.set_application_id(
+                        f'{self.app.get_application_id()}.DirectionTest.{language}')
+                    app.set_flags(app.get_flags() |
+                                  Gio.ApplicationFlags.NON_UNIQUE)
+                    self.assertTrue(app.register())
+                    self.assertEqual(Gtk.Box().get_direction(), direction)
+
+    def test_size_allocate_keeps_normal_size(self):
+        """A maximized or fullscreen size must not replace the saved size"""
+        gui = self.get_window()
+        options.set('window_width', 800)
+        options.set('window_height', 600)
+        options.set('window_maximized', False)
+        options.set('window_fullscreen', False)
+        gdk_window = gui.get_window()
+        for state in (Gdk.WindowState.MAXIMIZED, Gdk.WindowState.FULLSCREEN):
+            with self.subTest(state=state):
+                with mock.patch.object(gdk_window, 'get_state', return_value=state), \
+                        mock.patch.object(gui, 'get_size', return_value=(1920, 1080)):
+                    gui.on_size_allocate(gui, None)
+                self.assertEqual(options.get('window_width'), 800)
+                self.assertEqual(options.get('window_height'), 600)
+        with mock.patch.object(gui, '_maximize_pending', True), \
+                mock.patch.object(gdk_window, 'get_state', return_value=Gdk.WindowState(0)), \
+                mock.patch.object(gui, 'get_size', return_value=(640, 480)):
+            gui.on_size_allocate(gui, None)
+        self.assertEqual(options.get('window_width'), 800)
+        self.assertEqual(options.get('window_height'), 600)
+        tiled_fullscreen = Gdk.WindowState.FULLSCREEN | Gdk.WindowState.TILED
+        with mock.patch.object(gdk_window, 'get_state', return_value=tiled_fullscreen), \
+                mock.patch.object(gui, 'get_size', return_value=(960, 1080)):
+            gui.on_size_allocate(gui, None)
+        self.assertEqual(options.get('window_width'), 960)
+        self.assertEqual(options.get('window_height'), 1080)
+
+    def test_configure_saves_only_position(self):
+        """configure-event must not save a size inflated by stale decorations"""
+        gui = self.get_window()
+        self.refresh_gui()
+        options.set('window_width', 800)
+        options.set('window_height', 600)
+        with mock.patch.object(gui.get_window(), 'get_state',
+                               return_value=Gdk.WindowState(0)), \
+                mock.patch.object(gui, 'get_position', return_value=(70, 80)), \
+                mock.patch.object(gui, 'get_size', return_value=(654, 494)):
+            gui.on_configure_event(gui, None)
+        self.assertEqual(options.get('window_x'), 70)
+        self.assertEqual(options.get('window_y'), 80)
+        self.assertEqual(options.get('window_width'), 800)
+        self.assertEqual(options.get('window_height'), 600)
+
+    def test_save_geometry_skips_unready_window(self):
+        """Geometry is not saved before on_show() or after the window is gone"""
+        gui = self.get_window()
+        self.refresh_gui()
+        options.set('window_width', 800)
+        options.set('window_height', 600)
+        with mock.patch.object(gui.get_window(), 'get_state',
+                               return_value=Gdk.WindowState(0)), \
+                mock.patch.object(gui, 'get_size', return_value=(640, 480)):
+            with mock.patch.object(gui, '_geometry_ready', False):
+                gui.on_size_allocate(gui, None)
+            with mock.patch.object(gui, 'get_window', return_value=None):
+                gui.on_size_allocate(gui, None)
+        self.assertEqual(options.get('window_width'), 800)
+        self.assertEqual(options.get('window_height'), 600)
+
+    def test_exit_saves_geometry(self):
+        gui = self.get_window()
+        self.refresh_gui()
+        for handler, method in ((gui.on_delete_event, 'close'),
+                                (gui.on_quit, 'commit')):
+            with self.subTest(method=method):
+                options.set('window_width', 800)
+                options.set('window_height', 600)
+                with mock.patch.object(gui.get_window(), 'get_state',
+                                       return_value=Gdk.WindowState(0)), \
+                        mock.patch.object(gui, 'get_size', return_value=(640, 480)), \
+                        mock.patch.object(options, method) as flush, \
+                        mock.patch('bleachbit.GuiWindow.Gtk.main_level', return_value=1), \
+                        mock.patch('bleachbit.GuiWindow.Gtk.main_quit'):
+                    handler(gui, None)
+                    self.assertEqual(options.get('window_width'), 640)
+                    self.assertEqual(options.get('window_height'), 480)
+                    flush.assert_called_once_with()
+
+    def test_unmaximize_restores_saved_size(self):
+        """A maximized start must restore the remembered size"""
+        gui = self.get_window()
+        screen = gui.get_screen()
+        if hasattr(screen, 'supports_net_wm_hint') and not screen.supports_net_wm_hint(
+                Gdk.atom_intern('_NET_WM_STATE_MAXIMIZED_VERT', False)):
+            self.skipTest('Window manager does not support maximize')
+        deadline = time.monotonic() + 0.1
+        while time.monotonic() < deadline:
+            self.refresh_gui(0.02)
+        monitor = gui.get_display().get_monitor_at_window(gui.get_window())
+        info = monitor.get_workarea()
+        width, height = 820, 640
+        if info.width < width + 120 or info.height < height + 120:
+            width, height = 640, 480
+        x, y = info.x + 60, info.y + 60
+        options.set('remember_geometry', True)
+        options.set('window_fullscreen', False)
+        options.set('window_maximized', True)
+        options.set('window_x', x)
+        options.set('window_y', y)
+        options.set('window_width', width)
+        options.set('window_height', height)
+
+        def restore_window():
+            if gui.get_window() is None:
+                return
+            if gui.is_maximized():
+                gui.unmaximize()
+            gui.resize(800, 600)
+            deadline = time.monotonic() + 0.5
+            while time.monotonic() < deadline and gui.get_size() != (800, 600):
+                self.refresh_gui(0.02)
+            self.refresh_gui()
+        self.addCleanup(restore_window)
+
+        gui.on_show(gui)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and not gui.is_maximized():
+            self.refresh_gui(0.02)
+        self.assertTrue(gui.is_maximized())
+        self.assertEqual(options.get('window_width'), width)
+        self.assertEqual(options.get('window_height'), height)
+        gui.unmaximize()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and (
+                gui.is_maximized() or gui.get_size() != (width, height) or
+                (options.get('window_width'), options.get('window_height')) != (width, height)):
+            self.refresh_gui(0.02)
+        self.assertFalse(gui.is_maximized())
+        alloc = gui.get_size()
+        minimum = gui.get_preferred_size()[0]
+        self.assertEqual(
+            (alloc.width, alloc.height), (width, height),
+            f'state={gui.get_window().get_state()}, '
+            f'minimum={(minimum.width, minimum.height)}, '
+            f'allocation={(gui.get_allocated_width(), gui.get_allocated_height())}')
+        self.assertEqual(options.get('window_width'), width)
+        self.assertEqual(options.get('window_height'), height)
+        if 'Wayland' not in type(screen.get_display()).__name__:
+            pos = gui.get_position()
+            self.assertEqual((pos.root_x, pos.root_y), (x, y))
+
     def test_refresh_supersedes_running_registration(self):
         """A new refresh stops the registration still running"""
         gui = self.get_window()
@@ -692,6 +1723,145 @@ class GUITestCase(common.BleachbitTestCase):
             gui.cb_refresh_operations()
             self.refresh_gui()
         refresh_rows.assert_called_once_with()
+
+    def test_refresh_disables_operations_until_registered(self):
+        """Preview and Clean wait for the cleaners to be registered again"""
+        gui = self.get_window()
+        gui.cb_refresh_operations()
+        self.assertFalse(gui.run_button_get_sensitive())
+        self.assertFalse(gui.preview_button.get_sensitive())
+        self.assertFalse(gui.stop_button.get_sensitive())
+        self.refresh_gui()
+        self.assertTrue(gui.run_button_get_sensitive())
+        self.assertFalse(gui.stop_button.get_sensitive())
+
+    def test_refresh_rows_sorts_once(self):
+        """refresh_rows() fills the store unsorted and leaves it sorted by id"""
+        cleaners = {}
+        for cleaner_id, label in (('Zulu', 'First'), ('alpha', 'Last')):
+            cleaner = Cleaner(cleaner_id, label)
+            cleaner.add_option('cache', 'Cache', 'Delete the cache')
+            cleaner.auto_hide_supported = False
+            cleaners[cleaner_id] = cleaner
+
+        # Other GUI tests replace the global cleaner registry, and auto-hide
+        # can leave only the system cleaner visible on a clean machine.
+        with mock.patch('bleachbit.GuiTreeModels.backends', cleaners):
+            # pylint: disable-next=possibly-used-before-assignment
+            tree = TreeInfoModel()
+            tree.refresh_rows()
+        model = tree.get_model()
+        self.assertEqual((3, Gtk.SortType.ASCENDING),
+                         model.get_sort_column_id())
+        self.assertEqual(['alpha', 'Zulu'], [row[2] for row in model])
+
+    def test_cleaner_tree_preserves_leading_dots_in_rtl(self):
+        """The renderer keeps a filename's dot on the left in RTL."""
+        self.addCleanup(Gtk.Widget.set_default_direction,
+                        Gtk.Widget.get_default_direction())
+        model = Gtk.TreeStore(str, bool, GObject.TYPE_PYOBJECT, str, str)
+        names = ('.angular', '.DS_Store', 'Backup files')
+        for name in names:
+            model.append(None, (name, False, name, '', ''))
+
+        for direction, prefix in ((Gtk.TextDirection.LTR, ''),
+                                  (Gtk.TextDirection.RTL, '\u200e')):
+            with self.subTest(direction=direction):
+                Gtk.Widget.set_default_direction(direction)
+                # pylint: disable-next=possibly-used-before-assignment
+                view = TreeDisplayModel().make_view(model, None, lambda *_: False)
+                self.addCleanup(view.destroy)
+                column = view.get_column(0)
+                renderer = column.get_cells()[0]
+                for row in model:
+                    name = row[0]
+                    column.cell_set_cell_data(model, row.iter, False, False)
+                    expected = prefix + name if name.startswith('.') else name
+                    self.assertEqual(renderer.get_property('text'), expected)
+                self.assertEqual(tuple(row[0] for row in model), names)
+
+    def test_refresh_waits_for_running_worker(self):
+        """A refresh asked for while a worker runs starts after it is done"""
+        gui = self.get_window()
+        self._setup_new_cleaner(gui)
+        operations = {self._NEW_CLEANER_ID: [self._NEW_OPTION_ID]}
+        with mock.patch.object(gui.tree_store, 'refresh_rows',
+                               wraps=gui.tree_store.refresh_rows) as refresh_rows:
+            gui.preview_or_run_operations(False, operations)
+            gui.cb_refresh_operations()
+            self.refresh_gui()
+        self.assertEqual(0, gui.worker.total_errors)
+        refresh_rows.assert_called_once_with()
+        self.assertTrue(gui.run_button_get_sensitive())
+
+    def test_refresh_waits_for_warning_dialog(self):
+        """A refresh asked for in a warning dialog starts after the toggle"""
+        gui = self.get_window()
+        model = Gtk.TreeStore(GObject.TYPE_STRING, GObject.TYPE_BOOLEAN,
+                              GObject.TYPE_PYOBJECT, GObject.TYPE_STRING,
+                              GObject.TYPE_STRING)
+        parent_iter = model.append(None, ("Warned", False, "warned", "", ""))
+        for option_id in ("plain", "risky", "after"):
+            model.append(parent_iter, (option_id, False, option_id, "", ""))
+
+        def refresh_and_confirm(*_args):
+            # e.g. a winapp2 download lands while the dialog is open
+            gui.cb_refresh_operations()
+            self.refresh_gui()
+            self.assertTrue(gui.run_button_get_sensitive())
+            return True, False
+
+        def warning(option_id):
+            return "Be careful." if option_id == "risky" else None
+
+        # pylint: disable-next=possibly-used-before-assignment
+        tdm = TreeDisplayModel()
+        with mock.patch.object(gui.tree_store, 'refresh_rows',
+                               wraps=gui.tree_store.refresh_rows) as refresh_rows:
+            with mock.patch('bleachbit.GuiTreeModels.options') as mock_options, \
+                    mock.patch('bleachbit.GuiTreeModels.backends',
+                               {"warned": mock.Mock(get_warning=warning)}), \
+                    mock.patch('bleachbit.GuiBasic.warning_confirm_dialog',
+                               side_effect=refresh_and_confirm):
+                mock_options.get.return_value = True  # expert_mode on
+                mock_options.get_warning_preference.return_value = False
+                tdm.col1_toggled_cb(None, "0", model, gui)
+            self.assertFalse(gui.run_button_get_sensitive())
+            self.refresh_gui()
+        refresh_rows.assert_called_once_with()
+        self.assertTrue(gui.run_button_get_sensitive())
+        self.assertEqual([True, True, True],
+                         [row[1] for row in model[parent_iter].iterchildren()])
+
+    def test_registration_done_leaves_running_worker_alone(self):
+        """Finishing a reload re-enables the window only when nothing runs"""
+        gui = self.get_window()
+        gui.set_sensitive(False)
+        self.addCleanup(gui.set_sensitive, True)
+        with mock.patch.object(gui, '_worker_source', 1):
+            gui.cb_register_cleaners_done()
+        self.assertFalse(gui.run_button_get_sensitive())
+        self.assertTrue(gui.stop_button.get_sensitive())
+
+        with mock.patch.object(gui.tree_store, 'refresh_rows',
+                               side_effect=RuntimeError), \
+                self.assertRaises(RuntimeError):
+            gui.cb_register_cleaners_done()
+        self.assertTrue(gui.run_button_get_sensitive())
+
+        def failing_register(*_args, **_kwargs):
+            yield True
+            raise RuntimeError('registration failed')
+
+        with mock.patch('bleachbit.GuiWindow.register_cleaners',
+                        side_effect=failing_register), \
+                common.capture_glib_exceptions() as glib_errors:
+            gui.cb_refresh_operations()
+            self.refresh_gui()
+        self.assertEqual([RuntimeError], [error[0] for error in glib_errors])
+        self.assertTrue(gui.run_button_get_sensitive())
+        self.assertFalse(gui.stop_button.get_sensitive())
+        self.assertFalse(gui.progressbar.get_visible())
 
     def test_run_operations(self):
         gui = self.get_window()
@@ -706,6 +1876,60 @@ class GUITestCase(common.BleachbitTestCase):
 
         self.refresh_gui()
         self.assertNotExists(file_to_clean)
+
+    def test_on_destroy_stops_running_worker(self):
+        """Closing the window stops the operation that is still running"""
+        gui = self.get_window()
+        file_to_clean = self._setup_new_cleaner(gui)
+        self.addCleanup(gui.set_sensitive, True)
+        operations = {self._NEW_CLEANER_ID: [self._NEW_OPTION_ID]}
+        with mock.patch.object(gui, 'worker_done') as worker_done:
+            gui.preview_or_run_operations(True, operations)
+            gui.on_destroy(gui)
+            self.refresh_gui()
+        worker_done.assert_not_called()
+        self.assertExists(file_to_clean)
+
+    def test_on_destroy_from_inside_worker_step(self):
+        """A stop from inside the step, as on Ctrl+C, still closes the worker"""
+        gui = self.get_window()
+        self.addCleanup(gui.set_sensitive, True)
+        closed = []
+
+        def run(_worker):
+            try:
+                yield True
+                gui.on_destroy(gui)
+                yield True
+            finally:
+                closed.append(True)
+
+        with mock.patch('bleachbit.Worker.Worker.run', run), \
+                common.capture_glib_exceptions() as glib_errors:
+            gui.preview_or_run_operations(False, {'system': ['tmp']})
+            self.refresh_gui()
+        self.assertEqual([], glib_errors)
+        self.assertIsNone(gui._worker_source)
+        self.assertEqual([True], closed)
+
+    def test_refresh_waits_for_worker_started_in_dialog(self):
+        """A worker started by the CleanerML dialog's loop delays the reload"""
+        gui = self.get_window()
+        gui.recognized_cleanerml = False
+        self.addCleanup(setattr, gui, 'recognized_cleanerml', True)
+        self.addCleanup(setattr, gui, '_refresh_pending', False)
+
+        def start_worker(_parent):
+            gui._worker_source = 1
+
+        with mock.patch('bleachbit.RecognizeCleanerML.RecognizeCleanerML',
+                        side_effect=start_worker), \
+                mock.patch('bleachbit.GuiWindow.register_cleaners') as register, \
+                mock.patch.object(gui, '_worker_source', None):
+            self.assertFalse(gui.cb_refresh_operations())
+            self.assertTrue(gui._refresh_pending)
+            self.assertTrue(gui.recognized_cleanerml)
+        register.assert_not_called()
 
     def test_cb_run_option(self):
         gui = self.get_window()
@@ -792,6 +2016,132 @@ class GUITestCase(common.BleachbitTestCase):
         self.assertFalse(model[parent_iter][1],
                          "Parent should remain unchecked when all children are blocked by expert mode")
 
+    def test_parent_unchecked_when_child_blocked_or_cancelled(self):
+        """A warning option that stays off leaves its cleaner unchecked"""
+
+        def blocked_warning(_option_id):
+            return "This option requires expert mode."
+
+        # Blocked without expert mode, then cancelled in the dialog
+        for expert_mode, answer in ((False, None), (True, (False, False))):
+            with self.subTest(expert_mode=expert_mode):
+                model = Gtk.TreeStore(
+                    GObject.TYPE_STRING,   # 0: name
+                    GObject.TYPE_BOOLEAN,  # 1: active
+                    GObject.TYPE_PYOBJECT,  # 2: id
+                    GObject.TYPE_STRING,   # 3: size
+                    GObject.TYPE_STRING,   # 4: icon
+                )
+                parent_iter = model.append(
+                    None, ("TestCleaner", False, "test_cleaner", "", ""))
+                model.append(
+                    parent_iter, ("Option1", False, "option1", "", ""))
+                # pylint: disable-next=possibly-used-before-assignment
+                tdm = TreeDisplayModel()
+                with mock.patch('bleachbit.GuiTreeModels.backends',
+                                {"test_cleaner": mock.Mock(get_warning=blocked_warning)}), \
+                        mock.patch('bleachbit.GuiTreeModels.options') as mock_options, \
+                        mock.patch('bleachbit.GuiBasic.warning_confirm_dialog',
+                                   return_value=answer):
+                    mock_options.get.return_value = expert_mode
+                    mock_options.get_warning_preference.return_value = False
+                    tdm.col1_toggled_cb(None, "0:0", model, None)
+                self.assertFalse(model[parent_iter][1])
+
+    def test_toggle_follows_option_when_tree_rebuilt_during_warning(self):
+        """A toggle confirmed after the tree was rebuilt checks that option"""
+        model = Gtk.TreeStore(
+            GObject.TYPE_STRING,   # 0: name
+            GObject.TYPE_BOOLEAN,  # 1: active
+            GObject.TYPE_PYOBJECT,  # 2: id
+            GObject.TYPE_STRING,   # 3: size
+            GObject.TYPE_STRING,   # 4: icon
+        )
+
+        def fill(cleaners):
+            model.clear()
+            for cleaner_id, option_ids in cleaners:
+                parent_iter = model.append(
+                    None, (cleaner_id, False, cleaner_id, "", ""))
+                for option_id in option_ids:
+                    model.append(
+                        parent_iter, (option_id, False, option_id, "", ""))
+
+        fill([("aaa", ["a1"]), ("warned", ["plain", "risky"])])
+
+        def rebuild_and_confirm(*_args):
+            # New rows now sort before the clicked one
+            fill([("aaa", ["a1"]), ("added", ["x1", "x2"]),
+                  ("warned", ["plain", "risky"])])
+            return True, False
+
+        def warning(option_id):
+            return "Be careful." if option_id == "risky" else None
+
+        # pylint: disable-next=possibly-used-before-assignment
+        tdm = TreeDisplayModel()
+        with mock.patch('bleachbit.GuiTreeModels.backends',
+                        {"warned": mock.Mock(get_warning=warning)}), \
+                mock.patch('bleachbit.GuiTreeModels.options') as mock_options, \
+                mock.patch('bleachbit.GuiBasic.warning_confirm_dialog',
+                           side_effect=rebuild_and_confirm):
+            mock_options.get.return_value = True  # expert_mode on
+            mock_options.get_warning_preference.return_value = False
+            tdm.col1_toggled_cb(None, "1:1", model, None)
+
+        checked = [row[2] for row in model if row[1]]
+        checked += [child[2] for row in model
+                    for child in row.iterchildren() if child[1]]
+        self.assertEqual(["warned", "risky"], checked)
+
+    def test_cascade_survives_tree_change_during_warning(self):
+        """Enabling a cleaner checks every option after a warning dialog"""
+        model = Gtk.TreeStore(GObject.TYPE_STRING, GObject.TYPE_BOOLEAN,
+                              GObject.TYPE_PYOBJECT, GObject.TYPE_STRING,
+                              GObject.TYPE_STRING)
+        option_ids = ["cache", "history", "password", "session", "vacuum"]
+
+        def fill(checked):
+            model.clear()
+            parent_iter = model.append(
+                None, ("Chromium", "chromium" in checked, "chromium", "", ""))
+            for option_id in option_ids:
+                model.append(parent_iter, (option_id, option_id in checked,
+                                           option_id, "", ""))
+
+        def rebuild(*_args):
+            # Like refresh_rows(), which restores the saved states
+            checked = {row[2] for row in model if row[1]}
+            checked.update(row[2] for row in model[0].iterchildren() if row[1])
+            fill(checked)
+            return True, False
+
+        def resort(*_args):
+            model.swap(model.get_iter("0:2"), model.get_iter("0:4"))
+            return True, False
+
+        def warning(option_id):
+            return "Be careful." if option_id == "password" else None
+
+        # pylint: disable-next=possibly-used-before-assignment
+        tdm = TreeDisplayModel()
+        with mock.patch('bleachbit.GuiTreeModels.options') as mock_options, \
+                mock.patch('bleachbit.GuiTreeModels.backends',
+                           {"chromium": mock.Mock(get_warning=warning)}), \
+                mock.patch('bleachbit.GuiBasic.warning_confirm_dialog',
+                           side_effect=rebuild) as dialog:
+            mock_options.get.return_value = True  # expert_mode on
+            mock_options.get_warning_preference.return_value = False
+            for change in (rebuild, resort):
+                with self.subTest(change=change.__name__):
+                    fill(set())
+                    dialog.side_effect = change
+                    tdm.col1_toggled_cb(None, "0", model, None)
+                    self.assertTrue(model[0][1])
+                    unchecked = [row[2] for row in model[0].iterchildren()
+                                 if not row[1]]
+                    self.assertEqual([], unchecked)
+
     def test_on_quit_commits_pending_options(self):
         """Regression test: quitting via on_quit() (Ctrl+Q/Ctrl+W, and
         Cmd+Q on macOS) must flush pending option changes to disk, the
@@ -819,3 +2169,41 @@ class GUITestCase(common.BleachbitTestCase):
 
         mock_commit.assert_called_once()
         mock_destroy.assert_called_once()
+
+    def test_invalid_geometry_in_config(self):
+        """A corrupt window position is dropped before the window is shown"""
+        from bleachbit.GuiWindow import GUI
+        # set(), not an override: the per-test reload reverts it
+        options.set('remember_geometry', True)
+        options.config.set('bleachbit', 'window_x', 'abc')
+        for key in ('window_y', 'window_width', 'window_height'):
+            options.config.set('bleachbit', key, '100')
+        with common.capture_glib_exceptions() as glib_errors, \
+                self.assertLogs('bleachbit.GUI', level='ERROR') as removed:
+            window = GUI(application=self.app, title='test', auto_exit=False)
+            self.refresh_gui()
+            window.destroy()
+            self.refresh_gui()
+        self.assertEqual(glib_errors, [])
+        # The geometry is saved again on destroy, so check the removal itself
+        self.assertEqual([r.args['options'] for r in removed.records],
+                         ['window_x'])
+        self.assertNotEqual(
+            options.config.get('bleachbit', 'window_x', fallback=None), 'abc')
+
+    def test_ctrl_c_while_window_is_built(self):
+        """Ctrl+C during GUI() destroys the window without showing it"""
+        window = self.app._window
+        half_built = mock.Mock()
+        self.app._window = None
+        try:
+            with mock.patch('bleachbit.GuiApplication.GUI',
+                            side_effect=lambda **_kw: self.app.quit()), \
+                    mock.patch('bleachbit.GuiApplication.Gtk.Application.quit') as mock_quit, \
+                    mock.patch.object(self.app, 'get_windows', return_value=[half_built]):
+                self.app.do_activate()
+            self.assertIsNone(self.app._window)
+        finally:
+            self.app._window = window
+        mock_quit.assert_called_once_with(self.app)
+        half_built.destroy.assert_called_once_with()

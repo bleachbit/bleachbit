@@ -6,17 +6,18 @@
 
 import glob
 import os
+import stat
 import sys
 
 import bleachbit
-from bleachbit import APP_NAME, Cleaner, GuiBasic, appicon_path, portable_mode, IS_WINDOWS
+from bleachbit import APP_NAME, Cleaner, FileUtilities, GuiBasic, appicon_path, portable_mode, IS_WINDOWS
 from bleachbit.Cleaner import backends
 from bleachbit.GtkShim import (
     GLib, Gdk, Gio, Gtk,
     require_gtk,
 )
 from bleachbit.GUI import logger
-from bleachbit.GuiUtil import get_clipboard_paths
+from bleachbit.GuiUtil import apply_dark_mode, get_clipboard_paths
 from bleachbit.GuiWindow import GUI
 from bleachbit.Language import get_text as _, get_active_language_code
 from bleachbit.Options import options
@@ -39,6 +40,35 @@ if IS_WINDOWS:
 bleachbit.log_startup_time('GuiApplication imported')
 
 
+def _protect_settings_links():
+    """Return whether the settings directory link should not be followed."""
+    if IS_WINDOWS:
+        # Treat unknown launches conservatively, but keep same-account UAC behavior.
+        return bool(Windows.shell.IsUserAnAdmin()) and \
+            Windows.uac_account_changed() is not False
+    return os.geteuid() == 0
+
+
+def _is_settings_link(path):
+    """Recognize directory links, including Windows junctions."""
+    # pylint: disable-next=protected-access
+    return stat.S_ISLNK(FileUtilities._file_type(path) or 0)
+
+
+def _settings_paths(path):
+    """Return path, or the entries in it if it links to a directory
+
+    The user's own link is followed and kept for init_configuration().
+    A protected link is not followed.
+    """
+    if _is_settings_link(path) and not _protect_settings_links() and os.path.isdir(path):
+        try:
+            return [os.path.join(path, name) for name in os.listdir(path)]
+        except OSError:
+            return []
+    return [path]
+
+
 class Bleachbit(Gtk.Application):
     _window = None
     _shred_paths = None
@@ -54,9 +84,22 @@ class Bleachbit(Gtk.Application):
             application_id_suffix += xdist_worker
         application_id = '{}{}'.format(
             'org.gnome.Bleachbit', application_id_suffix)
+        flags = Gio.ApplicationFlags.FLAGS_NONE
+        if shred_paths:
+            # The paths would never reach an already running instance
+            flags |= Gio.ApplicationFlags.NON_UNIQUE
+        if IS_WINDOWS:
+            if Windows.shell.IsUserAnAdmin():
+                # The session bus is shared with unelevated processes:
+                # NON_UNIQUE drops only the well-known name, so keep the
+                # elevated instance off the bus altogether
+                flags |= Gio.ApplicationFlags.NON_UNIQUE
+                os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
         Gtk.Application.__init__(
-            self, application_id=application_id, flags=Gio.ApplicationFlags.FLAGS_NONE)
+            self, application_id=application_id, flags=flags)
         GLib.set_prgname('org.bleachbit.BleachBit')
+        # Before any widget exists, so nothing gets styled twice
+        apply_dark_mode(options.get('dark_mode'))
 
         self._font_check_prompt_scheduled = False
 
@@ -72,11 +115,16 @@ class Bleachbit(Gtk.Application):
             # clean up nonce files https://github.com/bleachbit/bleachbit/issues/858
             import atexit
             atexit.register(Windows.cleanup_nonce)
+            # atexit runs last in, first out
+            atexit.register(bleachbit.log_startup_time,
+                            'nonce cleanup started')
         bleachbit.log_startup_time('application created')
 
     def run(self, *args, **kwargs):
         """Run the GTK application."""
-        return Gtk.Application.run(self, *args, **kwargs)
+        rc = Gtk.Application.run(self, *args, **kwargs)
+        bleachbit.log_startup_time('main loop exited')
+        return rc
 
     def _init_windows_misc(self, auto_exit, shred_paths, uac):
         application_id_suffix = ''
@@ -186,23 +234,41 @@ class Bleachbit(Gtk.Application):
 
     def cb_shred_quit(self, action, param):
         """Shred settings (for privacy reasons) and quit"""
+        if IS_WINDOWS and _protect_settings_links():
+            settings_dirs = [bleachbit.options_dir]
+            if portable_mode:
+                settings_dirs.append(bleachbit.personal_cleaners_dir)
+            for path in settings_dirs:
+                if _is_settings_link(path):
+                    self._window.show_infobar(
+                        # TRANSLATORS: "Shred" means securely delete. %s is the
+                        # path of a symbolic link or Windows junction.
+                        _("Skipped shredding the settings because this "
+                          "path is a folder link: %s\n"
+                          "Restart BleachBit without administrator privileges and try again.")
+                        % path)
+                    return
+
         # build a list of paths to delete
         paths = []
         if IS_WINDOWS and portable_mode:
             # in portable mode on Windows, the options directory includes
             # executables
             paths.append(bleachbit.options_file)
+            for f in glob.glob(glob.escape(bleachbit.options_file) + '.bad*'):
+                paths.append(f)
+            # left behind if a save was interrupted
+            for f in glob.glob(glob.escape(bleachbit.options_file) + '.*.tmp'):
+                paths.append(f)
             if os.path.isdir(bleachbit.personal_cleaners_dir):
-                paths.append(bleachbit.personal_cleaners_dir)
+                paths.extend(_settings_paths(bleachbit.personal_cleaners_dir))
             for f in glob.glob(os.path.join(bleachbit.options_dir, "*.bz2")):
                 paths.append(f)
         else:
-            paths.append(bleachbit.options_dir)
+            paths.extend(_settings_paths(bleachbit.options_dir))
 
-        # prompt the user to confirm
         if not GUI.shred_paths(self._window, paths, shred_settings=True):
-            logger.debug('user aborted shred')
-            # aborted
+            logger.debug('Settings shred did not start')
             return
 
         # Quit the application through the idle loop to allow the worker
@@ -227,6 +293,8 @@ class Bleachbit(Gtk.Application):
                                       stock_button=button_label)
         if not path:
             # user cancelled
+            return
+        if self._window.refuse_if_busy():
             return
 
         backends['_gui'] = Cleaner.create_wipe_empty_space_cleaner(path)
@@ -276,16 +344,39 @@ class Bleachbit(Gtk.Application):
         dialog.destroy()
 
     def do_startup(self):
+        bleachbit.log_startup_time('startup signal')
         Gtk.Application.do_startup(self)
         bleachbit.log_startup_time('GTK startup done')
         self.build_app_menu()
+        if IS_WINDOWS:
+            # GTK initialized before the saved language was applied. Windows
+            # can resolve its direction even when GTK's catalogs are missing.
+            direction = (Gtk.TextDirection.RTL
+                         if Windows.is_locale_rtl(get_active_language_code())
+                         else Gtk.TextDirection.LTR)
+            Gtk.Widget.set_default_direction(direction)
         bleachbit.log_startup_time('app menu built')
 
     def quit(self, _action=None, _param=None, init_configuration=False):
+        if self._window is None:
+            # Ctrl+C while GUI() runs. Raising stops it before show_all(),
+            # quit() covers a raise swallowed by a GTK callback
+            Gtk.Application.quit(self)
+            raise KeyboardInterrupt
+        bleachbit.log_startup_time('quit requested')
         if init_configuration:
-            # After "shred settings and quit", rebuild the minimal configuration.
-            # which is important for portable mode.
-            bleachbit.Options.init_configuration()
+            # Rebuild the minimal configuration, especially for portable mode.
+            try:
+                if (IS_WINDOWS and _is_settings_link(bleachbit.options_dir)
+                        and _protect_settings_links()):
+                    logger.warning(
+                        'Skipping configuration rebuild through a linked settings directory: %s',
+                        bleachbit.options_dir)
+                else:
+                    bleachbit.Options.init_configuration()
+            except Exception:
+                logger.exception(
+                    'Could not rebuild configuration after shredding settings')
         else:
             # Flush any pending preference changes immediately instead of
             # relying on the delayed background timer (FLUSH_DELAY_SECS),
@@ -294,6 +385,7 @@ class Bleachbit(Gtk.Application):
             # app within a few seconds).
             options.commit()
         self._window.destroy()
+        bleachbit.log_startup_time('window destroyed')
 
     def get_system_information_dialog(self):
         """Show system information dialog"""
@@ -342,13 +434,22 @@ class Bleachbit(Gtk.Application):
         dialog.destroy()
 
     def do_activate(self):
-        if not self._window:
-            self._window = GUI(
-                application=self, title=APP_NAME, auto_exit=self._auto_exit)
+        is_first_activation = not self._window
+        if is_first_activation:
+            try:
+                self._window = GUI(
+                    application=self, title=APP_NAME, auto_exit=self._auto_exit)
+            except KeyboardInterrupt:
+                # The half-built window is already in the app's list
+                for window in self.get_windows():
+                    window.destroy()
+                return
         self._window.present()
         if self._shred_paths:
-            GLib.idle_add(GUI.shred_paths, self._window,
-                          self._shred_paths, priority=GLib.PRIORITY_LOW)
+            # A later activation must not shred the same paths again
+            if is_first_activation:
+                GLib.idle_add(GUI.shred_paths, self._window,
+                              self._shred_paths, priority=GLib.PRIORITY_LOW)
             # When we shred paths and auto exit with the Windows Explorer context menu command we close the
             # application in GUI.shred_paths, because if it is closed from here there are problems.
             # Most probably this is something related with how GTK handles idle quit calls.
@@ -360,6 +461,9 @@ class Bleachbit(Gtk.Application):
             # Check for orphaned wipe files from interrupted operations
             GLib.idle_add(self._window.check_orphaned_wipe_files,
                           priority=GLib.PRIORITY_LOW)
+            if IS_WINDOWS:
+                GLib.idle_add(self._window.check_appdata_permissions,
+                              priority=GLib.PRIORITY_LOW)
 
         self._maybe_prompt_font_check()
 

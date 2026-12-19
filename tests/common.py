@@ -13,11 +13,14 @@ Common code for unit tests
 # pylint: disable=protected-access
 
 import contextlib
+import http.server
 import os
 import re
 import shutil
+import socketserver
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import warnings
@@ -54,6 +57,8 @@ except ImportError:  # pytest is optional for plain unittest discovery
             pass
     pytest = _PytestShim()
 
+from tests.sandbox import make_sandbox
+
 import bleachbit
 from bleachbit import logger
 
@@ -62,16 +67,18 @@ from bleachbit.Bootstrap import bootstrap
 from bleachbit.GtkShim import ignore_pygobject_asyncio_warnings
 from bleachbit.FileUtilities import (
     children_in_directory,
+    close_delete_parent_lock,
     extended_path,
     get_filesystem_type,
     is_hard_link,
     is_normal_directory,
 )
-from bleachbit.General import gc_collect, sudo_mode
+from bleachbit.General import gc_collect
 
 if bleachbit.IS_WINDOWS:
     import winreg
     import win32gui
+    import win32process
     # pylint: disable-next=ungrouped-imports
     from bleachbit import Windows
 
@@ -237,7 +244,7 @@ class BleachbitTestCase(unittest.TestCase):
         bootstrap()
         warnings.simplefilter("error")
         cls._install_py314_asyncio_filters()
-        cls.tempdir = tempfile.mkdtemp(prefix=cls.__name__)
+        cls.tempdir = make_sandbox(cls.__name__)
         if 'BLEACHBIT_TEST_OPTIONS_DIR' not in os.environ:
             cls._patch_options_paths()
         bleachbit.Options.options.reset_overrides()
@@ -287,6 +294,7 @@ class BleachbitTestCase(unittest.TestCase):
         # tempdir while rmtree is mid-way through deleting it.
         bleachbit.Options.options.cancel_pending_flush()
         gc_collect()
+        close_delete_parent_lock()
         # Stop patching the options paths before rmtree to avoid a
         # potential flush into cls.tempdir while rmtree() is running
         # to avoid OSError [Errno 66] Directory not empty.
@@ -355,6 +363,8 @@ class BleachbitTestCase(unittest.TestCase):
         # WinError 32 in rmtree() in tearDownClass.
         basedir = os.path.join(os.path.dirname(__file__), '..')
         os.chdir(basedir)
+        # delete() keeps a lock on the last parent dir, blocking its removal
+        close_delete_parent_lock()
         # Cancel first: a deferred flush holds bleachbit.ini open, which
         # fails the remove below with WinError 32. Cancelling takes the
         # flush lock, so it also waits out a flush already running.
@@ -594,9 +604,22 @@ def get_env(key):
     return os.environ[key]
 
 
+def disk_size(path):
+    """Size getsize() should report: allocated blocks on POSIX, length on Windows
+
+    A tiny file has no blocks on some file systems (WSL 1 on NTFS), so
+    tests must not assume one 4096-byte block.
+    """
+    if bleachbit.IS_POSIX:
+        return os.lstat(path).st_blocks * 512
+    return os.path.getsize(path)
+
+
 def have_root():
     """Return true if we have root privileges on POSIX systems"""
-    return sudo_mode() or os.getuid() == 0
+    if not bleachbit.IS_POSIX:
+        return False
+    return os.getuid() == 0
 
 
 def put_env(key, val):
@@ -609,6 +632,61 @@ def put_env(key, val):
             del os.environ[key]
     else:
         os.environ[key] = val
+
+
+def skipIfMac(f):
+    """Skip unit test if running on macOS"""
+    return unittest.skipIf(bleachbit.IS_MAC, 'running on macOS')(f)
+
+
+class StatusCodeHandler(http.server.BaseHTTPRequestHandler):
+    """Reply with the HTTP status code named in the request path.
+
+    A request for /status/404 responds with 404. Serving the codes
+    locally keeps the tests off external services.
+    """
+
+    # do_GET is the handler name required by http.server
+    # pylint: disable-next=invalid-name
+    def do_GET(self):
+        try:
+            status_code = int(self.path.rsplit('/', 1)[-1])
+        except ValueError:
+            status_code = 400
+        body = b'BleachBit test server\n'
+        self.send_response(status_code)
+        self.send_header('Content-Type', 'text/plain')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        """Silence the default per-request logging to stderr."""
+
+
+class LocalHTTPServer(http.server.ThreadingHTTPServer):
+    """Threading HTTP server that skips the reverse DNS lookup."""
+
+    def server_bind(self):
+        # HTTPServer.server_bind() calls socket.getfqdn(), a reverse DNS
+        # lookup that can stall on the macOS CI runner
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+@contextlib.contextmanager
+def status_server():
+    """Serve /status/<code> on 127.0.0.1 and yield its URL template"""
+    httpd = LocalHTTPServer(('127.0.0.1', 0), StatusCodeHandler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = httpd.server_address[:2]
+        yield f'http://{host}:{port}/status/{{}}'
+    finally:
+        httpd.shutdown()
+        thread.join(timeout=5)
+        httpd.server_close()
 
 
 def skipIfWindows(f):
@@ -719,9 +797,9 @@ def get_winregistry_value(key, subkey):
         return None
 
 
-def get_opened_windows_titles():
+def get_opened_windows_titles(pid=None):
     """
-    Get the titles of all opened windows.
+    Get the titles of visible windows, optionally limited to a process ID.
 
     Returns:
         list: A list of window titles.
@@ -732,6 +810,11 @@ def get_opened_windows_titles():
         # pylint: disable-next=possibly-used-before-assignment
         text = win32gui.GetWindowText(hwnd)
         if win32gui.IsWindowVisible(hwnd) and text:
+            if pid is not None:
+                # pylint: disable-next=possibly-used-before-assignment
+                _, window_pid = win32process.GetWindowThreadProcessId(hwnd)
+                if window_pid != pid:
+                    return
             opened_windows_titles.append(text)
 
     win32gui.EnumWindows(enumerate_opened_windows_titles, None)

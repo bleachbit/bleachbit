@@ -7,9 +7,9 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-29 10:27-0600\n"
-"PO-Revision-Date: 2026-09-25 16:06+0000\n"
-"Last-Translator: \"Vasilis K.\" <skyhirules@gmail.com>\n"
+"POT-Creation-Date: 2026-12-17 22:48-0700\n"
+"PO-Revision-Date: 2026-11-14 07:50+0000\n"
+"Last-Translator: \"Vasilis K.\" <skyhi@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Greek <https://hosted.weblate.org/projects/bleachbit/main/el/"
 ">\n"
 "Language: el\n"
@@ -17,9 +17,10 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.10.dev0\n"
+"X-Generator: Weblate 2026.12.dev0\n"
 "X-Launchpad-Export-Date: 2021-06-15 14:28+0000\n"
 
+#. Cleaner description: the category of application.
 #: ../cleaners/realplayer.xml ../cleaners/windows_media_player.xml
 #: ../cleaners/audacious.xml ../cleaners/exaile.xml ../cleaners/winamp.xml
 #: ../cleaners/vlc.xml
@@ -29,27 +30,30 @@ msgstr "Αναπαραγωγέας πολυμέσων"
 #. TRANSLATORS: Sidebar label for the page managing browser cookies in
 #. the Preferences dialog.
 #: ../cleaners/realplayer.xml ../cleaners/librewolf.xml ../cleaners/vivaldi.xml
-#: ../cleaners/safari.xml ../cleaners/safari_windows.xml
+#: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/safari_windows.xml
 #: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
 #: ../cleaners/konqueror.xml ../cleaners/silverlight.xml
 #: ../cleaners/chromium.xml ../cleaners/slack.xml ../cleaners/thunderbird.xml
 #: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/liferea.xml
 #: ../cleaners/brave.xml ../cleaners/seamonkey.xml ../cleaners/flash.xml
-#: ../cleaners/google_chrome.xml ../cleaners/internet_explorer.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../cleaners/google_chrome.xml ../cleaners/teamviewer.xml
+#: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
 #: ../bleachbit/GuiPreferences.py
 msgid "Cookies"
 msgstr "Cookies"
 
+#. Description of the Cookies cleaning option.
 #: ../cleaners/realplayer.xml ../cleaners/librewolf.xml ../cleaners/vivaldi.xml
-#: ../cleaners/safari.xml ../cleaners/safari_windows.xml
+#: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/safari_windows.xml
 #: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
 #: ../cleaners/konqueror.xml ../cleaners/silverlight.xml
 #: ../cleaners/chromium.xml ../cleaners/slack.xml ../cleaners/thunderbird.xml
 #: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/liferea.xml
 #: ../cleaners/brave.xml ../cleaners/seamonkey.xml ../cleaners/flash.xml
-#: ../cleaners/google_chrome.xml ../cleaners/internet_explorer.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../cleaners/google_chrome.xml ../cleaners/teamviewer.xml
+#: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
 msgid ""
 "Delete cookies, which store login information, website preferences, and "
 "tracking identifiers"
@@ -57,20 +61,23 @@ msgstr ""
 "Διαγραφή των cookies που αποθηκεύουν πληροφορίες σύνδεσης, προτιμήσεις "
 "ιστοτόπων και αναγνωριστικά παρακολούθησης"
 
+#. Name of a cleaning option for usage history.
 #: ../cleaners/realplayer.xml ../cleaners/zsh.xml ../cleaners/bash.xml
-#: ../cleaners/elinks.xml ../cleaners/vivaldi.xml ../cleaners/easytag.xml
-#: ../cleaners/safari.xml ../cleaners/safari_windows.xml ../cleaners/fish.xml
-#: ../cleaners/chromium.xml ../cleaners/sqlite3.xml
-#: ../cleaners/windows_defender.xml ../cleaners/slack.xml ../cleaners/brave.xml
-#: ../cleaners/nautilus.xml ../cleaners/links2.xml ../cleaners/d4x.xml
-#: ../cleaners/libreoffice.xml ../cleaners/seamonkey.xml
-#: ../cleaners/google_chrome.xml ../cleaners/mc.xml ../cleaners/tortoisesvn.xml
-#: ../cleaners/internet_explorer.xml ../cleaners/winrar.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/python.xml ../cleaners/vim.xml
-#: ../cleaners/opera.xml ../cleaners/discord.xml ../cleaners/octave.xml
+#: ../cleaners/elinks.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/easytag.xml ../cleaners/safari.xml
+#: ../cleaners/safari_windows.xml ../cleaners/fish.xml ../cleaners/chromium.xml
+#: ../cleaners/sqlite3.xml ../cleaners/windows_defender.xml
+#: ../cleaners/slack.xml ../cleaners/brave.xml ../cleaners/nautilus.xml
+#: ../cleaners/links2.xml ../cleaners/d4x.xml ../cleaners/libreoffice.xml
+#: ../cleaners/seamonkey.xml ../cleaners/google_chrome.xml ../cleaners/mc.xml
+#: ../cleaners/tortoisesvn.xml ../cleaners/internet_explorer.xml
+#: ../cleaners/winrar.xml ../cleaners/microsoft_edge.xml ../cleaners/python.xml
+#: ../cleaners/vim.xml ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../cleaners/octave.xml
 msgid "History"
 msgstr "Ιστορικό"
 
+#. Description of the History cleaning option.
 #: ../cleaners/realplayer.xml ../cleaners/easytag.xml ../cleaners/filezilla.xml
 #: ../cleaners/gnome.xml ../cleaners/windows_defender.xml
 #: ../cleaners/nautilus.xml ../cleaners/links2.xml ../cleaners/d4x.xml
@@ -86,11 +93,11 @@ msgstr "Διαγραφή του ιστορικού χρήσης"
 #: ../cleaners/warzone2100.xml ../cleaners/gpodder.xml ../cleaners/exaile.xml
 #: ../cleaners/windows_defender.xml ../cleaners/smartftp.xml
 #: ../cleaners/docker.xml ../cleaners/android_studio.xml ../cleaners/vscode.xml
-#: ../cleaners/hippo_opensim_viewer.xml ../cleaners/claude.xml
-#: ../cleaners/zoom.xml ../cleaners/profanity.xml ../cleaners/teamviewer.xml
-#: ../cleaners/internet_explorer.xml ../cleaners/screenlets.xml
-#: ../cleaners/gftp.xml ../cleaners/amule.xml ../cleaners/vuze.xml
-#: ../bleachbit/Cleaner.py
+#: ../cleaners/hippo_opensim_viewer.xml ../cleaners/adobe_reader.xml
+#: ../cleaners/claude.xml ../cleaners/zoom.xml ../cleaners/profanity.xml
+#: ../cleaners/teamviewer.xml ../cleaners/internet_explorer.xml
+#: ../cleaners/screenlets.xml ../cleaners/gftp.xml ../cleaners/amule.xml
+#: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Logs"
 msgstr "Αρχεία καταγραφής"
 
@@ -100,11 +107,11 @@ msgstr "Αρχεία καταγραφής"
 #: ../cleaners/gpodder.xml ../cleaners/exaile.xml
 #: ../cleaners/windows_defender.xml ../cleaners/smartftp.xml
 #: ../cleaners/docker.xml ../cleaners/android_studio.xml ../cleaners/vscode.xml
-#: ../cleaners/hippo_opensim_viewer.xml ../cleaners/claude.xml
-#: ../cleaners/zoom.xml ../cleaners/profanity.xml ../cleaners/teamviewer.xml
-#: ../cleaners/internet_explorer.xml ../cleaners/screenlets.xml
-#: ../cleaners/gftp.xml ../cleaners/amule.xml ../cleaners/vuze.xml
-#: ../bleachbit/Cleaner.py
+#: ../cleaners/hippo_opensim_viewer.xml ../cleaners/adobe_reader.xml
+#: ../cleaners/claude.xml ../cleaners/zoom.xml ../cleaners/profanity.xml
+#: ../cleaners/teamviewer.xml ../cleaners/internet_explorer.xml
+#: ../cleaners/screenlets.xml ../cleaners/gftp.xml ../cleaners/amule.xml
+#: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Delete the logs"
 msgstr "Διαγραφή των αρχείων καταγραφής"
 
@@ -116,32 +123,34 @@ msgstr "Προβολέας πολυμέσων"
 #. TRANSLATORS: Name of a cleaning option. Cache is a noun.
 #: ../cleaners/xine.xml ../cleaners/miro.xml ../cleaners/amsn.xml
 #: ../cleaners/librewolf.xml ../cleaners/openoffice.xml
-#: ../cleaners/rhythmbox.xml ../cleaners/beagle.xml
-#: ../cleaners/windows_media_player.xml ../cleaners/audacious.xml
-#: ../cleaners/vivaldi.xml ../cleaners/yahoo_messenger.xml
-#: ../cleaners/pidgin.xml ../cleaners/secondlife_viewer.xml
-#: ../cleaners/safari.xml ../cleaners/safari_windows.xml
-#: ../cleaners/waterfox.xml ../cleaners/emesene.xml ../cleaners/nexuiz.xml
-#: ../cleaners/java.xml ../cleaners/epiphany.xml ../cleaners/gpodder.xml
-#: ../cleaners/geary.xml ../cleaners/zen.xml ../cleaners/thumbnails.xml
-#: ../cleaners/exaile.xml ../cleaners/chromium.xml ../cleaners/slack.xml
-#: ../cleaners/smartftp.xml ../cleaners/thunderbird.xml ../cleaners/docker.xml
-#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/liferea.xml
-#: ../cleaners/vscode.xml ../cleaners/hippo_opensim_viewer.xml
+#: ../cleaners/rhythmbox.xml ../cleaners/chatgpt_classic.xml
+#: ../cleaners/beagle.xml ../cleaners/windows_media_player.xml
+#: ../cleaners/audacious.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
+#: ../cleaners/secondlife_viewer.xml ../cleaners/safari.xml
+#: ../cleaners/safari_windows.xml ../cleaners/waterfox.xml
+#: ../cleaners/emesene.xml ../cleaners/nexuiz.xml ../cleaners/java.xml
+#: ../cleaners/epiphany.xml ../cleaners/gpodder.xml ../cleaners/geary.xml
+#: ../cleaners/zen.xml ../cleaners/thumbnails.xml ../cleaners/exaile.xml
+#: ../cleaners/chromium.xml ../cleaners/slack.xml ../cleaners/smartftp.xml
+#: ../cleaners/thunderbird.xml ../cleaners/docker.xml ../cleaners/palemoon.xml
+#: ../cleaners/firefox.xml ../cleaners/liferea.xml ../cleaners/vscode.xml
+#: ../cleaners/gimp.xml ../cleaners/hippo_opensim_viewer.xml
 #: ../cleaners/adobe_reader.xml ../cleaners/brave.xml ../cleaners/claude.xml
 #: ../cleaners/zoom.xml ../cleaners/evolution.xml ../cleaners/seamonkey.xml
-#: ../cleaners/flash.xml ../cleaners/google_chrome.xml
-#: ../cleaners/tremulous.xml ../cleaners/internet_explorer.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/gftp.xml ../cleaners/kde.xml
-#: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
-#: ../bleachbit/Cleaner.py
+#: ../cleaners/chatgpt.xml ../cleaners/flash.xml ../cleaners/google_chrome.xml
+#: ../cleaners/tremulous.xml ../cleaners/teamviewer.xml
+#: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/gftp.xml ../cleaners/kde.xml ../cleaners/vuze.xml
+#: ../cleaners/opera.xml ../cleaners/discord.xml ../bleachbit/Cleaner.py
 msgid "Cache"
 msgstr "Προσωρινή μνήμη"
 
 #. TRANSLATORS: The description of what certain cleaning options do.
 #: ../cleaners/xine.xml ../cleaners/dnf.xml ../cleaners/miro.xml
 #: ../cleaners/amsn.xml ../cleaners/librewolf.xml ../cleaners/openoffice.xml
-#: ../cleaners/rhythmbox.xml ../cleaners/beagle.xml ../cleaners/yum.xml
+#: ../cleaners/rhythmbox.xml ../cleaners/chatgpt_classic.xml
+#: ../cleaners/beagle.xml ../cleaners/yum.xml
 #: ../cleaners/windows_media_player.xml ../cleaners/audacious.xml
 #: ../cleaners/yahoo_messenger.xml ../cleaners/pidgin.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/pacman.xml
@@ -151,14 +160,16 @@ msgstr "Προσωρινή μνήμη"
 #: ../cleaners/windows_explorer.xml ../cleaners/smartftp.xml
 #: ../cleaners/apt.xml ../cleaners/docker.xml ../cleaners/palemoon.xml
 #: ../cleaners/android_studio.xml ../cleaners/firefox.xml
-#: ../cleaners/liferea.xml ../cleaners/vscode.xml
+#: ../cleaners/liferea.xml ../cleaners/vscode.xml ../cleaners/gimp.xml
 #: ../cleaners/hippo_opensim_viewer.xml ../cleaners/adobe_reader.xml
 #: ../cleaners/claude.xml ../cleaners/zoom.xml ../cleaners/evolution.xml
-#: ../cleaners/flash.xml ../cleaners/internet_explorer.xml ../cleaners/gftp.xml
-#: ../cleaners/kde.xml ../cleaners/vuze.xml ../bleachbit/Cleaner.py
+#: ../cleaners/chatgpt.xml ../cleaners/flash.xml ../cleaners/teamviewer.xml
+#: ../cleaners/internet_explorer.xml ../cleaners/gftp.xml ../cleaners/kde.xml
+#: ../cleaners/vuze.xml ../bleachbit/Cleaner.py
 msgid "Delete the cache"
 msgstr "Διαγραφή της προσωρινής μνήμης"
 
+#. Name of a cleaning option: the list of most recently used items, often the last opened files.
 #: ../cleaners/paint.xml ../cleaners/openoffice.xml
 #: ../cleaners/microsoft_office.xml ../cleaners/windows_media_player.xml
 #: ../cleaners/wordpad.xml ../cleaners/audacious.xml ../cleaners/filezilla.xml
@@ -168,6 +179,7 @@ msgstr "Διαγραφή της προσωρινής μνήμης"
 msgid "Most recently used"
 msgstr "Τα πιο πρόσφατα χρησιμοποιημένα"
 
+#. Description of the Most recently used cleaning option.
 #: ../cleaners/paint.xml ../cleaners/microsoft_office.xml
 #: ../cleaners/windows_media_player.xml ../cleaners/wordpad.xml
 #: ../cleaners/windows_explorer.xml ../cleaners/smartftp.xml
@@ -212,8 +224,9 @@ msgstr "Αρχεία καταγραφής συνομιλίας"
 msgid "Delete the chat logs"
 msgstr "Διαγραφή των αρχείων καταγραφής συνομιλιών"
 
+#. Cleaner description: the category of application.
 #: ../cleaners/librewolf.xml ../cleaners/elinks.xml ../cleaners/vivaldi.xml
-#: ../cleaners/safari.xml ../cleaners/safari_windows.xml
+#: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/safari_windows.xml
 #: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
 #: ../cleaners/konqueror.xml ../cleaners/chromium.xml ../cleaners/palemoon.xml
 #: ../cleaners/firefox.xml ../cleaners/brave.xml ../cleaners/links2.xml
@@ -237,31 +250,35 @@ msgstr "Αντίγραφα ασφαλείας"
 msgid "Delete the backup files"
 msgstr "Διαγραφή των αντιγράφων ασφαλείας"
 
-#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/safari.xml
-#: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/chromium.xml
-#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/brave.xml
-#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/opera.xml
+#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
+#: ../cleaners/chromium.xml ../cleaners/thunderbird.xml
+#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/vscode.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "Crash reports"
 msgstr "Αναφορές κατάρρευσης"
 
+#. Description of a cleaning option that deletes files on disk.
+#. Description of a cleaning option that deletes files on disk.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/beagle.xml
-#: ../cleaners/vivaldi.xml ../cleaners/safari.xml ../cleaners/waterfox.xml
-#: ../cleaners/geary.xml ../cleaners/zen.xml ../cleaners/chromium.xml
-#: ../cleaners/windows_defender.xml ../cleaners/thunderbird.xml
-#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/brave.xml
-#: ../cleaners/claude.xml ../cleaners/deepscan.xml
-#: ../cleaners/google_chrome.xml ../cleaners/transmission.xml
-#: ../cleaners/profanity.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/vuze.xml ../cleaners/opera.xml
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
+#: ../cleaners/waterfox.xml ../cleaners/geary.xml ../cleaners/zen.xml
+#: ../cleaners/chromium.xml ../cleaners/windows_defender.xml
+#: ../cleaners/thunderbird.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
+#: ../cleaners/vscode.xml ../cleaners/brave.xml ../cleaners/claude.xml
+#: ../cleaners/deepscan.xml ../cleaners/google_chrome.xml
+#: ../cleaners/transmission.xml ../cleaners/profanity.xml
+#: ../cleaners/microsoft_edge.xml ../cleaners/vuze.xml ../cleaners/opera.xml
 msgid "Delete the files"
 msgstr "Διαγραφή των αρχείων"
 
-#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/safari.xml
-#: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/chromium.xml
-#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/brave.xml
-#: ../cleaners/google_chrome.xml ../cleaners/internet_explorer.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
+#: ../cleaners/chromium.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid "Form history"
 msgstr "Ιστορικό φορμών"
 
@@ -271,19 +288,21 @@ msgstr "Ιστορικό φορμών"
 msgid "Saved form entries and search bar history"
 msgstr "Αποθηκευμένες καταχωρίσεις φορμών και ιστορικό γραμμής αναζήτησης"
 
-#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/waterfox.xml
-#: ../cleaners/epiphany.xml ../cleaners/zen.xml ../cleaners/chromium.xml
-#: ../cleaners/thunderbird.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
-#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
+#: ../cleaners/chromium.xml ../cleaners/thunderbird.xml
+#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/brave.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid "Passwords"
 msgstr "Κωδικοί πρόσβασης"
 
-#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/waterfox.xml
-#: ../cleaners/epiphany.xml ../cleaners/zen.xml ../cleaners/chromium.xml
-#: ../cleaners/thunderbird.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
-#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
+#: ../cleaners/chromium.xml ../cleaners/thunderbird.xml
+#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/brave.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid ""
 "A database of usernames and passwords as well as a list of sites that should "
 "not store passwords"
@@ -291,61 +310,71 @@ msgstr ""
 "Μια βάση δεδομένων με ονόματα χρηστών και κωδικών πρόσβασης όπως και μια "
 "λίστα με τις ιστοσελίδες που δεν θα έπρεπε να αποθηκεύουν κωδικούς"
 
-#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/waterfox.xml
-#: ../cleaners/epiphany.xml ../cleaners/zen.xml ../cleaners/chromium.xml
-#: ../cleaners/thunderbird.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
-#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#. Warning shown when the user selects the Passwords cleaning option.
+#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
+#: ../cleaners/chromium.xml ../cleaners/thunderbird.xml
+#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/brave.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid "This option will delete your saved passwords."
 msgstr "Αυτή η επιλογή θα διαγράψει τους αποθηκευμένους κωδικούς πρόσβασης."
 
+#. Label for cleaning option that deletes saved session data.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/vivaldi.xml
-#: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
-#: ../cleaners/chromium.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
-#: ../cleaners/brave.xml ../cleaners/claude.xml ../cleaners/google_chrome.xml
+#: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/waterfox.xml
+#: ../cleaners/zen.xml ../cleaners/chromium.xml ../cleaners/palemoon.xml
+#: ../cleaners/firefox.xml ../cleaners/brave.xml ../cleaners/claude.xml
+#: ../cleaners/seamonkey.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "Session"
 msgstr "Συνεδρία"
 
-#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/safari.xml
-#: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/chromium.xml
-#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/brave.xml
+#. Description for the Session cleaning option.
+#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/zen.xml
+#: ../cleaners/chromium.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
+#: ../cleaners/brave.xml ../cleaners/seamonkey.xml
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "Previously open tabs and windows"
 msgstr "Προηγουμένως ανοιχτές καρτέλες και παράθυρα"
 
-#. Label for cleaning option to delete site data such as LocalStorage and IndexedDB
-#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/safari.xml
-#: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
-#: ../cleaners/chromium.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
-#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#. Label for cleaning option to delete site data such as LocalStorage and IndexedDB.
+#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/epiphany.xml
+#: ../cleaners/zen.xml ../cleaners/chromium.xml ../cleaners/palemoon.xml
+#: ../cleaners/firefox.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/teamviewer.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid "Site data"
 msgstr "Δεδομένα ιστοτόπων"
 
-#. Description for cleaning option. LocalStorage and IndexedDB are proper nouns: do not translate
-#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/safari.xml
-#: ../cleaners/waterfox.xml ../cleaners/epiphany.xml ../cleaners/zen.xml
-#: ../cleaners/chromium.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
-#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#. Description for cleaning option. LocalStorage and IndexedDB are proper nouns: do not translate.
+#: ../cleaners/librewolf.xml ../cleaners/vivaldi.xml ../cleaners/helium.xml
+#: ../cleaners/safari.xml ../cleaners/waterfox.xml ../cleaners/epiphany.xml
+#: ../cleaners/zen.xml ../cleaners/chromium.xml ../cleaners/palemoon.xml
+#: ../cleaners/firefox.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/teamviewer.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid "Delete LocalStorage, IndexedDB, and other data stored by websites"
 msgstr ""
 "Διαγραφή LocalStorage, IndexedDB και άλλων δεδομένων που αποθηκεύονται από "
 "ιστοτόπους"
 
-#: ../cleaners/librewolf.xml ../cleaners/safari.xml ../cleaners/waterfox.xml
-#: ../cleaners/zen.xml ../cleaners/chromium.xml ../cleaners/palemoon.xml
-#: ../cleaners/firefox.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#: ../cleaners/librewolf.xml ../cleaners/helium.xml ../cleaners/safari.xml
+#: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/chromium.xml
+#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/brave.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid "Site preferences"
 msgstr "Προτιμήσεις ιστοσελίδων"
 
-#: ../cleaners/librewolf.xml ../cleaners/safari.xml ../cleaners/waterfox.xml
-#: ../cleaners/zen.xml ../cleaners/chromium.xml ../cleaners/palemoon.xml
-#: ../cleaners/firefox.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
+#: ../cleaners/librewolf.xml ../cleaners/helium.xml ../cleaners/safari.xml
+#: ../cleaners/waterfox.xml ../cleaners/zen.xml ../cleaners/chromium.xml
+#: ../cleaners/palemoon.xml ../cleaners/firefox.xml ../cleaners/brave.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml
 msgid "Settings for individual sites"
 msgstr "Ρυθμίσεις για μεμονωμένες ιστοσελίδες"
 
@@ -366,7 +395,7 @@ msgstr "Λίστα ανοιγμένων ιστοσελίδων"
 #. the term 'Compact Database' (which you may translate
 #. instead).  Another synonym is 'defragment.'
 #: ../cleaners/librewolf.xml ../cleaners/yum.xml ../cleaners/vivaldi.xml
-#: ../cleaners/safari.xml ../cleaners/safari_windows.xml
+#: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/safari_windows.xml
 #: ../cleaners/waterfox.xml ../cleaners/gpodder.xml ../cleaners/geary.xml
 #: ../cleaners/zen.xml ../cleaners/chromium.xml ../cleaners/slack.xml
 #: ../cleaners/thunderbird.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
@@ -377,7 +406,7 @@ msgid "Vacuum"
 msgstr "Καθαρισμός βάσης δεδομένων"
 
 #: ../cleaners/librewolf.xml ../cleaners/yum.xml ../cleaners/vivaldi.xml
-#: ../cleaners/safari.xml ../cleaners/safari_windows.xml
+#: ../cleaners/helium.xml ../cleaners/safari.xml ../cleaners/safari_windows.xml
 #: ../cleaners/waterfox.xml ../cleaners/gpodder.xml ../cleaners/geary.xml
 #: ../cleaners/zen.xml ../cleaners/chromium.xml ../cleaners/slack.xml
 #: ../cleaners/thunderbird.xml ../cleaners/palemoon.xml ../cleaners/firefox.xml
@@ -424,6 +453,15 @@ msgstr ""
 "Διαγραφή της βάσης δεδομένων που περιέχει πληροφορίες, όπως αριθμό "
 "αναπαραγωγών και τελευταία αναπαραγωγή"
 
+#. Warning shown when the user selects the Database cleaning option in Rhythmbox. 'Song ratings' are star ratings given to music tracks by the user.
+#: ../cleaners/rhythmbox.xml
+msgid ""
+"This option will delete song ratings, internet radio stations, and podcast "
+"subscriptions."
+msgstr ""
+"Αυτή η επιλογή θα διαγράψει τις αξιολογήσεις τραγουδιών, τους διαδικτυακούς "
+"ραδιοφωνικούς σταθμούς και τις συνδρομές σε podcast."
+
 #: ../cleaners/microsoft_office.xml ../cleaners/beagle.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/x11.xml ../cleaners/gl-117.xml
 msgid "Debug logs"
@@ -455,6 +493,31 @@ msgstr "Προσωρινά αρχεία"
 msgid "Delete the temporary files"
 msgstr "Διαγραφή των προσωρινών αρχείων"
 
+#. AI stands for artificial intelligence. Used for Claude, ChatGPT, and the Docker assistant.
+#: ../cleaners/chatgpt_classic.xml ../cleaners/docker.xml
+#: ../cleaners/claude.xml ../cleaners/chatgpt.xml
+msgid "AI assistant"
+msgstr "Βοηθός AI"
+
+#. ChatGPT Classic cleaning option. Local means stored on this Mac.
+#: ../cleaners/chatgpt_classic.xml
+msgid "Local conversation cache"
+msgstr ""
+
+#. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
+#: ../cleaners/chatgpt_classic.xml
+msgid ""
+"Delete local copies of conversations, drafts, custom GPTs, and pinned items"
+msgstr ""
+
+#. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
+#: ../cleaners/chatgpt_classic.xml
+msgid ""
+"Drafts, custom GPTs, and pinned items saved only on this Mac will be lost. "
+"You will need an internet connection to reload conversations from your "
+"account."
+msgstr ""
+
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
 msgstr "Εργαλείο αναζήτησης"
@@ -471,7 +534,7 @@ msgstr "Διαγραφή των cookies, ήδη ανοιγμένων URLs και
 msgid "Word processor"
 msgstr "Eπεξεργαστής κειμένου"
 
-#: ../cleaners/vivaldi.xml ../cleaners/safari.xml
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/safari_windows.xml ../cleaners/epiphany.xml
 #: ../cleaners/chromium.xml ../cleaners/slack.xml ../cleaners/thunderbird.xml
 #: ../cleaners/brave.xml ../cleaners/seamonkey.xml
@@ -482,32 +545,63 @@ msgstr ""
 "Διαγραφή της προσωρινής μνήμης του ιστού, η οποία μειώνει τον χρόνο "
 "εμφάνισης ήδη προβεβλημένων σελίδων"
 
-#: ../cleaners/vivaldi.xml ../cleaners/safari.xml ../cleaners/chromium.xml
-#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
+#: ../cleaners/chromium.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml
 msgid "A history of forms entered in websites"
 msgstr "Ιστορικό φορμών που έχουν συμπληρωθεί σε ιστοτόπους"
 
-#: ../cleaners/vivaldi.xml ../cleaners/safari.xml ../cleaners/chromium.xml
-#: ../cleaners/slack.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
+#: ../cleaners/chromium.xml ../cleaners/slack.xml ../cleaners/brave.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/opera.xml ../cleaners/discord.xml
 msgid ""
 "Delete the history which includes visited sites, downloads, and thumbnails"
 msgstr ""
 "Διαγραφή του ιστορικού που περιλαμβάνει τις τοποθεσίες που επισκεφθήκατε, "
 "λήψεις και μικρογραφίες"
 
-#: ../cleaners/vivaldi.xml ../cleaners/chromium.xml ../cleaners/brave.xml
-#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+#. Name of a cleaning option for usage statistics collected by the browser.
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/transmission.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml
+msgid "Statistics"
+msgstr "Στατιστικά"
+
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/microsoft_edge.xml
 msgid "Sync"
 msgstr "Συγχρονισμός"
 
-#: ../cleaners/vivaldi.xml ../cleaners/chromium.xml ../cleaners/brave.xml
-#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
-msgid "Delete the sync data (including web apps) and sign out of the browser"
+#. Description of the Sync cleaning option. Sync means synchronization of browser data between devices. Sign out means disconnect the browser from the account used for synchronization, not sign out of websites.
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/microsoft_edge.xml
+#, fuzzy
+#| msgid ""
+#| "Delete the sync data (including web apps) and sign out of the browser"
+msgid "Delete the sync data and sign out of the browser"
 msgstr ""
 "Διαγραφή των δεδομένων συγχρονισμού, συμπεριλαμβανομένων εφαρμογών ιστού, "
 "και αποσύνδεση από το πρόγραμμα περιήγησης"
+
+#: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+msgid "Search engines"
+msgstr "Μηχανές αναζήτησης"
+
+#. 'Factory' means a search engine that is installed by default 'from the factory,' but this is different than a 'default search engine' https://lists.launchpad.net/launchpad-translators/msg00283.html
+#: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
+#: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
+msgid ""
+"Reset the search engine usage history and delete non-factory search engines, "
+"some of which are added automatically"
+msgstr ""
+"Επαναφορά ιστορικού χρήσης των μηχανών αναζήτησης και διαγραφή μη "
+"προεπιλεγμένων (non-factory) μηχανών αναζήτησης, κάποιες από τις οποίες "
+"προστίθενται αυτόματα"
 
 #: ../cleaners/secondlife_viewer.xml ../cleaners/warzone2100.xml
 #: ../cleaners/nexuiz.xml ../cleaners/hippo_opensim_viewer.xml
@@ -601,12 +695,10 @@ msgid "Run"
 msgstr "Εκτέλεση"
 
 #: ../cleaners/gnome.xml ../cleaners/windows_explorer.xml
-#: ../cleaners/google_toolbar.xml
 msgid "Search history"
 msgstr "Ιστορικό αναζήτησης"
 
 #: ../cleaners/gnome.xml ../cleaners/windows_explorer.xml
-#: ../cleaners/google_toolbar.xml
 msgid "Delete the search history"
 msgstr "Διαγραφή ιστορικού αναζήτησης"
 
@@ -617,25 +709,6 @@ msgstr "Τρέχουσα συνεδρία"
 #: ../cleaners/konqueror.xml
 msgid "Delete the current session"
 msgstr "Διαγραφή τρέχουσας συνεδρίας"
-
-#: ../cleaners/chromium.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml
-msgid "Search engines"
-msgstr "Μηχανές αναζήτησης"
-
-#. 'Factory' means a search engine that is installed by default 'from the factory,' but this is different than a 'default search engine' https://lists.launchpad.net/launchpad-translators/msg00283.html
-#. 'Factory' means a search engine that is installed by default 'from the factory,' but this is different than a 'default search engine' https://lists.launchpad.net/launchpad-translators/msg00283.html
-#. 'Factory' means a search engine that is installed by default 'from the factory,' but this is different than a 'default search engine' https://lists.launchpad.net/launchpad-translators/msg00283.html
-#. 'Factory' means a search engine that is installed by default 'from the factory,' but this is different than a 'default search engine' https://lists.launchpad.net/launchpad-translators/msg00283.html
-#: ../cleaners/chromium.xml ../cleaners/brave.xml ../cleaners/google_chrome.xml
-#: ../cleaners/microsoft_edge.xml
-msgid ""
-"Reset the search engine usage history and delete non-factory search engines, "
-"some of which are added automatically"
-msgstr ""
-"Επαναφορά ιστορικού χρήσης των μηχανών αναζήτησης και διαγραφή μη "
-"προεπιλεγμένων (non-factory) μηχανών αναζήτησης, κάποιες από τις οποίες "
-"προστίθενται αυτόματα"
 
 #: ../cleaners/windows_explorer.xml ../cleaners/nautilus.xml ../cleaners/mc.xml
 msgid "File manager"
@@ -705,14 +778,10 @@ msgstr "Διαγραφή παλαιών αρχείων"
 msgid "Package lists"
 msgstr "Λίστες πακέτων"
 
+#. Cleaner description: the category of application. 'Container' means a software container that packages and runs applications in isolation, not a physical shipping container.
 #: ../cleaners/docker.xml
 msgid "Container platform"
-msgstr ""
-
-#. Label for Claude coding assistant
-#: ../cleaners/docker.xml ../cleaners/claude.xml
-msgid "AI assistant"
-msgstr "Βοηθός AI"
+msgstr "Πλατφόρμα container"
 
 #. Description for deleting Claude Code sessions
 #: ../cleaners/docker.xml ../cleaners/claude.xml
@@ -725,7 +794,7 @@ msgstr "Περιβάλλον ανάπτυξης"
 
 #: ../cleaners/android_studio.xml
 msgid "Gradle cache"
-msgstr "Gradle cache"
+msgstr "Προσωρινή μνήμη Gradle"
 
 #: ../cleaners/android_studio.xml
 msgid "Delete downloaded dependencies and build artifacts"
@@ -778,6 +847,26 @@ msgstr "Ιστορικό αρχείων"
 msgid "Delete the file history used for /restore"
 msgstr "Διαγραφή του ιστορικού αρχείου που χρησιμοποιείται για /restore"
 
+#. Claude Code's automatically saved notes, reused in later sessions. Memory refers to saved information, not RAM.
+#: ../cleaners/claude.xml
+msgid "Auto memory"
+msgstr "Αυτόματη μνήμη"
+
+#: ../cleaners/claude.xml
+msgid ""
+"Delete the notes Claude Code automatically saves about you and your projects"
+msgstr ""
+"Διαγράψτε τις σημειώσεις που αποθηκεύει αυτόματα ο Claude Code σχετικά με "
+"εσάς και τα έργα σας"
+
+#: ../cleaners/claude.xml
+msgid ""
+"Claude Code would forget the information it automatically saved about you "
+"and your projects"
+msgstr ""
+"Το Claude Code θα ξεχνούσε τις πληροφορίες που αποθήκευε αυτόματα για εσάς "
+"και τα έργα σας"
+
 #: ../cleaners/claude.xml
 msgid "You would lose resume, continue, and rewind for past sessions"
 msgstr ""
@@ -788,8 +877,6 @@ msgstr ""
 #: ../cleaners/claude.xml
 msgid "Shell snapshots"
 msgstr ""
-"Στον κώδικα claude: το καταγεγραμμένο περιβάλλον κελύφους χρησιμοποιείται "
-"από το εργαλείο Bash"
 
 #: ../cleaners/deepscan.xml
 msgid "Deep scan"
@@ -814,10 +901,6 @@ msgstr ""
 #: ../cleaners/deepscan.xml
 msgid "VIM swap files under user profile"
 msgstr "Αρχεία VIM swap στο προφίλ χρήστη"
-
-#: ../cleaners/deepscan.xml
-msgid "VIM swap files across system"
-msgstr "Αρχεία VIM swap στο σύστημα"
 
 #: ../cleaners/zoom.xml
 msgid "Recordings"
@@ -853,7 +936,7 @@ msgstr "Λίστα ληφθέντων αρχείων"
 msgid "Delete the list of visited web pages"
 msgstr "Διαγραφής λίστας ανοιγμένων ιστοσελίδων"
 
-#. Cleaning option that deletes AI models in a web browser
+#. Cleaning option that deletes AI models in a web browser.
 #: ../cleaners/google_chrome.xml
 msgid "AI"
 msgstr "AI"
@@ -890,10 +973,6 @@ msgid "Delete the torrents (just the metadata but not the files described)"
 msgstr ""
 "Διαγράψτε τα torrents (μόνο τα μεταδεδομένα, αλλά όχι τα αρχεία που "
 "περιγράφονται)"
-
-#: ../cleaners/transmission.xml ../cleaners/vuze.xml
-msgid "Statistics"
-msgstr "Στατιστικά"
 
 #. TRANSLATORS: Description of the Memory dump cleaning option.
 #: ../cleaners/transmission.xml ../cleaners/vlc.xml ../bleachbit/Cleaner.py
@@ -997,6 +1076,24 @@ msgstr ""
 msgctxt "nsis:BLEACHBIT_MUI_FINISHPAGE_LINK"
 msgid "Visit the ${prodname} website"
 msgstr "Επισκεφθείτε τον ιστότοπο του ${prodname}"
+
+#. TRANSLATORS: Dialog shown when upgrading while the old version of BleachBit is still running. Instructs the user to close it and click Retry, or click Cancel to exit.
+#: windows/NsisInclude/NsisMultiUserLang.nsh
+#, fuzzy
+#| msgctxt "nsis:ALREADY_INSTALLED"
+#| msgid ""
+#| "${prodname} is already installed.\n"
+#| "Click 'OK' to uninstall the old version before upgrading, or click "
+#| "'Cancel' to abort the upgrade."
+msgctxt "nsis:BLEACHBIT_RUNNING"
+msgid ""
+"${prodname} is running.\n"
+"Close it and click 'Retry' to continue, or click 'Cancel' to abort the "
+"installation."
+msgstr ""
+"Το ${prodname} είναι ήδη εγκατεστημένο.\n"
+"Πατήστε «OK» για απεγκατάσταση της παλιάς έκδοσης πριν από την αναβάθμιση ή "
+"«Cancel» για ακύρωση της αναβάθμισης."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:INSTALLER_CAPTION"
@@ -1290,6 +1387,14 @@ msgctxt "nsis:SECTION_UNINSTALL_DESCRIPTION"
 msgid "Add an uninstall program."
 msgstr "Προσθήκη προγράμματος απεγκατάστασης."
 
+#. TRANSLATORS: Name of the component that removes BleachBit in the Windows uninstaller.
+#: windows/NsisInclude/NsisMultiUserLang.nsh
+#, fuzzy
+#| msgid "Update uninstallers"
+msgctxt "nsis:SECTION_UNINSTALL_NAME"
+msgid "Uninstall"
+msgstr "Εφαρμογές απεγκατάστασης ενημερώσεων"
+
 #. TRANSLATORS: Shortcut name for a desktop shortcut that opens a debugging terminal.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:SHORTCUT_DEBUGGING_TERMINAL"
@@ -1309,13 +1414,19 @@ msgid "Shred with ${prodname}"
 msgstr "Τεμαχισμός με το ${prodname}"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
+#, fuzzy
+#| msgctxt "nsis:UNINSTALL_TEXT"
+#| msgid ""
+#| "${prodname} will be uninstalled from the following folder.\n"
+#| "Click Uninstall to start the uninstallation.\n"
+#| "WARNING: The uninstaller completely removes the installation directory, "
+#| "including any files (such as custom cleaners) that you may have added or "
+#| "changed."
 msgctxt "nsis:UNINSTALL_TEXT"
 msgid ""
 "${prodname} will be uninstalled from the following folder.\n"
 "Click Uninstall to start the uninstallation.\n"
-"WARNING: The uninstaller completely removes the installation directory, "
-"including any files (such as custom cleaners) that you may have added or "
-"changed."
+"Files you added to this folder, such as custom cleaners, are kept."
 msgstr ""
 "Το ${prodname} θα απεγκατασταθεί από τον ακόλουθο φάκελο.\n"
 "Πατήστε «Uninstall» για να ξεκινήσει η απεγκατάσταση.\n"
@@ -1331,6 +1442,16 @@ msgstr ""
 #: ../bleachbit/Action.py
 msgid "Deep scan does not support multi-value variables."
 msgstr "Η βαθιά σάρωση δεν υποστηρίζει μεταβλητές πολλαπλών τιμών."
+
+#. TRANSLATORS: A folder link is a symbolic link or a Windows
+#. junction. %s is the path of the link, not its destination.
+#: ../bleachbit/Action.py
+#, python-format
+msgid ""
+"Skipped scanning this folder link while running as administrator: %s\n"
+"Run BleachBit without administrator privileges, or select the folder the "
+"link points to."
+msgstr ""
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1362,6 +1483,14 @@ msgstr "Καθαρισμός cookies"
 #, python-format
 msgid "Run external command: %s"
 msgstr "Εκτελέστε εξωτερική εντολή: %s"
+
+#. TRANSLATORS: Label in the log for an action that stops a running
+#. process. 'Terminate' is a verb. {name} is the executable name
+#. (for example, explorer.exe). Do not translate {name}.
+#: ../bleachbit/Action.py
+#, python-brace-format
+msgid "Terminate process: {name}"
+msgstr "Τερματισμός διεργασίας: {name}"
 
 #. TRANSLATORS: This is the name of an action. 'Refresh' is a verb.
 #: ../bleachbit/Action.py
@@ -1618,6 +1747,15 @@ msgstr "μη έγκυρος καθαριστής: %s"
 msgid "Wildcard characters are not allowed in --except: %s"
 msgstr "Δεν επιτρέπονται χαρακτήρες μπαλαντέρ στο --except: %s"
 
+#. TRANSLATORS: Command-line warning. %s is a cleaner ID,
+#. such as firefox. All options for this cleaner are skipped.
+#. Do not translate variables.
+#: ../bleachbit/CLI.py
+#, fuzzy, python-format
+#| msgid "Error reading cleaner: %s"
+msgid "Skipping cleaner %s"
+msgstr "Σφάλμα ανάγνωσης εκκαθαριστή: %s"
+
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
 #. Don't translate and add "usage:" - it gets added by Python.
@@ -1744,6 +1882,13 @@ msgstr "Δεν δόθηκαν κατάλογοι για το --wipe-empty-space"
 msgid "Wiping empty space can take a long time."
 msgstr "Η εκκαθάριση ελεύθερου χώρου μπορεί να διαρκέσει πολύ."
 
+#. TRANSLATORS: Error message on the CLI. %s is the path to wipe.
+#. TRANSLATORS: Error message in the log. %s is the path to wipe.
+#: ../bleachbit/CLI.py ../bleachbit/Wipe.py
+#, python-format
+msgid "Path to wipe must be an existing directory: %s"
+msgstr "Η διαδρομή προς εκκαθάριση πρέπει να είναι ένας υπαρκτός κατάλογος: %s"
+
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
 msgid "No operations selected. Specify cleaner options."
@@ -1765,6 +1910,28 @@ msgstr "Παράκαμψη"
 #: ../bleachbit/Command.py
 msgid "Delete"
 msgstr "Διαγραφή"
+
+#. TRANSLATORS: Log entry below a skipped file on
+#. Windows. Sandboxed programs run with restricted
+#. permissions. "It" refers to the file. Marking it
+#. for deletion means scheduling Windows to delete
+#. it the next time the computer starts.
+#: ../bleachbit/Command.py
+msgid ""
+"The file is in use. Sandboxed programs can write to its folder, so it was "
+"not marked for deletion at reboot."
+msgstr ""
+
+#. TRANSLATORS: Log entry below a skipped file.
+#. The user profile is the current user's home
+#. directory on Windows, e.g. C:\Users\Alex.
+#. Marking a file for deletion means scheduling
+#. Windows to delete it at the next restart.
+#: ../bleachbit/Command.py
+msgid ""
+"The file is in use. It is outside your user profile, so it was not marked "
+"for deletion at reboot."
+msgstr ""
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
@@ -1791,12 +1958,6 @@ msgstr "Εκκαθάριση περιεχομένου"
 #: ../bleachbit/Command.py
 msgid "Delete registry key"
 msgstr "Διαγραφή κλειδιού μητρώου (registry key)"
-
-#. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
-#. 'Abort' is a verb.
-#: ../bleachbit/Constant.py
-msgid "Abort"
-msgstr "Ακύρωση"
 
 #. TRANSLATORS: This is the name of a cleaning action. 'Clean' is a verb.
 #. It shows in the log of actions that would be performed (preview mode) or
@@ -1833,6 +1994,15 @@ msgstr ""
 "Αυτή η επιλογή απαιτεί λειτουργία για προχωρημένους. Ενεργοποιήστε την στις "
 "Προτιμήσεις."
 
+#. TRANSLATORS: Warning in the log when shredding a file could not
+#. overwrite its contents. %(path)s is the file path; %(error)s is
+#. the reason, such as 'Permission denied'.
+#: ../bleachbit/FileUtilities.py
+#, python-format
+msgid "Could not overwrite the contents of %(path)s: %(error)s"
+msgstr ""
+"Δεν ήταν δυνατή η αντικατάσταση των περιεχομένων του %(path)s: %(error)s"
+
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
 #, python-format
@@ -1850,6 +2020,15 @@ msgstr "Παράλειψη σημείου προσάρτησης: %s"
 #, python-format
 msgid "Device or resource is busy: %s"
 msgstr "Η συσκευή ή ο πόρος είναι απασχολημένα: %s"
+
+#. TRANSLATORS: %s is the folder's current path, with
+#. the temporary name assigned during shredding.
+#: ../bleachbit/FileUtilities.py
+#, python-format
+msgid ""
+"Could not restore the folder's original name after deletion failed. The "
+"folder is now at: %s"
+msgstr ""
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -1917,6 +2096,15 @@ msgstr "_Διαγραφή"
 #: ../bleachbit/GuiApplication.py
 msgid "No paths found in clipboard."
 msgstr "Δε βρέθηκαν διαδρομές στο πρόχειρο."
+
+#. TRANSLATORS: "Shred" means securely delete. %s is the
+#. path of a symbolic link or Windows junction.
+#: ../bleachbit/GuiApplication.py
+#, python-format
+msgid ""
+"Skipped shredding the settings because this path is a folder link: %s\n"
+"Restart BleachBit without administrator privileges and try again."
+msgstr ""
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2069,6 +2257,7 @@ msgstr "Άνοιγμα περιηγητή ιστού στο %s;"
 
 #. TRANSLATORS: Title of a confirmation dialog.
 #. TRANSLATORS: Title of confirmation dialog for deleting orphaned wipe files.
+#. TRANSLATORS: Title of confirmation dialog for repairing folder permissions.
 #: ../bleachbit/GuiBasic.py ../bleachbit/GuiWindow.py
 msgid "Confirm"
 msgstr "Επιβεβαίωση"
@@ -2104,13 +2293,6 @@ msgstr "Ελεύθερος χώρος (%)"
 msgid "Select destination folder"
 msgstr "Επιλογή φακέλου προορισμού"
 
-#. TRANSLATORS: Error message shown when chaff file generation fails.
-#. The placeholder is for the technical error details.
-#: ../bleachbit/GuiChaff.py
-#, python-brace-format
-msgid "Error generating chaff: {error}"
-msgstr "Σφάλμα κατά τη δημιουργία παραπλανητικών αρχείων: {error}"
-
 #. TRANSLATORS: Progress message shown while deleting chaff files.
 #. 'Deleting files' is a present participle.
 #. To indicate an ongoing operation, include the ellipsis as literal
@@ -2125,6 +2307,13 @@ msgstr "Διαγραφή αρχείων…"
 #, python-brace-format
 msgid "Error deleting chaff files: {error}"
 msgstr "Σφάλμα κατά τη διαγραφή παραπλανητικών αρχείων: {error}"
+
+#. TRANSLATORS: Error message shown when chaff file generation fails.
+#. The placeholder is for the technical error details.
+#: ../bleachbit/GuiChaff.py
+#, python-brace-format
+msgid "Error generating chaff: {error}"
+msgstr "Σφάλμα κατά τη δημιουργία παραπλανητικών αρχείων: {error}"
 
 #. TRANSLATORS: Title for dialog window.
 #. Digital chaff is like physical chaff that airplanes use to protect themselves
@@ -2191,6 +2380,12 @@ msgstr "Λήψη περιεχομένου έμπνευσης…"
 #: ../bleachbit/GuiChaff.py
 msgid "Make files"
 msgstr "Δημιουργία αρχείων"
+
+#. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
+#. 'Abort' is a verb.
+#: ../bleachbit/GuiChaff.py ../bleachbit/GuiWindow.py
+msgid "Abort"
+msgstr "Ακύρωση"
 
 #. TRANSLATORS: Error message shown when downloading
 #. chaff models failed.
@@ -2261,6 +2456,15 @@ msgstr "Εμφάνιση επιλεγμένων"
 msgid "Only show cookies that are currently selected"
 msgstr "Εμφάνιση μόνο των cookies που είναι επιλεγμένα αυτήν τη στιγμή"
 
+#. TRANSLATORS: Warning in the manage cookies dialog when the
+#. saved list is damaged or cannot be opened. Selected cookies
+#. are kept, not deleted. Changing the selection replaces the list.
+#: ../bleachbit/GuiCookie.py
+msgid ""
+"The list of cookies to keep could not be read, so cookies will not be "
+"deleted. Change the selection to save a new list."
+msgstr ""
+
 #. TRANSLATORS: Column header in the manage cookies dialog.
 #. 'Host' is a noun meaning the website hostname (domain name) of the cookie.
 #: ../bleachbit/GuiCookie.py
@@ -2277,6 +2481,24 @@ msgstr "Επιλογή όλων"
 msgid "Deselect All"
 msgstr "Αποεπιλογή όλων"
 
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count, %(visible)d is the visible count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
+msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TRANSLATORS: %(selected)d is the count of selected cookies,
+#. %(total)d is the total count
+#: ../bleachbit/GuiCookie.py
+#, python-format
+msgid "%(selected)d of %(total)d cookie kept"
+msgid_plural "%(selected)d of %(total)d cookies kept"
+msgstr[0] ""
+msgstr[1] ""
+
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
 #. "Loading" is a present participle (ongoing action).
@@ -2286,6 +2508,8 @@ msgstr "Αποεπιλογή όλων"
 msgid "Loading cookies…"
 msgstr "Φόρτωση cookies…"
 
+#. TRANSLATORS: Shown as a tooltip in the preferences window and as
+#. a description in a confirmation dialog.
 #: ../bleachbit/GuiPreferences.py
 msgid ""
 "Expert mode enables advanced features and relaxes guardrails. Use extra "
@@ -2785,33 +3009,89 @@ msgstr ""
 msgid "%(cleaner)s - %(option)s"
 msgstr "%(cleaner)s - %(option)s"
 
-#. TRANSLATORS: Button label on the headerbar and context menu item
-#. in the treeview.
-#. 'Preview' is a verb.
-#: ../bleachbit/GuiWindow.py
-msgid "Preview"
-msgstr "Προεπισκόπηση"
-
-#. TRANSLATORS: Button label on the headerbar and context menu item
-#. in the treeview.
-#. 'Clean' is a verb.
-#: ../bleachbit/GuiWindow.py
-msgid "Clean"
-msgstr "Εκκαθάριση"
-
-#. TRANSLATORS: Button in tree view's context menu to open the cookie
-#. manager.
-#. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
-#: ../bleachbit/GuiWindow.py
-msgid "Manage cookies to keep…"
-msgstr "Διαχείριση cookies προς διατήρηση…"
-
 #. TRANSLATORS: Error message shown in the log on the main window.
-#. %s is the file path.
+#. %(file)s is the configuration file path. %(options)s is a
+#. comma-separated list of setting names, not their invalid values.
+#. Do not translate variables.
 #: ../bleachbit/GuiWindow.py
 #, python-format
-msgid "Resetting the configuration file because it is corrupt: %s"
-msgstr "Επαναφορά του αρχείου διαμόρφωσης γιατί είναι φθαρμένο: %s"
+msgid ""
+"Removed invalid values from the configuration file %(file)s: %(options)s"
+msgstr ""
+
+#. TRANSLATORS: Title of the dialog shown when the settings
+#. file could not be read and the user tries to clean.
+#: ../bleachbit/GuiWindow.py
+msgid "Settings could not be read"
+msgstr ""
+
+#. TRANSLATORS: "Keep list" is the Preferences page for files and
+#. folders to preserve. Use the translations of "_Reset settings"
+#. and "_Clean for now", but leave out their shortcut underscores.
+#: ../bleachbit/GuiWindow.py
+msgid ""
+"BleachBit could not read the settings file, so cleaning is paused.\n"
+"\n"
+"If you added files or folders to your keep list (items to never delete), "
+"cleaning now may delete them. If you never set up a keep list, this warning "
+"does not apply to you.\n"
+"\n"
+"Click the \"Reset settings\" button to rename the current settings file and "
+"restore the defaults. This does not start cleaning.\n"
+"\n"
+"Click the \"Clean for now\" button to allow cleaning for this session "
+"without resetting your settings. Defaults apply to settings that could not "
+"be read. If the file is still unreadable after you restart BleachBit, this "
+"warning will appear the next time you try to clean.\n"
+"\n"
+"If you repair the settings file yourself, restart BleachBit to load it."
+msgstr ""
+
+#. TRANSLATORS: Button that restores defaults and keeps the old
+#. settings file under a new name. The underscore marks a shortcut key.
+#: ../bleachbit/GuiWindow.py
+msgid "_Reset settings"
+msgstr ""
+
+#. TRANSLATORS: Button that allows cleaning for the current session
+#. without resetting settings. The underscore marks a shortcut key.
+#: ../bleachbit/GuiWindow.py
+msgid "_Clean for now"
+msgstr ""
+
+#. TRANSLATORS: %s is the error that prevented the reset.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Could not reset the settings: %s"
+msgstr ""
+
+#. TRANSLATORS: %s is the error from reading the settings
+#. after attempting a reset.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Could not read the settings file after the reset: %s"
+msgstr ""
+
+#. TRANSLATORS: %s is the new path of the previous settings file.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid ""
+"Settings were reset to the default values. The previous settings file was "
+"renamed to:\n"
+"%s"
+msgstr ""
+
+#. TRANSLATORS: Reset confirmation when there was no previous
+#. settings file to rename.
+#: ../bleachbit/GuiWindow.py
+msgid "Settings were reset to the default values."
+msgstr ""
+
+#. TRANSLATORS: Error message shown in the infobar when the user
+#. starts an operation while another one is running.
+#: ../bleachbit/GuiWindow.py
+msgid "Wait for the current operation to finish."
+msgstr "Περιμένετε να ολοκληρωθεί η τρέχουσα λειτουργία."
 
 #. TRANSLATORS: Error message shown when a cleaner option
 #. cannot be used because expert mode is disabled.
@@ -2835,6 +3115,27 @@ msgstr "Πρέπει να επιλέξετε μια ενέργεια"
 #: ../bleachbit/GuiWindow.py
 msgid "Done."
 msgstr "Ολοκληρώθηκε."
+
+#. TRANSLATORS: Button label on the headerbar and context menu item
+#. in the treeview.
+#. 'Preview' is a verb.
+#: ../bleachbit/GuiWindow.py
+msgid "Preview"
+msgstr "Προεπισκόπηση"
+
+#. TRANSLATORS: Button label on the headerbar and context menu item
+#. in the treeview.
+#. 'Clean' is a verb.
+#: ../bleachbit/GuiWindow.py
+msgid "Clean"
+msgstr "Εκκαθάριση"
+
+#. TRANSLATORS: Button in tree view's context menu to open the cookie
+#. manager.
+#. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
+#: ../bleachbit/GuiWindow.py
+msgid "Manage cookies to keep…"
+msgstr "Διαχείριση cookies προς διατήρηση…"
 
 #. TRANSLATORS: Context menu item in the tree view that opens the preferences dialog.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
@@ -2889,6 +3190,33 @@ msgid ""
 msgstr ""
 "Το BleachBit εντόπισε υπολειπόμενα αρχεία από μια διακοπείσα διαδικασία "
 "εκκαθάρισης δίσκου. Θέλετε να τα προεπισκοπήσετε με επιλογή διαγραφής τους;"
+
+#. TRANSLATORS: This message is shown on Windows when the configuration
+#. folder (%APPDATA%\BleachBit) has broken file permissions that prevent
+#. non-administrator processes from accessing it. %s is the folder path.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid ""
+"BleachBit detected a permissions issue with its configuration folder (%s). "
+"Would you like to repair it?"
+msgstr ""
+"Το BleachBit εντόπισε ένα πρόβλημα δικαιωμάτων με τον φάκελο διαμόρφωσής του "
+"(%s). Θέλετε να το επιδιορθώσετε;"
+
+#. TRANSLATORS: Message shown in the log after repairing
+#. folder permissions. %s is the folder path.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Repaired permissions for %s."
+msgstr "Επιδιορθώθηκαν τα δικαιώματα για %s."
+
+#. TRANSLATORS: Message shown in the log when repairing
+#. folder permissions did not fully succeed. %s is the
+#. folder path.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Could not fully repair permissions for %s."
+msgstr "Δεν ήταν δυνατή η πλήρης επιδιόρθωση των δικαιωμάτων για το %s."
 
 #. TRANSLATORS: Error message shown when checking for updates fails.
 #. %s is the error details.
@@ -3080,6 +3408,20 @@ msgctxt "column_label"
 msgid "Filename"
 msgstr "Όνομα αρχείου"
 
+#. TRANSLATORS: Notice shown when the installed version is more than
+#. a year old and a newer version may exist. The application still
+#. works; this only suggests checking for a newer version. Keep the
+#. URL unchanged.
+#: ../bleachbit/SystemInformation.py
+msgid ""
+"This version of BleachBit is more than a year old. We regularly release "
+"improvements and bug fixes. You can check for a newer version at https://"
+"www.bleachbit.org."
+msgstr ""
+"Αυτή η έκδοση του Bleachbit είναι πάνω από ενός έτους. Κυκλοφορούμε τακτικά "
+"βελτιώσεις και διορθώσεις σφαλμάτων. Μπορείτε να ελέγξετε για μια νεότερη "
+"έκδοση στη διεύθυνση https://www.bleachbit.org."
+
 #: ../bleachbit/Unix.py
 #, python-format
 msgid "Executable not found: %s"
@@ -3094,6 +3436,14 @@ msgid ""
 msgstr ""
 "Το %s δεν μπόρεσε να καθαριστεί διότι ήδη τρέχει. Κλείστε το και δοκιμάστε "
 "ξανά."
+
+#. TRANSLATORS: %s is the package manager, such as Yum or Dnf.
+#. Root privileges are system administrator permissions.
+#. Do not translate variables.
+#: ../bleachbit/Unix.py
+#, python-format
+msgid "%s cannot be cleaned without root privileges."
+msgstr ""
 
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
@@ -3196,11 +3546,6 @@ msgid "Wiping path %(pathname)s with file system type %(fstype)s"
 msgstr ""
 "Εκκαθάριση διαδρομής %(pathname)s με τύπο συστήματος αρχείων %(fstype)s"
 
-#: ../bleachbit/Wipe.py
-#, python-format
-msgid "Path to wipe must be an existing directory: %s"
-msgstr "Η διαδρομή προς εκκαθάριση πρέπει να είναι ένας υπαρκτός κατάλογος: %s"
-
 #. TRANSLATORS: Warning in the log. BleachBit wipes free space by
 #. creating temporary files in the chosen folder. This folder can be
 #. changed by any user on the computer, so another user could tamper
@@ -3257,6 +3602,17 @@ msgstr "%(bytes)d bytes και %(inodes)d inodes διαθέσιμα σε υπε�
 msgid "Encountered unknown error #0 while truncating file."
 msgstr "Παρουσιάστηκε άγνωστο σφάλμα #0 κατά την περικοπή αρχείου."
 
+#. TRANSLATORS: %(error)s is the read error, and %(file)s
+#. is the settings file path. Do not translate the
+#. placeholder names.
+#: ../bleachbit/Worker.py
+#, python-format
+msgid ""
+"Cleaning did not start because the settings file could not be read: "
+"%(error)s\n"
+"To reset the settings, rename or delete this file: %(file)s"
+msgstr ""
+
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
 #. some other cleaner ID.  The special keyword %(msg)s will be
@@ -3265,6 +3621,15 @@ msgstr "Παρουσιάστηκε άγνωστο σφάλμα #0 κατά τη�
 #, python-format
 msgid "Exception while running operation '%(operation)s': '%(msg)s'"
 msgstr "Σφάλμα κατά την εκτέλεση της ενέργειας '%(operation)s': '%(msg)s'"
+
+#. TRANSLATORS: %s is the path of the item not deleted.
+#. The target folder is where the link points.
+#: ../bleachbit/Worker.py
+#, python-format
+msgid ""
+"Skipped deleting %s because its folder path could not be verified. If the "
+"path includes a folder link, use the item's path in the target folder."
+msgstr ""
 
 #: ../bleachbit/Worker.py
 #, python-format
@@ -3298,6 +3663,10 @@ msgstr "Δεν επιτρέπεται η πρόσβαση: %s"
 msgid "Database is locked: %s"
 msgstr "Η βάση δεδομένων είναι κλειδωμένη: %s"
 
+#. TRANSLATORS: The special keyword {operation_option} will be
+#. replaced by a cleaner and option such as 'firefox.cache'.
+#. The special keyword {command} will be replaced by the
+#. cleaning action that failed. Do not translate the placeholders.
 #: ../bleachbit/Worker.py
 #, python-brace-format
 msgid "Error: {operation_option}: {command}"
@@ -3315,6 +3684,8 @@ msgstr ""
 "Για να σταματήσετε αυτή τη διαδικασία, πατήστε το κουμπί ακύρωσης στη γραμμή "
 "εργαλείων και περιμένετε."
 
+#. TRANSLATORS: Warning shown while wiping a drive's
+#. empty space.
 #: ../bleachbit/Worker.py
 msgid ""
 "If the application is force closed before the process is complete, large "
@@ -3376,6 +3747,8 @@ msgstr "Αρχεία που θα διαγραφούν: %d"
 msgid "Special operations: %d"
 msgstr "Ειδικές ενέργειες: %d"
 
+#. TRANSLATORS: %d is the count of errors that occurred
+#. during the cleaning or preview operation.
 #: ../bleachbit/Worker.py
 #, python-format
 msgid "Errors: %d"
@@ -3460,6 +3833,18 @@ msgstr "_Βοήθεια"
 msgid "_About BleachBit"
 msgstr "_Περί του BleachBit"
 
+#, fuzzy, python-format
+#~| msgid "Directory is not empty: %s"
+#~ msgid "Directory was left renamed to: %s"
+#~ msgstr "Ο φάκελος δεν είναι κενός: %s"
+
+#~ msgid "VIM swap files across system"
+#~ msgstr "Αρχεία VIM swap στο σύστημα"
+
+#, python-format
+#~ msgid "Resetting the configuration file because it is corrupt: %s"
+#~ msgstr "Επαναφορά του αρχείου διαμόρφωσης γιατί είναι φθαρμένο: %s"
+
 #, fuzzy
 #~| msgid "A history of forms entered in web sites and in the Search bar"
 #~ msgid "A history of forms entered in websites and in the Search bar"
@@ -3468,12 +3853,6 @@ msgstr "_Περί του BleachBit"
 
 #~ msgid "Delete the current and last sessions"
 #~ msgstr "Διαγραφή της παρούσας και των τελευταίων συνεδριών"
-
-#, fuzzy
-#~| msgid "Update uninstallers"
-#~ msgctxt "nsis:SECTION_UNINSTALL_NAME"
-#~ msgid "Uninstall"
-#~ msgstr "Εφαρμογές απεγκατάστασης ενημερώσεων"
 
 #~ msgid "DOM Storage"
 #~ msgstr "Αποθήκη δεδομένων DOM"

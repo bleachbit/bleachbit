@@ -13,17 +13,18 @@ import logging
 import os
 import os.path
 import re
+import stat
 import tempfile
 import time
 
-from bleachbit.Constant import EMPTY_SPACE_WARNING
+from bleachbit.Constant import empty_space_warning
 from bleachbit.Language import get_text as _
 from bleachbit.FileUtilities import children_in_directory
 from bleachbit.Options import options
 from bleachbit.PathUtils import path_equal
-from bleachbit.Process import is_process_running
+from bleachbit.Process import is_pid_running, is_process_running
 from bleachbit import Action, CleanerML, Command, FileUtilities
-from bleachbit import IS_LINUX, IS_MAC, IS_POSIX, IS_WINDOWS
+from bleachbit import IS_LINUX, IS_MAC, IS_POSIX, IS_WINDOWS, log_startup_time
 from bleachbit.GtkShim import gtk_may_be_available
 from bleachbit.Wipe import wipe_path
 
@@ -40,9 +41,12 @@ logger = logging.getLogger(__name__)
 # a module-level variable for holding cleaners
 backends = {}
 
-# Putting the string here helps with translation.
-# TRANSLATORS: The description of what certain cleaning options do.
-DELETE_CACHE_DESCRIPTION = _("Delete the cache")
+
+def _delete_cache_description():
+    # Putting the string here helps with translation.
+    # TRANSLATORS: The description of what certain cleaning options do.
+    return _("Delete the cache")
+
 
 MENU_DIRS = ('~/.local/share/applications',
              '~/.config/autostart',
@@ -54,6 +58,20 @@ MENU_DIRS = ('~/.local/share/applications',
              '~/.kde/share/mimelnk/application/ram.desktop',
              '~/.kde2/share/mimelnk/application/',
              '~/.kde2/share/applnk')
+
+
+def _lock_link_is_live(path):
+    """Return whether a dangling lock symlink names a running process
+
+    Gecko links 'IP:+PID' and Chromium 'hostname-PID'. Only the user's own
+    processes count: a Flatpak sandbox PID can be a kernel thread on the host.
+    """
+    try:
+        target = os.readlink(path)
+    except OSError:
+        return False
+    match = re.search(r'[:+-](\d+)$', target)
+    return match is not None and is_pid_running(int(match.group(1)), True)
 
 
 class Cleaner:
@@ -184,7 +202,7 @@ class Cleaner:
             elif 'pathname' == test:
                 expanded = os.path.expanduser(os.path.expandvars(pathname))
                 for globbed in glob.iglob(expanded):
-                    if os.path.exists(globbed):
+                    if os.path.exists(globbed) or _lock_link_is_live(globbed):
                         logger.debug(
                             "file '%s' exists indicating '%s' is running", globbed, self.name)
                         return True
@@ -235,7 +253,7 @@ class System(Cleaner):
                 'cache',
                 # TRANSLATORS: Name of a cleaning option. Cache is a noun.
                 _('Cache'),
-                DELETE_CACHE_DESCRIPTION)
+                _delete_cache_description())
             if not IS_MAC:
                 self.add_option(
                     'localizations',
@@ -310,10 +328,11 @@ class System(Cleaner):
                 _('Memory dump'),
                 # TRANSLATORS: Description of the Memory dump cleaning option.
                 _('Delete the file'))
-            self.add_option('muicache', 'MUICache', DELETE_CACHE_DESCRIPTION)
+            self.add_option('muicache', 'MUICache',
+                            _delete_cache_description())
             # TRANSLATORS: Name of cleaning option. 'Prefetch' is Microsoft Windows jargon.
             self.add_option('prefetch', _('Prefetch'),
-                            DELETE_CACHE_DESCRIPTION)
+                            _delete_cache_description())
             self.add_option(
                 'recycle_bin',
                 # TRANSLATORS: Name of a cleaning option for the Windows recycle bin.
@@ -338,7 +357,8 @@ class System(Cleaner):
 
         # The clipboard option is available wherever a clipboard can be
         # cleared: under GTK (POSIX) or natively on Windows.
-        if gtk_may_be_available() or IS_WINDOWS:
+        # Windows first, so listing the options does not import gi.
+        if IS_WINDOWS or gtk_may_be_available():
             self.add_option(
                 'clipboard',
                 # TRANSLATORS: Name of a cleaning option. Clipboard is a noun.
@@ -360,7 +380,7 @@ class System(Cleaner):
         self.add_option('empty_space', _('Empty space'),
                         # TRANSLATORS: 'empty' means 'unallocated'
                         _('Wipe empty space to hide deleted files'))
-        self.set_warning('empty_space', EMPTY_SPACE_WARNING)
+        self.set_warning('empty_space', empty_space_warning())
         self.add_option(
             'tmp',
             # TRANSLATORS: Name of a cleaning option for temporary files.
@@ -375,21 +395,53 @@ class System(Cleaner):
             if IS_MAC:
                 dirnames.insert(0, os.path.expanduser("~/Library/Caches/"))
             for dirname in dirnames:
-                for filename in children_in_directory(dirname, True):
+                # The user may have linked the cache elsewhere on purpose
+                top = FileUtilities.pin_home_top(dirname)
+                if top is None:
+                    logger.info('not walking a link: %s', dirname)
+                    continue
+                # Filesystems mounted below it may hold more than cache
+                for filename in children_in_directory(dirname, True,
+                                                      same_device=True):
                     if not self.whitelisted(filename):
-                        yield Command.Delete(filename)
+                        yield Command.Delete(filename, top=top)
 
         # custom
         if 'custom' == option_id:
             for (c_type, c_path) in options.get_custom_paths():
+                # As root, relative to a root-owned ancestor: the user
+                # owning the directories in between may relink them
+                anchor = FileUtilities.root_owned_anchor(c_path)
+                parent_top = anchor
+                if anchor is None and IS_WINDOWS:
+                    # The parent lock judges the path from the folder the
+                    # user named, so a junction above it is their business
+                    parent_top = FileUtilities.pin_top(
+                        os.path.dirname(c_path), follow=True)
                 if 'file' == c_type:
                     if os.path.lexists(c_path):
-                        yield Command.Delete(c_path)
+                        yield Command.Delete(c_path, top=parent_top)
                 elif 'folder' == c_type:
-                    if os.path.lexists(c_path):
+                    # A link at the configured path is deleted as itself,
+                    # not walked, regardless of who runs the cleaner.
+                    # Like a shredded folder, a protected one is not walked
+                    # pylint: disable-next=protected-access
+                    protected = FileUtilities._is_system_critical_posix(c_path)
+                    top = None
+                    if not protected:
+                        if anchor is not None:
+                            top = FileUtilities.pin_home_top(c_path)
+                        else:
+                            top = FileUtilities.pin_top(c_path)
+                    if top is not None and anchor is not None:
+                        for path, _st in FileUtilities.children_below(
+                                c_path, True, top=anchor):
+                            yield Command.Delete(path, top=anchor)
+                    elif top is not None:
                         for path in children_in_directory(c_path, True):
-                            yield Command.Delete(path)
-                        yield Command.Delete(c_path)
+                            yield Command.Delete(path, top=top)
+                    if os.path.lexists(c_path):
+                        yield Command.Delete(c_path, top=parent_top)
                 else:
                     raise RuntimeError(
                         f'custom folder has invalid type {c_type}')
@@ -398,19 +450,24 @@ class System(Cleaner):
         if IS_POSIX and not IS_MAC and 'desktop_entry' == option_id:
             for path in MENU_DIRS:
                 dirname = os.path.expanduser(path)
+                top = FileUtilities.pin_home_top(dirname)
+                if top is None:
+                    logger.info('not walking a link: %s', dirname)
+                    continue
                 for filename in children_in_directory(dirname, False):
                     # pylint: disable-next=possibly-used-before-assignment
                     if filename.endswith('.desktop') and Unix.is_broken_xdg_desktop(filename):
-                        yield Command.Delete(filename)
+                        yield Command.Delete(filename, top=top)
 
         # unwanted locales
         if IS_POSIX and not IS_MAC and 'localizations' == option_id:
             for path in Unix.locales.localization_paths(locales_to_keep=options.get_languages()):
                 # A symlinked locale directory points at a locale that may be
                 # on the keep list, so delete the link without its contents.
-                if FileUtilities.is_normal_directory(path):
+                top = FileUtilities.pin_top(path)
+                if top is not None:
                     for f in FileUtilities.children_in_directory(path, True):
-                        yield Command.Delete(f)
+                        yield Command.Delete(f, top=top)
                 yield Command.Delete(path)
 
         # Windows logs
@@ -505,30 +562,40 @@ class System(Cleaner):
                 '~/snap/*/*/.local/share/recently-used.xbel']
             for path1 in xbel_pathnames:
                 for path2 in glob.iglob(os.path.expanduser(path1)):
-                    if os.path.lexists(path2):
-                        yield Command.Shred(path2)
+                    if not os.path.lexists(path2):
+                        continue
+                    top = FileUtilities.pin_home_top(os.path.dirname(path2))
+                    if top is None:
+                        logger.info('not shredding through a link: %s', path2)
+                        continue
+                    yield Command.Shred(path2, top=top)
             if gtk_may_be_available():
                 # Use the Function to skip when in preview mode
                 yield Command.Function(None, gtk_purge_items, _('Recent documents list'))
 
         if IS_POSIX and 'rotated_logs' == option_id:
-            for path in Unix.rotated_logs():
-                yield Command.Delete(path)
+            top = FileUtilities.pin_system_top('/var/log')
+            for path in Unix.rotated_logs() if top is not None else ():
+                yield Command.Delete(path, top=top)
 
         # temporary files
         if IS_POSIX and 'tmp' == option_id:
             dirnames = ['/tmp', '/var/tmp']
             for dirname in dirnames:
-                for path in children_in_directory(dirname, True):
+                top = FileUtilities.pin_system_top(dirname)
+                if top is None:
+                    continue
+                # Others can swap in links, and mounts below are not tmp files
+                for path, st in FileUtilities.children_below(
+                        dirname, same_device=True, top=top):
                     # is_open() resolves the path and rescans /proc, so leave
                     # it until the cheaper tests have had a chance to reject.
-                    ok = os.path.isfile(path) and \
-                        not os.path.islink(path) and \
-                        FileUtilities.ego_owner(path) and \
+                    ok = stat.S_ISREG(st.st_mode) and \
+                        st.st_uid == os.getuid() and \
                         not self.whitelisted(path) and \
                         not FileUtilities.openfiles.is_open(path)
                     if ok:
-                        yield Command.Delete(path)
+                        yield Command.Delete(path, top=top)
 
         # temporary files
         if IS_WINDOWS and 'tmp' == option_id:
@@ -542,25 +609,31 @@ class System(Cleaner):
                                         re.IGNORECASE)
             gdbus_nonce_max_age_seconds = 7 * 24 * 60 * 60  # 7 days
             for dirname in dirnames:
+                # The user may have moved the folder behind a junction
+                top = FileUtilities.pin_home_top(dirname)
+                if top is None:
+                    logger.info('not walking a link: %s', dirname)
+                    continue
                 low = os.path.join(dirname, 'low')
                 for filename in children_in_directory(dirname, True):
                     if path_equal(low, filename, case_sensitive=False):
                         continue
                     if gdbus_nonce_re.match(os.path.basename(filename)):
                         try:
-                            age = time.time() - os.stat(filename).st_mtime
+                            age = time.time() - os.stat(
+                                FileUtilities.extended_path(filename)).st_mtime
                         except OSError:
                             continue
                         if age < gdbus_nonce_max_age_seconds:
                             continue
-                    yield Command.Delete(filename)
+                    yield Command.Delete(filename, top=top)
 
         # trash
         if IS_POSIX and 'trash' == option_id:
             yield from Unix.get_trash_paths()
 
         # clipboard
-        if 'clipboard' == option_id and (gtk_may_be_available() or IS_WINDOWS):
+        if 'clipboard' == option_id and (IS_WINDOWS or gtk_may_be_available()):
             if IS_WINDOWS and not gtk_may_be_available():
                 # Works with TUI or wxPython
                 def func_clear_clipboard():
@@ -602,16 +675,56 @@ class System(Cleaner):
 
         # prefetch
         if IS_WINDOWS and 'prefetch' == option_id:
+            # Keep files from the past week so Windows retains launch data.
+            cutoff = time.time() - 7 * 24 * 60 * 60
             for path in glob.iglob(os.path.expandvars('$windir\\Prefetch\\*.pf')):
+                try:
+                    if os.path.getmtime(path) >= cutoff:
+                        continue
+                except OSError:
+                    continue
                 yield Command.Delete(path)
 
         # recycle bin
         if IS_WINDOWS and 'recycle_bin' == option_id:
             # This method allows shredding
             recycled_any = False
+            kept_any = False
+            metadata_paths = set()
+            # Bin folder listings give the sizes of its top-level entries
+            listings = {}
             for path in Windows.get_recycle_bin():
                 recycled_any = True
+                # whitelisted() also spares temp roots, which the bin may hold
+                # pylint: disable-next=protected-access
+                temp_root = FileUtilities._windows_preserved_temp_dir(path)
+                payload_kept = FileUtilities.whitelisted(path)
+                if payload_kept and not temp_root:
+                    kept_any = True
+                metadata = Windows.get_recycle_bin_metadata(path)
+                metadata_kept = bool(
+                    metadata and FileUtilities.whitelisted(metadata))
+                if metadata_kept:
+                    kept_any = True
+                # Kept paths are skipped before their size is read
+                if metadata and not payload_kept:
+                    path = FileUtilities.with_listed_size(path, listings)
                 yield Command.Delete(path)
+                if metadata:
+                    metadata_paths.add(os.path.normcase(metadata))
+                    if not (payload_kept or metadata_kept):
+                        metadata = FileUtilities.with_listed_size(
+                            metadata, listings)
+                    yield Command.DeleteRecycleBinMetadata(metadata, path)
+
+            for metadata, payload in Windows.get_recycle_bin_orphaned_metadata():
+                if os.path.normcase(metadata) in metadata_paths:
+                    continue
+                recycled_any = True
+                if (FileUtilities.whitelisted(metadata)
+                        or FileUtilities.whitelisted(payload)):
+                    kept_any = True
+                yield Command.DeleteRecycleBinMetadata(metadata, payload)
 
             # Windows 10 refreshes the recycle bin icon when the user
             # opens the recycle bin folder.
@@ -628,7 +741,8 @@ class System(Cleaner):
                 yield 0
             # Using the Function Command prevents emptying the recycle bin
             # when in preview mode.
-            if recycled_any:
+            # SHEmptyRecycleBin(NULL) would take the kept items with it
+            if recycled_any and not kept_any:
                 yield Command.Function(None, empty_recycle_bin_func, _('Empty the recycle bin'))
 
         # DNS cache
@@ -647,12 +761,14 @@ class System(Cleaner):
         # re.escape because a home directory may contain regex metacharacters
         home = re.escape(os.path.expanduser('~'))
         regexes = [
-            r'^/tmp/\.X0-lock$',
+            r'^/tmp/\.X[0-9]+-lock$',
             r'^/tmp/\.truecrypt_aux_mnt.*/(control|volume)$',
             r'^/tmp/\.vbox-[^/]+-ipc/lock$',
             r'^/tmp/\.wine-[0-9]+/server-.*/lock$',
             '^/tmp/fsa/',  # fsarchiver
             '^/tmp/gconfd-[^/]+/lock/ior$',
+            # JVM perf data, mapped with no open fd that FreeBSD would list
+            '^/tmp/hsperfdata_[^/]+/',
             '^/tmp/kde-',
             '^/tmp/kdesudo-',
             '^/tmp/ksocket-',
@@ -730,6 +846,7 @@ def register_cleaners(cb_progress=lambda x: None, cb_done=lambda: None, allow_lo
     # Unicode (…) or as Unicode escape (\u2026).
     cb_progress(_('Loading native cleaners\u2026'))
     yield from CleanerML.load_cleaners(cb_progress, allow_local=allow_local)
+    log_startup_time('native cleaners loaded')
 
     # register Winapp2.ini cleaners
     if IS_WINDOWS:
@@ -740,6 +857,7 @@ def register_cleaners(cb_progress=lambda x: None, cb_done=lambda: None, allow_lo
         cb_progress(_('Importing cleaners from Winapp2.ini\u2026'))
         from bleachbit import Winapp
         yield from Winapp.load_cleaners(cb_progress)
+        log_startup_time('winapp2 loaded')
 
     cb_done()
 
@@ -792,10 +910,27 @@ class CustomFileAction(Action.ActionProvider):
             path = simpler_cleaner_process_path(path)
             if not path:
                 continue
-            if os.path.isdir(path):
+            # Skip a protected root such as / or /run/media instead of
+            # walking it, since what is below may not be protected
+            # pylint: disable-next=protected-access
+            if FileUtilities._is_system_critical_posix(path):
+                yield Command.Shred(path)
+                continue
+            # Like delete(), shred a link or junction, not its target
+            anchor = FileUtilities.root_owned_anchor(path)
+            parent_top = anchor
+            if anchor is None and IS_WINDOWS:
+                parent_top = FileUtilities.pin_top(
+                    os.path.dirname(path), follow=True)
+            top = FileUtilities.pin_top(path)
+            if top is not None and anchor is not None:
+                for child, _st in FileUtilities.children_below(
+                        path, True, top=anchor):
+                    yield Command.Shred(child, top=anchor)
+            elif top is not None:
                 for child in children_in_directory(path, True):
-                    yield Command.Shred(child)
-            yield Command.Shred(path)
+                    yield Command.Shred(child, top=top)
+            yield Command.Shred(path, top=parent_top)
 
 
 def create_simple_cleaner(paths):

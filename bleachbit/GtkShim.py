@@ -74,11 +74,13 @@ cleanly instead of raising::
 Lazy attribute access
 ---------------------
 
-``import bleachbit.GtkShim`` runs only the cheap preconditions. However,
-``from bleachbit.GtkShim import Gtk`` (or Gdk/GObject/GLib/Gio) triggers
-module-level ``__getattr__``, which calls ``_ensure_gtk_libraries()`` and
-opens the display socket on first access.  Until that import succeeds,
-``is_gtk_available()`` returns ``False`` and ``require_gtk()`` raises.
+``import bleachbit.GtkShim`` checks nothing: the cheap preconditions run
+on the first question about GTK, so a command-line run that never asks
+skips the ``gi`` import.  ``from bleachbit.GtkShim import Gtk`` (or
+Gdk/GObject/GLib/Gio) triggers module-level ``__getattr__``, which calls
+``_ensure_gtk_libraries()`` and opens the display socket on first access.
+Until that import succeeds, ``is_gtk_available()`` returns ``False`` and
+``require_gtk()`` raises.
 
 """
 
@@ -91,10 +93,9 @@ import warnings
 import webbrowser
 from contextlib import contextmanager
 from pathlib import PureWindowsPath
-from html import escape as esc
 from traceback import format_exc
 
-from bleachbit import bleachbit_exe_path, log_startup_time, IS_MAC, IS_POSIX, IS_WINDOWS
+from bleachbit import bleachbit_exe_path, log_startup_time, IS_BSD, IS_LINUX, IS_MAC, IS_POSIX, IS_WINDOWS
 
 HELP_URL = 'https://link.bleachbit.org/get-help'
 PYGOBJECT_URL = 'https://link.bleachbit.org/pygobject-lib-bin-error'
@@ -104,14 +105,16 @@ logger = logging.getLogger(__name__)
 # Module-level GTK state.  See the module docstring for the distinction
 # between the cheap preconditions (_gtk_preconditions_met) and the
 # expensive gi.repository import (_gtk_libraries_imported).
-gi = None
-# Gtk, Gdk, GObject, GLib, Gio are intentionally NOT module-level names.
-# _import_gtk_libraries() fills this dict and __getattr__ serves them out
-# of it, which is what keeps the expensive import deferred.
+#
+# gi, Gtk, Gdk, GObject, GLib, Gio are intentionally NOT module-level
+# names: __getattr__ serves them, which is what keeps the imports deferred.
+_gi = None
+# _import_gtk_libraries() fills this dict
 _gtk_modules = {}
 
 # Whether the cheap, non-GUI GTK preconditions have passed.
-_gtk_preconditions_met = False
+# None until they are checked.
+_gtk_preconditions_met = None
 
 # Reason that GTK is unavailable
 _gtk_unavailable_reason = None
@@ -173,6 +176,8 @@ def _build_error_html(error, traceback_text=None):
 
     It does not write to a file.
     """
+    # Keep html off the startup path: only the error page needs it
+    from html import escape as esc  # pylint: disable=import-outside-toplevel
 
     try:
         # Import here to avoid a circular import.
@@ -260,14 +265,69 @@ def _show_windows_error_dialog(title, html_content):
 
 
 def _handle_gtk_import_error(error):
-    """On Windows, show a helpful error dialog when GTK import fails."""
+    """On Windows, report a failed GTK import."""
     if not IS_WINDOWS:
         return
 
     logger.error('GTK not available: %s\n%s', error, format_exc())
+    # Only the windowed build lacks a console to show the error, and a
+    # modal dialog would block scripted command-line runs.
+    if getattr(sys, 'frozen', None) != 'windows_exe':
+        return
     html_content = _build_error_html(
         error, traceback_text=format_exc())
     _show_windows_error_dialog('BleachBit', html_content)
+
+
+def show_posix_error_dialog(title, message):
+    """Show a graphical error dialog on POSIX via zenity, if available.
+
+    Blocks until the user closes the dialog. Returns whether zenity ran.
+    """
+    if not IS_POSIX:
+        return False
+    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+        return False
+    import subprocess
+    from bleachbit.General import remove_appimage_env, resolve_exe, sanitize_root_env
+    zenity = resolve_exe('zenity')
+    if not os.path.isabs(zenity):
+        return False
+    env = sanitize_root_env(remove_appimage_env(dict(os.environ)))
+    if (IS_LINUX or IS_BSD) and os.geteuid() == 0:
+        # Security: keep the root dialog off an unprivileged user's bus, like
+        # _import_gtk_libraries(), which may not have run yet.
+        env['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
+    try:
+        result = subprocess.run(
+            [zenity, '--error', '--no-markup',
+             '--title', title, '--text', message],
+            env=env,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+    except OSError as e:
+        logger.debug('Failed to show zenity error dialog: %s', e)
+        return False
+    # zenity exits 1 when the user closes the window without pressing OK
+    if result.returncode not in (0, 1):
+        logger.debug('zenity failed with exit code %s: %s',
+                     result.returncode, result.stderr)
+        return False
+    return True
+
+
+def report_gui_startup_error(error, show_dialog=True):
+    """Log why the GUI cannot start, and optionally show it in a dialog."""
+    logger.error('%s', error)
+    if not show_dialog:
+        return
+    # Import here to avoid a circular import.
+    from bleachbit.Language import get_text as _
+    show_posix_error_dialog(
+        'BleachBit',
+        # TRANSLATORS: Error dialog. %s is the reason, often in English.
+        _("BleachBit failed to start the graphical interface.\n\n%s") % error)
 
 
 def _check_display_available():
@@ -308,7 +368,7 @@ def _check_gtk_available():
     """
     # gi is imported lazily into a module global.
     # pylint: disable-next=global-statement
-    global gi
+    global _gi
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -317,10 +377,13 @@ def _check_gtk_available():
         # The top-level ``gi`` package itself does not open a display
         # connection; only ``gi.repository.Gtk``/``Gdk`` do.
         try:
-            import gi as _gi
-            gi = _gi
-        except ImportError:
-            return False, 'PyGObject (gi) module not installed'
+            import gi
+        except ImportError as e:
+            if isinstance(e, ModuleNotFoundError) and e.name == 'gi':
+                return False, 'PyGObject (gi) module not installed'
+            return False, f'Failed to load PyGObject (gi): {e}'
+        _gi = gi
+        log_startup_time('gi imported')
 
         # Check display availability before GTK imports (on POSIX)
         display_available, display_reason = _check_display_available()
@@ -359,8 +422,15 @@ def _import_gtk_libraries():
     Returns:
         tuple: (success: bool, reason: str or None)
     """
-    if not _gtk_preconditions_met or gi is None:
+    if not _gtk_preconditions_met or _gi is None:
         return False, _gtk_unavailable_reason or 'GTK preconditions not met'
+
+    if (IS_LINUX or IS_BSD) and os.geteuid() == 0:
+        # Security: keep privileged GUI actions off an unprivileged user's bus.
+        # NON_UNIQUE does not prevent GApplication from exporting actions.
+        # Block the bus before GTK or GIO can cache a connection. Unsetting
+        # the address would allow GLib to discover a bus instead.
+        os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -372,6 +442,7 @@ def _import_gtk_libraries():
         try:
             with _patched_argv(_fix_arg):
                 from gi.repository import Gtk as _Gtk
+                log_startup_time('Gtk imported')
                 from gi.repository import Gdk as _Gdk
                 from gi.repository import GObject as _GObject
                 from gi.repository import GLib as _GLib
@@ -417,7 +488,7 @@ def _ensure_gtk_libraries():
     global _gtk_libraries_imported, _gtk_libraries_available, _gtk_unavailable_reason
     if _gtk_libraries_imported:
         return _gtk_libraries_available
-    if not _gtk_preconditions_met:
+    if not _ensure_gtk_preconditions():
         return False
     _gtk_libraries_imported = True
     success, reason = _import_gtk_libraries()
@@ -427,25 +498,34 @@ def _ensure_gtk_libraries():
     return _gtk_libraries_available
 
 
-def _init_gtk():
-    """Check cheap GTK preconditions when the module loads.
+def _ensure_gtk_preconditions():
+    """Check the cheap GTK preconditions on the first question about GTK.
 
-    The expensive gi.repository import is deferred to
-    :func:`_ensure_gtk_libraries`; ``is_gtk_available()`` returns
-    ``False`` and ``require_gtk()`` raises until it succeeds.
+    Importing gi is not free (PyGObject imports asyncio), so the check
+    waits until something asks.  The expensive gi.repository import is
+    deferred further, to :func:`_ensure_gtk_libraries`.
     """
     # The precondition check runs once per process.
     # pylint: disable-next=global-statement
     global _gtk_preconditions_met, _gtk_unavailable_reason
-
-    _gtk_preconditions_met, _gtk_unavailable_reason = _check_gtk_available()
-
-    if not _gtk_preconditions_met and _gtk_unavailable_reason:
-        logger.debug('GTK not available: %s', _gtk_unavailable_reason)
+    if _gtk_preconditions_met is None:
+        # Set first: the error report asks about GTK from inside the check
+        _gtk_preconditions_met = False
+        met = None
+        try:
+            met, _gtk_unavailable_reason = _check_gtk_available()
+        finally:
+            # Still None if the check raised: fail on every question,
+            # like the import of this module did
+            _gtk_preconditions_met = met
+        if not met and _gtk_unavailable_reason:
+            logger.debug('GTK not available: %s', _gtk_unavailable_reason)
+    return _gtk_preconditions_met
 
 
 def get_gtk_unavailable_reason():
     """Return the reason GTK is unavailable, or None if available."""
+    _ensure_gtk_preconditions()
     return _gtk_unavailable_reason
 
 
@@ -456,7 +536,7 @@ def gtk_may_be_available():
     immediately before using GTK.  GUI code should call
     :func:`is_gtk_available` or :func:`require_gtk` instead.
     """
-    return _gtk_preconditions_met
+    return _ensure_gtk_preconditions()
 
 
 def is_gtk_available():
@@ -549,13 +629,13 @@ def __getattr__(name):
     level until :func:`_import_gtk_libraries` populates them.  See the
     module docstring for why this deferral matters.
     """
+    if name == 'gi':
+        # None when PyGObject is not installed
+        _ensure_gtk_preconditions()
+        return _gi
     if name in _LAZY_GTK_NAMES:
         _ensure_gtk_libraries()
         # On failure the name is absent; return None so callers see a
         # falsy placeholder rather than an AttributeError from this import.
         return _gtk_modules.get(name)
     raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
-
-
-# Perform initialization at module load
-_init_gtk()

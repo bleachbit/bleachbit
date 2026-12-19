@@ -10,8 +10,6 @@ Test case for module CLI
 """
 
 # standard imports
-import copy
-import datetime
 import errno
 import io
 import locale
@@ -19,6 +17,7 @@ import os
 import random
 import runpy
 import shutil
+import signal
 import sys
 import tempfile
 from unittest.mock import MagicMock, patch
@@ -58,8 +57,8 @@ class CLITestCase(common.BleachbitTestCase):
         with open(os.devnull, 'w', encoding='utf-8') as stdout:
             if not redirect_stdout:
                 stdout = None
-            output = run_external(args, stdout=stdout,
-                                  env=env, timeout=RUN_EXTERNAL_TIMEOUT)
+            output = run_external(args, stdout=stdout, env=env,
+                                  clean_env=env is None, timeout=RUN_EXTERNAL_TIMEOUT)
         self.assertEqual(output[0], 0, "Return code = %d, stderr='%s'"
                          % (output[0], output[2]))
         pos = output[2].find('Traceback (most recent call last)')
@@ -92,16 +91,57 @@ class CLITestCase(common.BleachbitTestCase):
     def test_args_to_operations(self):
         """Unit test for args_to_operations()"""
         # test explicit cleaners (without --preset or --all-but-warning)
+        # adobe_reader is used here only as a stable example cleaner for
+        # testing wildcard/exclusion parsing. Its 'logs' option is macOS-only
+        # and its 'mru'/'tmp' options are excluded on macOS
+        # (cleaners/adobe_reader.xml), so the expected option set differs by
+        # platform.
+        if bleachbit.IS_MAC:
+            adobe_reader_options = ['cache', 'logs']
+        else:
+            adobe_reader_options = ['cache', 'mru', 'tmp']
+        adobe_reader_options_no_cache = [
+            o for o in adobe_reader_options if o != 'cache']
+
         tests = (
             (['adobe_reader.*'], [],
-             {'adobe_reader': ['cache', 'mru', 'tmp']}),
-            (['adobe_reader.mru'], [], {'adobe_reader': ['mru']}),
+             {'adobe_reader': adobe_reader_options}),
+            (['adobe_reader.cache'], [], {'adobe_reader': ['cache']}),
             (['adobe_reader.*'], ['adobe_reader.cache'],
-             {'adobe_reader': ['mru', 'tmp']}))
+             {'adobe_reader': adobe_reader_options_no_cache}))
         for test_args, excludes, expected in tests:
             o = args_to_operations(test_args, False, False, excludes)
             self.assertIsInstance(o, dict)
             self.assertEqual(o, expected)
+
+        # Unknown cleaners and options are skipped with a warning
+        with self.assertLogs('bleachbit.CLI', level='WARNING') as log_context:
+            o = args_to_operations(
+                ['adobe_reader.bogus', 'adobe_reader.cache', 'no_such_cleaner.cache'],
+                False, False)
+        self.assertEqual(o, {'adobe_reader': ['cache']})
+        self.assertEqual(len(log_context.output), 2)
+
+        # An unknown option in --except drops the whole cleaner
+        with self.assertLogs('bleachbit.CLI', level='WARNING') as log_context:
+            o = args_to_operations(
+                ['adobe_reader.*', 'google_chrome.cache'], False, False,
+                ['adobe_reader.bogus'])
+        self.assertEqual(o, {'google_chrome': ['cache']})
+        self.assertEqual(len(log_context.output), 2)
+
+        # An unknown option for a cleaner that is not selected only warns
+        with self.assertLogs('bleachbit.CLI', level='WARNING') as log_context:
+            o = args_to_operations(
+                ['google_chrome.cache'], False, False, ['adobe_reader.bogus'])
+        self.assertEqual(o, {'google_chrome': ['cache']})
+        self.assertEqual(len(log_context.output), 1)
+
+        # An unknown cleaner in --except cleans nothing
+        with self.assertRaises(SystemExit) as cm:
+            args_to_operations(
+                ['adobe_reader.cache'], False, False, ['no_such_cleaner.cache'])
+        self.assertEqual(cm.exception.code, 1)
 
         # Test failure on wildcard
         with self.assertRaises(SystemExit) as cm:
@@ -144,9 +184,10 @@ class CLITestCase(common.BleachbitTestCase):
         # These texts are required in the log file.
         file_required_texts = [
             'DEBUG - Debug log file initialized',
-            'ERROR - Failed to clean',
-            'KeyError',
-            'doesnot'
+            # the unknown cleaner, then no operations left
+            'WARNING - ',
+            'doesnot.exist',
+            'ERROR - ',
         ]
 
         # These texts are forbidden in stderr.
@@ -154,8 +195,7 @@ class CLITestCase(common.BleachbitTestCase):
             'bleachbit.CLI',
             'bleachbit.CleanerML',
             'ERROR',
-            'DEBUG',
-            datetime.datetime.now().strftime('%Y-%m-%d')
+            'DEBUG'
         ]
 
         for delimiter in (' ', '='):
@@ -169,18 +209,25 @@ class CLITestCase(common.BleachbitTestCase):
                         '--debug'] + f'--debug-log{delimiter}{log_path}'.split(delimiter)
                 (rc, _stdout, stderr) = run_external(
                     args, stdout=None, timeout=RUN_EXTERNAL_TIMEOUT)
-                self.assertEqual(0, rc, f"rc={rc}, stderr={stderr}")
+                self.assertEqual(1, rc, f"rc={rc}, stderr={stderr}")
                 self.assertExists(log_path)
                 with open(log_path, 'r', encoding='utf-8') as log_file:
                     log_content = log_file.read()
 
-                self.assertEqual(1, stderr.count('Traceback'))
-                self.assertEqual(1, log_content.count(
-                    'Traceback'), log_content)
+                self.assertNotIn('Traceback', stderr)
+                self.assertNotIn('Traceback', log_content)
 
                 for stderr_forbidden_text in stderror_forbidden_texts:
                     self.assertNotIn(stderr_forbidden_text, stderr,
                                      f"The text '{stderr_forbidden_text}' was found in stderr")
+
+                # The file handler stamps each record with a timestamp
+                # such as "2026-10-30 18:57:15,591", which must not leak
+                # into stderr. Match the timestamp rather than the bare
+                # date because the console output may legitimately
+                # contain a date (e.g. "Build date = 2026-10-30").
+                self.assertNotRegex(
+                    stderr, r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}')
 
                 for required_text in file_required_texts:
                     self.assertIn(required_text, log_content,
@@ -197,7 +244,7 @@ class CLITestCase(common.BleachbitTestCase):
         # not assertExists because it doesn't cope with invalid encodings
         self.assertTrue(os.path.exists(filename))
 
-        env = copy.deepcopy(os.environ)
+        env = os.environ.copy()
         env['LANG'] = 'en_US'  # not UTF-8
         args = [get_executable(), '-m', 'bleachbit.CLI', '-p', 'system.tmp']
         # If Python pipes stdout to file or devnull, the test may give
@@ -221,10 +268,17 @@ class CLITestCase(common.BleachbitTestCase):
 
     def test_preview(self):
         """Unit test for --preview option"""
-        env = copy.deepcopy(os.environ)
+        env = os.environ.copy()
         # the language and encoding affect the test results
         env['LANG'] = 'en_US.UTF-8'
         env['PYTHONIOENCODING'] = 'utf-8:backslashreplace'
+        if IS_POSIX:
+            # Keep system.cache and other home-based previews bounded.
+            env['HOME'] = self.mkdtemp(prefix='preview-home-')
+            for variable in ('XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME'):
+                env.pop(variable, None)
+            cache_dir = self.mkdir(os.path.join(env['HOME'], '.cache'))
+            self.write_file(os.path.join(cache_dir, 'cached-file'))
         args_list = []
         module = 'bleachbit.CLI'
         big_args = [get_executable(), '-m', module, '--preview', ]
@@ -266,7 +320,7 @@ class CLITestCase(common.BleachbitTestCase):
 
                 # the defaults bind this iteration's values into the closure
                 # pylint: disable-next=unused-argument, dangerous-default-value
-                def dummy_delete(path, shred=False, crash=crash,
+                def dummy_delete(path, shred=False, top=None, crash=crash,
                                  deleted_paths=deleted_paths, filename=filename):
                     try:
                         self.assertLExists(path)
@@ -292,6 +346,41 @@ class CLITestCase(common.BleachbitTestCase):
                 os.remove(filename)
                 self.assertNotExists(filename)
                 self.assertFalse(crash[0], "Crash detected during deletion")
+
+    def test_preview_or_clean_sigterm(self):
+        """SIGTERM stops preview_or_clean() like Ctrl+C so cleanup code runs"""
+        cleaned_up = []
+
+        def fake_run():
+            try:
+                signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+                yield True
+            finally:
+                cleaned_up.append(True)
+
+        old_handler = signal.getsignal(signal.SIGTERM)
+        with patch('bleachbit.Worker.Worker') as mock_worker:
+            mock_worker.return_value.run.side_effect = fake_run
+            with self.assertRaises(KeyboardInterrupt):
+                preview_or_clean({'test': ['option1']}, True, quiet=True)
+        self.assertEqual(cleaned_up, [True])
+        self.assertEqual(signal.getsignal(signal.SIGTERM), old_handler)
+
+    def test_preview_or_clean_ignored_signal(self):
+        """preview_or_clean() leaves ignored signals alone, e.g. under nohup"""
+        handlers = []
+
+        def fake_run():
+            handlers.append(signal.getsignal(signal.SIGTERM))
+            yield True
+
+        old_handler = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGTERM, old_handler)
+        with patch('bleachbit.Worker.Worker') as mock_worker:
+            mock_worker.return_value.run.side_effect = fake_run
+            preview_or_clean({'test': ['option1']}, True, quiet=True)
+        self.assertEqual(handlers, [signal.SIG_IGN])
+        self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
 
     @pytest.mark.no_xdist
     def test_append_text(self):
@@ -398,6 +487,16 @@ class CLITestCase(common.BleachbitTestCase):
                 self.assertEqual(cm.exception.code, 0)
             self.assertIn('BleachBit version', mock_stdout.getvalue())
 
+    def test_process_cmd_line_pot_as_root(self):
+        """--pot as root exits with an error, not a traceback"""
+        with patch('sys.argv', ['bleachbit', '--pot']), \
+                patch('bleachbit.CleanerML.create_pot',
+                      side_effect=RuntimeError('not for root')), \
+                self.assertLogs('bleachbit.CLI', level='ERROR'):
+            with self.assertRaises(SystemExit) as cm:
+                process_cmd_line()
+        self.assertEqual(cm.exception.code, 1)
+
     def test_process_cmd_line_list_cleaners(self):
         """Unit test for process_cmd_line() with --list-cleaners"""
         with patch('bleachbit.CLI.list_cleaners') as mock_list:
@@ -422,6 +521,42 @@ class CLITestCase(common.BleachbitTestCase):
             with self.assertRaises(SystemExit) as cm:
                 process_cmd_line()
             self.assertEqual(cm.exception.code, 1)
+
+    def test_process_cmd_line_wipe_empty_space_missing_path(self):
+        """Unit test for process_cmd_line() --wipe-empty-space, missing path"""
+        missing = os.path.join(self.tempdir, 'does-not-exist')
+        with patch('bleachbit.Wipe.wipe_path') as mock_wipe_path:
+            with patch('sys.argv', ['bleachbit', '--wipe-empty-space', missing]):
+                with self.assertRaises(SystemExit) as cm:
+                    process_cmd_line()
+                self.assertEqual(cm.exception.code, 1)
+        mock_wipe_path.assert_not_called()
+
+    def test_process_cmd_line_preview_failed(self):
+        """Unit test for process_cmd_line() --preview when the run fails"""
+        with patch('bleachbit.CLI.preview_or_clean', return_value=False):
+            with patch('sys.argv', ['bleachbit', '--preview', 'system.tmp']):
+                with self.assertRaises(SystemExit) as cm:
+                    process_cmd_line()
+                self.assertEqual(cm.exception.code, 1)
+
+    def test_preview_or_clean_status(self):
+        """preview_or_clean() returns False when the run fails"""
+        def fake_run():
+            yield False
+
+        def failing_run():
+            yield True
+            raise KeyError('test')
+
+        with patch('bleachbit.Worker.Worker') as mock_worker:
+            mock_worker.return_value.run.side_effect = fake_run
+            self.assertTrue(preview_or_clean(
+                {'test': ['option1']}, False, quiet=True))
+            mock_worker.return_value.run.side_effect = failing_run
+            with self.assertLogs('bleachbit.CLI', level='ERROR'):
+                self.assertFalse(preview_or_clean(
+                    {'test': ['option1']}, False, quiet=True))
 
     def test_process_cmd_line_preview_no_operations(self):
         """Unit test for process_cmd_line() --preview with no operations"""
@@ -489,6 +624,28 @@ class CLITestCase(common.BleachbitTestCase):
         mock_gui_module.Bleachbit.assert_called_once_with(
             uac=False, shred_paths=[], auto_exit=None)
         mock_app.run.assert_called_once()
+
+    def test_process_cmd_line_gui_gtk_unavailable(self):
+        """--gui logs error, shows POSIX dialog, and exits 1 when GTK fails."""
+        import builtins
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == 'bleachbit.GuiApplication':
+                raise RuntimeError(
+                    'GTK is required but not available: GLIBC_2.43 not found')
+            return real_import(name, *args, **kwargs)
+
+        with patch('bleachbit.Bootstrap.check_wayland_and_root', return_value=False), \
+                patch('bleachbit.GtkShim.show_posix_error_dialog') as mock_dialog, \
+                patch('builtins.__import__', side_effect=fake_import), \
+                patch('sys.argv', ['bleachbit', '--gui']):
+            with self.assertRaises(SystemExit) as cm:
+                process_cmd_line()
+            self.assertEqual(cm.exception.code, 1)
+        mock_dialog.assert_called_once()
+        self.assertEqual(mock_dialog.call_args[0][0], 'BleachBit')
+        self.assertIn('GLIBC_2.43 not found', mock_dialog.call_args[0][1])
 
     def test_process_cmd_line_no_command(self):
         """Unit test for process_cmd_line() with no command"""
@@ -604,6 +761,47 @@ class CLITestCase(common.BleachbitTestCase):
             os.environ.pop('APPDIR', None)
             launcher_globals['_add_posix_share_to_path']()
             self.assertEqual(sys.path, [os.path.join(prefix, 'share')])
+
+    @common.skipIfWindows
+    def test_launcher_gui_unavailable(self):
+        """Without arguments, the launcher explains why there is no GUI"""
+        main = runpy.run_path('bleachbit.py', run_name='launcher')['main']
+        reason = 'GLIBC_2.43 not found'
+        # environment, has terminal, expect log, expect dialog and exit code 1
+        tests = (({'DISPLAY': ':0'}, False, True, True),
+                 ({'WAYLAND_DISPLAY': 'wayland-0'}, False, True, True),
+                 ({'DISPLAY': ':0'}, True, True, False),
+                 ({}, False, False, False),
+                 ({}, True, False, False))
+        for env, has_terminal, expect_log, expect_dialog in tests:
+            stream = MagicMock()
+            stream.isatty.return_value = has_terminal
+            with self.subTest(env=env, has_terminal=has_terminal), \
+                    patch.dict(os.environ, env), \
+                    patch('sys.argv', ['bleachbit']), \
+                    patch('sys.stdin', stream), \
+                    patch('sys.stdout', stream), \
+                    patch('sys.stderr', stream), \
+                    patch('bleachbit.Bootstrap.bootstrap'), \
+                    patch('bleachbit.GtkShim.is_gtk_available', return_value=False), \
+                    patch('bleachbit.GtkShim.get_gtk_unavailable_reason', return_value=reason), \
+                    patch('bleachbit.GtkShim.logger.error') as mock_error, \
+                    patch('bleachbit.GtkShim.show_posix_error_dialog') as mock_dialog, \
+                    patch('bleachbit.CLI.process_cmd_line') as mock_cli:
+                for var in {'DISPLAY', 'WAYLAND_DISPLAY'} - set(env):
+                    os.environ.pop(var, None)
+                if expect_dialog:
+                    with self.assertRaises(SystemExit) as cm:
+                        main()
+                    self.assertEqual(cm.exception.code, 1)
+                    self.assertIn(reason, mock_dialog.call_args[0][1])
+                    mock_cli.assert_not_called()
+                else:
+                    main()
+                    self.assertEqual(sys.argv, ['bleachbit', '--help'])
+                    mock_dialog.assert_not_called()
+                    mock_cli.assert_called_once_with()
+                self.assertEqual(mock_error.called, expect_log)
 
     @pytest.mark.xdist_group('gui')
     @common.skipUnlessWindows

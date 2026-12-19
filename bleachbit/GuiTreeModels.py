@@ -4,12 +4,29 @@
 # This work is licensed under the terms of the GNU GPL, version 3 or
 # later.  See the COPYING file in the top-level directory.
 
+import contextlib
+
 from bleachbit import GuiBasic
 from bleachbit.Cleaner import backends
 from bleachbit.GUI import logger
 from bleachbit.GtkShim import GObject, Gtk
 from bleachbit.Language import get_text as _
 from bleachbit.Options import options
+
+
+def _find_row(model, row, cleaner_id, option_id=None):
+    """Return an iter for the row, by its ids if the tree was rebuilt"""
+    if row.valid():
+        return model.get_iter(row.get_path())
+    for cleaner in model:
+        if cleaner[2] != cleaner_id:
+            continue
+        if option_id is None:
+            return cleaner.iter
+        for option in cleaner.iterchildren():
+            if option[2] == option_id:
+                return option.iter
+    return None
 
 
 class TreeDisplayModel:
@@ -31,7 +48,12 @@ class TreeDisplayModel:
         # TRANSLATORS: Column header for the cleaner name.
         # Used in the tree view on the main screen.
         # 'Name' is a noun.
-        column_name = Gtk.TreeViewColumn(_("Name"), renderer_name, text=0)
+        column_name = Gtk.TreeViewColumn(_("Name"), renderer_name)
+        if self.view.get_direction() == Gtk.TextDirection.RTL:
+            column_name.set_cell_data_func(
+                renderer_name, self._render_rtl_name)
+        else:
+            column_name.add_attribute(renderer_name, "text", 0)
         self.view.append_column(column_name)
         self.view.set_search_column(0)
 
@@ -65,6 +87,15 @@ class TreeDisplayModel:
         # finish
         self.view.expand_all()
         return self.view
+
+    @staticmethod
+    def _render_rtl_name(_column, renderer, model, row, _user_data=None):
+        """Keep leading dots with LTR names in the RTL cleaner tree."""
+        name = model.get_value(row, 0)
+        if name and name.startswith('.'):
+            # A left-to-right mark keeps the dot before the filename.
+            name = '\u200e' + name
+        renderer.set_property('text', name)
 
     def set_cleaner(self, path, model, parent_window, value):
         """Activate or deactivate option of cleaner."""
@@ -101,6 +132,7 @@ class TreeDisplayModel:
                     'cleaner': model[parent][0],
                     'option': model[path][0],
                 }
+                row = Gtk.TreeRowReference.new(model, model.get_path(i))
                 confirmed, remember_choice = GuiBasic.warning_confirm_dialog(
                     parent_window, option_name, warning)
                 if not confirmed:
@@ -108,16 +140,36 @@ class TreeDisplayModel:
                     return
                 if remember_choice:
                     options.remember_warning_preference(warning_key)
+                path = _find_row(model, row, cleaner_id, option_id)
+                if path is None:
+                    return
         model[path][1] = value
         model[path][4] = ""
 
     def col1_toggled_cb(self, cell, path, model, parent_window):
         """Callback for toggling cleaners"""
+        # A reload during a warning dialog would empty backends mid-way
+        hold_refresh = getattr(parent_window, 'hold_refresh',
+                               contextlib.nullcontext)
+        with hold_refresh():
+            self._toggle(path, model, parent_window)
+
+    def _toggle(self, path, model, parent_window):
+        """Toggle a cleaner or option and its children or parent"""
         is_toggled_on = not model[path][1]  # Is the new state enabled?
-        self.set_cleaner(path, model, parent_window, is_toggled_on)
         i = model.get_iter(path)
         parent = model.iter_parent(i)
-        if parent and is_toggled_on:
+        # The tree can re-sort or be rebuilt during a warning dialog
+        row = Gtk.TreeRowReference.new(model, model.get_path(i))
+        ids = (model[parent][2], model[i][2]) if parent else (model[i][2],)
+        children = [(Gtk.TreeRowReference.new(model, child.path), child[2])
+                    for child in model[i].iterchildren()]
+        self.set_cleaner(path, model, parent_window, is_toggled_on)
+        i = _find_row(model, row, *ids)
+        if i is None:
+            return
+        parent = model.iter_parent(i)
+        if parent and is_toggled_on and model[i][1]:
             # If child is enabled, then also enable the parent.
             model[parent][1] = True
         # If all siblings were toggled off, then also disable the parent.
@@ -131,13 +183,16 @@ class TreeDisplayModel:
             if not any_sibling_enabled:
                 model[parent][1] = False
         # If toggled and has children, then do the same for each child.
-        child = model.iter_children(i)
-        while child:
-            self.set_cleaner(child, model, parent_window, is_toggled_on)
-            child = model.iter_next(child)
+        for child_row, option_id in children:
+            child = _find_row(model, child_row, ids[0], option_id)
+            if child is not None:
+                self.set_cleaner(child, model, parent_window, is_toggled_on)
         # If the parent was just enabled but all children were blocked
         # by expert mode, leave the parent unchecked.
         if not parent and is_toggled_on:
+            i = _find_row(model, row, *ids)
+            if i is None:
+                return
             child = model.iter_children(i)
             any_child_enabled = False
             while child:
@@ -157,9 +212,8 @@ class TreeInfoModel:
         if not self.tree_store:
             raise RuntimeError("cannot create tree store")
         self.row_changed_handler_id = None
-        self.refresh_rows()
         self.tree_store.set_sort_func(3, self.sort_func)
-        self.tree_store.set_sort_column_id(3, Gtk.SortType.ASCENDING)
+        self.refresh_rows()
 
     def get_model(self):
         """Return the tree store"""
@@ -178,6 +232,9 @@ class TreeInfoModel:
         """Clear rows (cleaners) and add them fresh"""
         if self.row_changed_handler_id:
             self.tree_store.disconnect(self.row_changed_handler_id)
+        # A sorted store walks the siblings on every append, so sort once
+        self.tree_store.set_sort_column_id(
+            Gtk.TREE_SORTABLE_UNSORTED_SORT_COLUMN_ID, Gtk.SortType.ASCENDING)
         self.tree_store.clear()
         hidden_cleaners = []
         auto_hide_enabled = options.get('auto_hide')
@@ -213,6 +270,7 @@ class TreeInfoModel:
         if hidden_cleaners:
             logger.debug("automatically hid %d cleaners: %s", len(
                 hidden_cleaners), ', '.join(hidden_cleaners))
+        self.tree_store.set_sort_column_id(3, Gtk.SortType.ASCENDING)
         self.row_changed_handler_id = self.tree_store.connect("row-changed",
                                                               self.on_row_changed)
 

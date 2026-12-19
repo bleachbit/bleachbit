@@ -16,13 +16,15 @@ import logging
 import os
 import re
 import socket
+import ssl
 import sys
 import platform
 import warnings
 from collections.abc import Callable
+from urllib.parse import quote, urljoin
 
 # local imports
-from bleachbit import bleachbit_exe_path, APP_VERSION, ARCH_BITS, General, IS_LINUX, IS_MAC, IS_NETBSD, IS_WINDOWS
+from bleachbit import bleachbit_exe_path, comms_check_url, APP_VERSION, ARCH_BITS, General, IS_LINUX, IS_MAC, IS_NETBSD, IS_WINDOWS
 from bleachbit.FileUtilities import delete, open_for_overwrite
 from bleachbit.General import unset_sslkeylogfile
 from bleachbit.Language import get_active_language_code, get_text as _
@@ -38,15 +40,77 @@ try:
 except ImportError:
     HAVE_URLLIB3 = False
 
+
+def _frozen_ca_bundle():
+    """Return the CA bundle path next to the frozen executable
+
+    Nothing ships a bundle there: truststore verifies with the OS store,
+    and a plain HTTPAdapter fails to load the missing file.
+    """
+    return os.path.join(bleachbit_exe_path, 'cacert.pem')
+
+
+def _point_certifi_at_frozen_bundle():
+    """Make certifi return _frozen_ca_bundle()
+
+    library.zip has no cacert.pem, and requests asks certifi at import.
+    """
+    import certifi
+    certifi.where = certifi.core.where = _frozen_ca_bundle
+
+
 # third party
 try:
+    if hasattr(sys, 'frozen'):
+        _point_certifi_at_frozen_bundle()
     import requests
     HAVE_REQUESTS = True
 except ImportError:
     HAVE_REQUESTS = False
 
+try:
+    import truststore
+    HAVE_TRUSTSTORE = True
+except ImportError:
+    HAVE_TRUSTSTORE = False
+
 if HAVE_REQUESTS:
     RequestException = requests.exceptions.RequestException
+
+    class _TrustStoreAdapter(requests.adapters.HTTPAdapter):
+        """HTTPAdapter that verifies TLS only against the OS trust store
+
+        Without truststore it behaves like HTTPAdapter.
+        """
+
+        def init_poolmanager(self, *args, **kwargs):
+            """Verify with truststore in the connection pools"""
+            if HAVE_TRUSTSTORE:
+                kwargs.setdefault('ssl_context',
+                                  truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+            super().init_poolmanager(*args, **kwargs)
+
+        def proxy_manager_for(self, proxy, **proxy_kwargs):
+            """Verify with truststore through proxies too"""
+            if HAVE_TRUSTSTORE:
+                context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                proxy_kwargs.setdefault('ssl_context', context)
+                # TLS to an https:// proxy has its own context; SOCKS
+                # would pass the keyword on to its pools
+                if not proxy.lower().startswith('socks'):
+                    proxy_kwargs.setdefault('proxy_ssl_context', context)
+            return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+        def cert_verify(self, conn, url, verify, cert):
+            """Load no CA file when truststore verifies"""
+            if not (HAVE_TRUSTSTORE and verify is True
+                    and url.lower().startswith('https')):
+                super().cert_verify(conn, url, verify, cert)
+                return
+            # A CA file loaded here would become truststore's fallback
+            conn.cert_reqs = 'CERT_REQUIRED'
+            conn.ca_certs = None
+            conn.ca_cert_dir = None
 else:
     class RequestException(Exception):
         pass
@@ -88,12 +152,12 @@ def download_url_to_fn(url, fn, expected_sha512=None, on_error=None,
     def do_error(msg2):
         if on_error:
             on_error(msg, msg2)
-        delete(fn, ignore_missing=True)  # delete any partial download
 
     try:
         response = fetch_url(url, max_retries=max_retries,
                              backoff_factor=backoff_factor, timeout=timeout)
-    except RequestException as exc:
+    # requests raises a plain OSError for a missing CA bundle
+    except (RequestException, OSError) as exc:
         # For retryable errors (like 503), use a simplified error message
         if HAVE_REQUESTS and isinstance(exc, requests.exceptions.RetryError):
             msg2 = 'Server temporarily unavailable (retries exceeded)'
@@ -114,10 +178,33 @@ def download_url_to_fn(url, fn, expected_sha512=None, on_error=None,
             msg2 = f"SHA-512 mismatch: expected {expected_sha512}, got {hash_actual}"
             do_error(msg2)
             return False
-    General.makedirs(os.path.dirname(fn))
-    with open_for_overwrite(fn, 'wb') as f:
-        f.write(response.content)
+    opened = False
+    try:
+        General.makedirs(os.path.dirname(fn))
+        with open_for_overwrite(fn, 'wb') as f:
+            opened = True
+            f.write(response.content)
+    except OSError as exc:
+        logger.exception(msg)
+        if opened:
+            # a failed open leaves the old file intact, a failed write does not
+            delete(fn, ignore_missing=True)
+        do_error(f'{type(exc).__name__}: {exc}')
+        return False
     return True
+
+
+def _refuse_insecure_redirect(response, **_kwargs):
+    """Raise when a response redirects from https to another scheme
+
+    A requests response hook, so it runs before the redirect is followed.
+    """
+    if not response.is_redirect:
+        return
+    location = urljoin(response.url, response.headers.get('location', ''))
+    if not location.lower().startswith('https://'):
+        raise RequestException(
+            f'refusing redirect from {response.url} to {location}')
 
 
 def fetch_url(url, max_retries=3, backoff_factor=0.5, timeout=60,
@@ -146,15 +233,6 @@ def fetch_url(url, max_retries=3, backoff_factor=0.5, timeout=60,
     assert backoff_factor > 0
     assert isinstance(timeout, int)
     assert timeout > 0
-    if hasattr(sys, 'frozen'):
-        # when frozen by py2exe, certificates are in alternate location
-        ca_bundle = os.path.join(bleachbit_exe_path, 'cacert.pem')
-        if os.path.exists(ca_bundle):
-            requests.utils.DEFAULT_CA_BUNDLE_PATH = ca_bundle
-            requests.adapters.DEFAULT_CA_BUNDLE_PATH = ca_bundle
-        else:
-            logger.error(
-                'Application is frozen but certificate file not found: %s', ca_bundle)
     if not HAVE_REQUESTS:
         raise RequestException(
             'The requests package is not installed: network features are disabled.')
@@ -171,16 +249,64 @@ def fetch_url(url, max_retries=3, backoff_factor=0.5, timeout=60,
     # 504: gateway_timeout
     status_forcelist = (408, 429, 500, 502, 503, 504)
     with requests.Session() as session:
+        retries = 0
         if HAVE_URLLIB3:
             retries = Retry(total=max_retries, backoff_factor=backoff_factor,
                             status_forcelist=status_forcelist, redirect=5)
-            session.mount(
-                'http://', requests.adapters.HTTPAdapter(max_retries=retries))
-            session.mount(
-                'https://', requests.adapters.HTTPAdapter(max_retries=retries))
+        # A CA bundle named in the environment replaces the OS store, as in requests
+        if session.trust_env and (os.environ.get('REQUESTS_CA_BUNDLE')
+                                  or os.environ.get('CURL_CA_BUNDLE')):
+            adapter = requests.adapters.HTTPAdapter(max_retries=retries)
+        else:
+            # pylint: disable-next=possibly-used-before-assignment
+            adapter = _TrustStoreAdapter(max_retries=retries)
+        session.mount('http://', adapter)
+        session.mount('https://', adapter)
+        hooks = None
+        if url.lower().startswith('https://'):
+            hooks = {'response': _refuse_insecure_redirect}
         response = session.get(url, headers=request_headers,
-                               timeout=timeout, verify=True)
+                               timeout=timeout, verify=True, hooks=hooks)
     return response
+
+
+COMMS_CHECK_PHRASE = 'STATION CHECK, STANDBY'
+
+
+def comms_check(timeout=15, max_retries=1):
+    """Smoke test the network stack (requests, TLS, and the CA bundle)"""
+    url = f'{comms_check_url}?msg={quote(COMMS_CHECK_PHRASE)}'
+    try:
+        response = fetch_url(url, max_retries=max_retries, timeout=timeout,
+                             headers=get_update_request_headers())
+    except (RequestException, OSError) as exc:
+        req_exc = requests.exceptions if HAVE_REQUESTS else None
+        if req_exc and isinstance(exc, req_exc.Timeout):
+            kind = 'Drop track is jammed.'
+        elif req_exc and isinstance(exc, req_exc.ConnectionError):
+            kind = 'Dropship is offline.'
+        else:
+            kind = "That's it, man. Game over, man. Game over!"
+        print(f'SMOKE TEST FAILED: {kind} ({type(exc).__name__}: {exc})')
+        return 1
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        payload = {}
+    speaker = payload.get('speaker')
+    quote_text = payload.get('quote')
+    reply = (f'{speaker}: {quote_text}' if speaker and quote_text
+             else response.text)
+    if response.status_code == 200 and payload.get('status') == 'ok':
+        print(f'SMOKE TEST SUCCESS: {reply}\n'
+              'Express elevator to hell, going down!')
+        return 0
+    logger.error('comms-check returned HTTP %s: %r',
+                 response.status_code, reply[:200])
+    print("SMOKE TEST FAILED: That's it, man. Game over, man. Game over!")
+    return 1
 
 
 def _version_major_minor(version):

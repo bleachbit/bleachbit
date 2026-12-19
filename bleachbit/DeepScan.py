@@ -25,12 +25,13 @@ Scan directory tree for files to delete
 import logging
 import os
 import re
+import subprocess
 import time
 import unicodedata
 from collections import namedtuple
-from bleachbit import FS_SCAN_RE_FLAGS, IS_MAC
+from bleachbit import FS_SCAN_RE_FLAGS, IS_FREEBSD, IS_LINUX, IS_MAC
 from . import Command
-from .FileUtilities import is_normal_directory, whitelisted
+from .FileUtilities import is_normal_directory, openfiles, pin_home_top, whitelisted
 
 
 def normalized_walk(top, **kwargs):
@@ -49,8 +50,19 @@ def normalized_walk(top, **kwargs):
         yield from os.walk(top, **kwargs)
 
 
+def _is_open(path):
+    """Return whether a process holds path open, or True if that is unknown"""
+    try:
+        return openfiles.is_open(path)
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError) as e:
+        logging.getLogger(__name__).warning(
+            'Keeping %s because open files cannot be listed: %s', path, e)
+        return True
+
+
 Search = namedtuple(
-    'Search', ['command', 'regex', 'nregex', 'wholeregex', 'nwholeregex'])
+    'Search', ['command', 'regex', 'nregex', 'wholeregex', 'nwholeregex',
+               'skip_open'])
 Search.__new__.__defaults__ = (None,) * len(Search._fields)
 
 
@@ -84,6 +96,9 @@ class CompiledSearch:
         self.nregex = re_compile(search.nregex)
         self.wholeregex = re_compile(search.wholeregex)
         self.nwholeregex = re_compile(search.nwholeregex)
+        # open_files() supports only these platforms
+        self.skip_open = bool(search.skip_open) and (
+            IS_LINUX or IS_MAC or IS_FREEBSD)
 
     def match(self, dirpath, filename, path_prefix=None):
         if self.regex and not self.regex.search(filename):
@@ -119,13 +134,36 @@ class DeepScan:
         logging.getLogger(__name__).debug(
             'DeepScan.scan: searches=%s', str(self.searches))
         yield_time = time.time()
+        # Overlapping searches and nested tops can match a file twice
+        matched = set()
+        compiled = {top: [CompiledSearch(s) for s in searches]
+                    for (top, searches) in self.searches.items()}
+        # Keep an open file any skip_open search matches, even when another
+        # search or top reaches it first
+        guards = [(directory_prefix(top), c)
+                  for (top, searches) in compiled.items()
+                  for c in searches if c.skip_open]
 
-        for (top, searches) in self.searches.items():
+        def keep_open(dirpath, filename, path_prefix):
+            for (top_prefix, c) in guards:
+                if (path_prefix.startswith(top_prefix)
+                        and c.match(dirpath, filename, path_prefix)
+                        and _is_open(path_prefix + filename)):
+                    return True
+            return False
+
+        for (top, compiled_searches) in compiled.items():
             # This skips top-level directories that are in the keep list
             # to reduce unnecessary work.
             if whitelisted(top):
                 continue
-            compiled_searches = [CompiledSearch(s) for s in searches]
+            # Deletes are anchored here, so a directory swapped for a
+            # link after the listing is not followed
+            pinned = pin_home_top(top)
+            if pinned is None:
+                logging.getLogger(__name__).info(
+                    'not scanning a link: %s', top)
+                continue
             for (dirpath, dirnames, filenames) in normalized_walk(top):
                 # Prune keep-list dirs, symlinks, and reparse points:
                 # os.walk's followlinks=False skips POSIX links but not
@@ -138,16 +176,18 @@ class DeepScan:
                 dirnames[:] = kept_dirs
                 path_prefix = directory_prefix(dirpath)
                 for c in compiled_searches:
-                    # fixme, don't match filename twice
                     for filename in filenames:
                         full_name = c.match(dirpath, filename, path_prefix)
-                        if full_name is None:
+                        if full_name is None or full_name in matched:
+                            continue
+                        matched.add(full_name)
+                        if keep_open(dirpath, filename, path_prefix):
                             continue
                         # fixme: support other commands
                         if c.command == 'delete':
-                            yield Command.Delete(full_name)
+                            yield Command.Delete(full_name, top=pinned)
                         elif c.command == 'shred':
-                            yield Command.Shred(full_name)
+                            yield Command.Shred(full_name, top=pinned)
 
                 if time.time() - yield_time > 0.25:
                     # allow GTK+ to process the idle loop

@@ -30,30 +30,78 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import xml.parsers.expat
 
 import bleachbit
-from bleachbit import IS_LINUX, IS_POSIX, IS_WINDOWS
+from bleachbit import IS_POSIX, IS_WINDOWS
 from bleachbit.PathUtils import path_startswith
 
 logger = logging.getLogger(__name__)
 
 
-def _path_dir_is_root_safe(dirpath):
-    """Return True if dirpath is absolute, root-owned, and not writable by others."""
-    if not os.path.isabs(dirpath):
+def _root_owned_dir_is_safe(st, sticky_ok=False):
+    """Check the owner and mode of a directory without following links.
+
+    With sticky_ok a sticky directory passes, since others can add entries
+    there but not replace root's: /tmp or the Nix store above a PATH entry.
+    """
+    if st.st_uid != 0 or not stat.S_ISDIR(st.st_mode):
         return False
+    if sticky_ok and st.st_mode & stat.S_ISVTX:
+        return True
+    return _mode_disallows_unprivileged_write(st)
+
+
+def _mode_disallows_unprivileged_write(st):
+    return not (st.st_mode & stat.S_IWOTH
+                or st.st_mode & stat.S_IWGRP and st.st_gid != 0)
+
+
+def _path_dir_is_root_safe(dirpath):
+    """Check each directory and link in an absolute path before following it."""
+    return _path_is_root_safe(dirpath)
+
+
+def _path_is_root_safe(pathname, *, regular_file=False):
+    """Check ownership and write permissions along an absolute path."""
+    if not os.path.isabs(pathname):
+        return False
+    # Expanding links in place keeps the components that normpath and
+    # realpath discard, including those walked before a '..'.
+    parts = list(reversed(pathname.split('/')))
+    path = '/'
+    links_left = 40
     try:
-        st = os.stat(dirpath)
+        if not _root_owned_dir_is_safe(os.lstat(path), sticky_ok=True):
+            return False
+        while parts:
+            part = parts.pop()
+            if part in ('', '.'):
+                continue
+            if part == '..':
+                path = os.path.dirname(path)
+                continue
+            component = os.path.join(path, part)
+            st = os.lstat(component)
+            if stat.S_ISLNK(st.st_mode):
+                if st.st_uid != 0 or not links_left:
+                    return False
+                links_left -= 1
+                target = os.readlink(component)
+                if target.startswith('/'):
+                    path = '/'
+                parts.extend(reversed(target.split('/')))
+            elif regular_file and not parts:
+                return (stat.S_ISREG(st.st_mode) and st.st_uid == 0
+                        and _mode_disallows_unprivileged_write(st))
+            elif _root_owned_dir_is_safe(st, sticky_ok=True):
+                path = component
+            else:
+                return False
+        return not regular_file and _root_owned_dir_is_safe(os.lstat(path))
     except OSError:
         return False
-    if st.st_uid != 0:
-        return False
-    if st.st_mode & stat.S_IWOTH:
-        return False
-    if (st.st_mode & stat.S_IWGRP) and st.st_gid != 0:
-        return False
-    return True
 
 
 # Environment variables that make a child load code from a location the
@@ -65,8 +113,23 @@ _UNSAFE_ROOT_ENV_PREFIXES = ('LD_', 'DYLD_')
 _UNSAFE_ROOT_ENV_VARS = (
     'GCONV_PATH', 'LOCPATH', 'NLSPATH', 'HOSTALIASES',
     'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONEXECUTABLE',
+    'PYTHONUSERBASE', 'PYTHONPYCACHEPREFIX',
+    'PYTHONINSPECT', 'PYTHONBREAKPOINT', 'PYTHONPLATLIBDIR',
+    # Warning filters can import a dotted warning category at startup.
+    'PYTHONWARNINGS',
     'BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS', 'IFS',
-    'PERL5LIB', 'PERL5OPT', 'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS')
+    'PERL5LIB', 'PERLLIB', 'PERL5OPT', 'PERL5DB', 'PERLDB_OPTS',
+    'RUBYLIB', 'RUBYOPT', 'NODE_OPTIONS',
+    # A libcrypto-initializing child (dnf imports ssl) loads the modules
+    # its configuration names; RANDFILE picks the file a seed write lands in
+    'OPENSSL_CONF', 'OPENSSL_MODULES', 'RANDFILE',
+    # The GTK equivalent of LD_PRELOAD for a restarted GTK child and
+    # anything else that initializes GTK, GIO, GI, or fontconfig
+    'GTK_MODULES', 'GTK_PATH', 'GTK_IM_MODULE', 'GTK_IM_MODULE_FILE',
+    'GDK_PIXBUF_MODULE_FILE', 'GIO_EXTRA_MODULES', 'GI_TYPELIB_PATH',
+    'FONTCONFIG_FILE', 'FONTCONFIG_PATH',
+    # systemd-run asks this bus to create the scope the memory child runs in
+    'DBUS_SYSTEM_BUS_ADDRESS')
 
 
 def sanitize_root_env(env):
@@ -81,11 +144,43 @@ def sanitize_root_env(env):
     env = {key: value for key, value in env.items()
            if key not in _UNSAFE_ROOT_ENV_VARS
            and not key.startswith(_UNSAFE_ROOT_ENV_PREFIXES)}
+    # With HOME kept the user's, site would import ~/.local/lib/python*/
+    # site-packages into a Python child, since sudo sets both uids
+    env['PYTHONNOUSERSITE'] = '1'
     path = env.get('PATH')
-    if path:
+    if path is not None:
+        # Empty, a bare name would run from the working directory
         env['PATH'] = os.pathsep.join(
-            d for d in path.split(os.pathsep) if _path_dir_is_root_safe(d))
+            d for d in path.split(os.pathsep)
+            if _path_dir_is_root_safe(d)) or os.defpath
     return env
+
+
+def remove_appimage_env(env):
+    """Return an environment for running a host program from an AppImage.
+
+    The AppImage startup hook points the dynamic linker and GTK at the
+    bundled libraries, which can break programs of the host. Drop the path
+    entries inside the AppImage. No-op outside of an AppImage.
+    """
+    appdir = env.get('APPDIR')
+    if not appdir:
+        return env
+    ret = {}
+    for key, value in env.items():
+        # The hook forces these two, and they are not paths
+        if key in ('GDK_BACKEND', 'GTK_THEME'):
+            continue
+        entries = value.split(os.pathsep)
+        kept = [e for e in entries
+                if e != appdir and not path_startswith(e, appdir)]
+        if len(kept) < len(entries):
+            # An empty entry in LD_LIBRARY_PATH means the working directory
+            value = os.pathsep.join(e for e in kept if e)
+            if not value:
+                continue
+        ret[key] = value
+    return ret
 
 
 def sanitize_surrogates(text):
@@ -116,7 +211,7 @@ def resolve_exe(name, *candidates):
     if hasattr(os, 'geteuid') and 0 == os.geteuid():
         search_path = os.pathsep.join(
             d for d in search_path.split(os.pathsep)
-            if _path_dir_is_root_safe(d))
+            if _path_dir_is_root_safe(d)) or os.defpath
     return shutil.which(name, path=search_path) or name
 
 
@@ -172,24 +267,47 @@ class WindowsError(Exception):
         return 'this is a dummy class for non-Windows systems'
 
 
-def chownself(path):
+def _root_homes():
+    """Return /root and the home of root from passwd (/var/root on macOS)"""
+    homes = {'/root'}
+    import pwd
+    try:
+        home = pwd.getpwuid(0).pw_dir
+    except KeyError:
+        return homes
+    if home and os.path.normpath(home) != '/':
+        homes.add(os.path.normpath(home))
+        homes.add(os.path.realpath(home))
+    return homes
+
+
+def chownself(path, fd=None):
     """Set path owner to real self when running in sudo.
     If sudo creates a path and the owner isn't changed, the
-    owner may not be able to access the path."""
+    owner may not be able to access the path. With fd, the file it is
+    open as, not what the name points at by now. Returns whether the
+    owner is right afterwards."""
     if not IS_POSIX:
-        return
+        return True
     uid = get_real_uid()
     logger.debug('chown(%s, uid=%s)', path, uid)
     normalized_path = os.path.normpath(os.path.abspath(path))
-    if normalized_path == '/root' or path_startswith(normalized_path, '/root'):
-        logger.info('chown for path /root aborted')
-        return
+    for home in _root_homes():
+        if normalized_path == home or path_startswith(normalized_path, home):
+            logger.info('chown for path %s aborted, it is in the home of root',
+                        path)
+            return True
     try:
-        # follow_symlinks=False (lchown) so a symlink planted at this path
-        # cannot redirect the ownership change to its target.
-        os.chown(path, uid, -1, follow_symlinks=False)
+        if fd is not None:
+            os.fchown(fd, uid, -1)
+        else:
+            # follow_symlinks=False (lchown) so a symlink planted at this
+            # path cannot redirect the ownership change to its target.
+            os.chown(path, uid, -1, follow_symlinks=False)
     except Exception:
         logger.exception('Error in chown() under chownself()')
+        return False
+    return True
 
 
 def gc_collect():
@@ -242,6 +360,12 @@ def get_real_username():
     """
     if not IS_POSIX:
         raise RuntimeError('get_real_username() requires POSIX')
+    if os.getuid() != 0:
+        import pwd
+        try:
+            return pwd.getpwuid(os.getuid()).pw_name
+        except KeyError:
+            return str(os.getuid())
     sudo_user = os.getenv('SUDO_USER')
     if sudo_user:
         return sudo_user
@@ -279,6 +403,8 @@ def get_real_uid():
 
     if not IS_POSIX:
         raise RuntimeError('get_real_uid() requires POSIX')
+    if os.getuid() != 0:
+        return os.getuid()
 
     sudo_uid = os.getenv('SUDO_UID')
     if sudo_uid:
@@ -322,9 +448,24 @@ def makedirs(path):
     parentdir = os.path.split(path)[0]
     if not os.path.lexists(parentdir):
         makedirs(parentdir)
-    os.mkdir(path, 0o700)
+    if IS_WINDOWS:
+        # Python makes 0o700 an owner-only ACL, and an elevated process's owner
+        # is Administrators, which would lock out the user's normal session
+        os.mkdir(path)
+    else:
+        os.mkdir(path, 0o700)
     if sudo_mode():
-        chownself(path)
+        # Through a descriptor: the user owns the parent and could swap the
+        # new folder for a hard link to a file of root
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            logger.exception('Error in chown() under makedirs()')
+            return
+        try:
+            chownself(path, fd)
+        finally:
+            os.close(fd)
 
 
 # Operating system tokens recognized in the os attribute.
@@ -420,6 +561,19 @@ def _set_detached_kwargs(kwargs):
     kwargs['close_fds'] = True
 
 
+def _release_detached(process):
+    """Drop a detached Popen without a ResourceWarning or a zombie"""
+    if IS_WINDOWS:
+        process.returncode = 0
+    else:
+        try:
+            # wait() reaps the child and sets returncode
+            threading.Thread(target=process.wait, daemon=True).start()
+        except RuntimeError:
+            # Leave it unreaped rather than report a failed launch
+            process.returncode = 0
+
+
 def run_external_nowait(args, env=None, kwargs=None):
     """Run an external program in the background. Return immediately.
 
@@ -446,7 +600,7 @@ def run_external_nowait(args, env=None, kwargs=None):
                                    stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL,
                                    env=env, **kwargs)
-        process.returncode = 0
+        _release_detached(process)
         if IS_WINDOWS:
             # Popen offers no public way to release the Windows handle.
             # pylint: disable-next=protected-access
@@ -521,7 +675,7 @@ def run_external(args, stdout=None, env=None, clean_env=True, timeout=None, wait
                                    stderr=subprocess.DEVNULL,
                                    stdin=subprocess.DEVNULL,
                                    env=env, **kwargs)
-        process.returncode = 0
+        _release_detached(process)
         return (0, '', '')
 
     with subprocess.Popen(args, stdout=stdout,
@@ -556,7 +710,7 @@ def shell_split(cmd):
 
 def sudo_mode():
     """Return whether running in sudo mode"""
-    if not IS_LINUX:
+    if not IS_POSIX:
         return False
 
     # if 'root' == os.getenv('USER'):
@@ -565,7 +719,7 @@ def sudo_mode():
         # Fedora 13: os.getenv('USER') = 'root' under sudo
         # return False
 
-    return os.getenv('SUDO_UID') is not None
+    return os.geteuid() == 0 and os.getenv('SUDO_UID') is not None
 
 
 def unset_sslkeylogfile(use_logger):

@@ -12,7 +12,7 @@ import atexit
 import ctypes
 import errno
 import os
-import secrets
+import stat
 import string
 import struct
 import tempfile
@@ -58,6 +58,8 @@ WINDOWS_RESERVED_FILENAMES.update(
 
 def __random_string(length):
     """Return random alphanumeric characters of given length"""
+    # Keep secrets off the startup path: it drags in hmac and _hashlib
+    import secrets  # pylint: disable=import-outside-toplevel
     return ''.join(secrets.choice(FILENAME_CHARS)
                    for i in range(length))
 
@@ -102,8 +104,9 @@ def detect_orphaned_wipe_files(shred_drives=None):
     - Located in directories from options shred_drives
     - Filename starts with 'empty_'
     - Filename has >100 characters (due to random suffix)
-    - No file extension
     - Contains only null bytes when sampled
+
+    A dot does not rule a file out: the random suffix often contains one.
 
     Returns:
         list: Paths to detected orphaned wipe files
@@ -124,12 +127,10 @@ def detect_orphaned_wipe_files(shred_drives=None):
                 if not entry.is_file():
                     continue
                 filename = entry.name
-                # Check criteria: starts with 'empty_', >100 chars, no extension
+                # Check criteria: starts with 'empty_', >100 chars
                 if not filename.startswith('empty_'):
                     continue
                 if len(filename) <= 100:
-                    continue
-                if '.' in filename:
                     continue
                 # Read a small sample to check for null bytes
                 try:
@@ -187,43 +188,124 @@ def fitrim(pathname):
 
 def sync():
     """Flush file system buffers. sync() is different than fsync()"""
-    if IS_LINUX:
-        rc = ctypes.cdll.LoadLibrary('libc.so.6').sync()
-        if 0 != rc:
-            logger.error('sync() returned code %d', rc)
-    elif IS_MAC:
-        # On macOS, sync() is in libSystem.B.dylib
-        libc = ctypes.cdll.LoadLibrary('libSystem.B.dylib')
-        libc.sync()
+    if IS_LINUX or IS_MAC:
+        # dlopen() of a bare name searches the working directory on macOS
+        os.sync()
     elif IS_WINDOWS:
         # pylint: disable=protected-access
         ctypes.cdll.LoadLibrary('msvcrt.dll')._flushall()
 
 
-def wipe_write(path):
+def _make_writable(path, dir_fd, error):
+    """chmod a shred target through a descriptor, so a link swapped in
+    is not followed; error is what the open raised"""
+    try:
+        # O_NONBLOCK: a FIFO swapped in must not hang the open
+        chmod_fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW |
+                           getattr(os, 'O_NONBLOCK', 0), dir_fd=dir_fd)
+    except OSError:
+        # Not readable either: fchmodat() without following a link
+        try:
+            os.chmod(path, 0o200, dir_fd=dir_fd, follow_symlinks=False)
+        except (NotImplementedError, ValueError):
+            raise error from None
+        return
+    try:
+        st = os.fstat(chmod_fd)
+        # A link swapped in shares its inode with another name: refuse
+        # like wipe_write() does instead of stripping its read bits
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+            raise error
+        os.chmod(chmod_fd, 0o200)  # user write only
+    finally:
+        os.close(chmod_fd)
+
+
+def _data_extents(fd, st):
+    """Return the (start, end) ranges of a regular file that hold data
+
+    Zeros into the holes of a sparse file could fill the disk. Where the
+    file system cannot tell, or the data sits elsewhere (compressed on
+    macOS), the whole file counts.
+    """
+    size = st.st_size
+    if size == 0:
+        return []
+    if not hasattr(os, 'SEEK_DATA') or \
+            getattr(st, 'st_flags', 0) & getattr(stat, 'UF_COMPRESSED', 0):
+        return [(0, size)]
+    extents = []
+    offset = 0
+    try:
+        while offset < size:
+            try:
+                start = os.lseek(fd, offset, os.SEEK_DATA)
+            except OSError as e:
+                if e.errno == errno.ENXIO:
+                    # Only a hole up to the end
+                    break
+                raise
+            end = min(os.lseek(fd, start, os.SEEK_HOLE), size)
+            extents.append((start, end))
+            offset = end
+    except OSError:
+        # Not supported here, as on WSL 1
+        return [(0, size)]
+    return extents
+
+
+def wipe_write(path, dir_fd=None):
     """Overwrite a file's contents with zeros without truncating it.
 
     Return the open file handle; the caller must close it."""
-    from bleachbit.FileUtilities import getsize, _open_nofollow_fd
-    size = getsize(path)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    from bleachbit.FileUtilities import (
+        getsize, _islink, _open_nofollow_fd, _remove_windows_readonly)
+    size = getsize(path, dir_fd)
+    # O_TRUNC would free the blocks before any zeros land on them, and
+    # O_NONBLOCK keeps a FIFO swapped in from hanging the open
+    flags = os.O_WRONLY | getattr(os, 'O_NONBLOCK', 0)
     try:
-        fd = _open_nofollow_fd(path, flags)
+        fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
     except OSError as e:
-        # Only retry on a genuine permission error; a symlink also raises
-        # EACCES here, and chmod() on a symlink path follows it, which
-        # would mutate an attacker-controlled target's permissions.
-        if e.errno == errno.EACCES and not os.path.islink(path):
-            os.chmod(path, 0o200)  # user write only
-            fd = _open_nofollow_fd(path, flags)
+        if IS_WINDOWS:
+            # A guard's refusal has no winerror. Only retry a Win32
+            # access denial, clearing read-only through a checked handle.
+            if getattr(e, 'winerror', None) != 5 or \
+                    not _remove_windows_readonly(path):
+                raise
         else:
-            raise
+            if e.errno != errno.EACCES or _islink(path, dir_fd):
+                raise
+            _make_writable(path, dir_fd, e)
+        fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
+    st = os.fstat(fd)
+    # Decide on what was opened, not on the name checked before
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISBLK(st.st_mode)) or \
+            stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+        os.close(fd)
+        raise OSError(errno.EACCES, 'refusing to overwrite', path)
+    extents = None
+    if stat.S_ISREG(st.st_mode):
+        size = st.st_size
+        extents = _data_extents(fd, st)
+    if IS_POSIX:
+        fcntl.fcntl(fd, fcntl.F_SETFL,
+                    fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
     f = os.fdopen(fd, 'wb')
     try:
+        if stat.S_ISBLK(st.st_mode):
+            # getsize() is 0 for a device node, such as a swap partition
+            size = f.seek(0, os.SEEK_END)
+            f.seek(0)
+        if extents is None:
+            extents = [(0, size)]
         blanks = memoryview(ZERO_FILL_BUFFER)
-        while size > 0:
-            f.write(blanks[:min(size, WRITE_BUF_SIZE)])
-            size -= WRITE_BUF_SIZE
+        for start, end in extents:
+            f.seek(start)
+            size = end - start
+            while size > 0:
+                f.write(blanks[:min(size, WRITE_BUF_SIZE)])
+                size -= WRITE_BUF_SIZE
         f.flush()  # flush to OS buffer
         os.fsync(f.fileno())  # force write to disk
     except BaseException:
@@ -232,13 +314,15 @@ def wipe_write(path):
     return f
 
 
-def wipe_contents(path):
+def wipe_contents(path, dir_fd=None):
     """Wipe files contents
 
     https://en.wikipedia.org/wiki/Data_remanence
     2006 NIST Special Publication 800-88 (p. 7): "Studies have
     shown that most of today's media can be effectively cleared
     by one overwrite"
+
+    dir_fd is POSIX only.
     """
     from bleachbit.FileUtilities import truncate_f
 
@@ -248,7 +332,7 @@ def wipe_contents(path):
         from bleachbit.WindowsWipe import file_wipe, UnsupportedFileSystemError
         from bleachbit.FileUtilities import pywinerror
         try:
-            file_wipe(path)
+            file_wipe(path, truncate=True)
         except pywinerror as e:
             # 32=The process cannot access the file because it is being used by another process.
             # 33=The process cannot access the file because another process has
@@ -258,17 +342,8 @@ def wipe_contents(path):
                 raise
             # Try to truncate the file. This makes the behavior consistent
             # with Linux and with Windows when IsUserAdmin=False.
-            if os.path.islink(path):
-                logger.debug('refusing to truncate a link: %s', path)
-            else:
-                try:
-                    with open(path, 'wb') as f:
-                        truncate_f(f)
-                except IOError as e2:
-                    if errno.EACCES == e2.errno:
-                        # Common when the file is locked
-                        # Errno 13 Permission Denied
-                        pass
+            from bleachbit.FileUtilities import _truncate_locked_file
+            _truncate_locked_file(path)
             # translate exception to mark file to deletion in Command.py
             # WindowsError is a real builtin, reachable only under IS_WINDOWS.
             # pylint: disable-next=undefined-variable
@@ -278,25 +353,16 @@ def wipe_contents(path):
                 _('There was at least one file on a file system that does not support advanced overwriting.'), UserWarning)
             f = wipe_write(path)
         else:
-            # The wipe succeeded and already overwrote the file in place.
-            # Reopen with 'wb' to truncate it to zero. Re-check for a link:
-            # file_wipe() checked before the wipe, so one could have been
-            # planted since.
-            if os.path.islink(path):
-                raise OSError(
-                    errno.EACCES, 'refusing to truncate a link', path)
-            # f is closed by the try/finally below.
-            # pylint: disable-next=consider-using-with
-            f = open(path, 'wb')
+            return
     else:
-        f = wipe_write(path)
+        f = wipe_write(path, dir_fd)
     try:
         truncate_f(f)
     finally:
         f.close()
 
 
-def wipe_name(pathname1):
+def wipe_name(pathname1, dir_fd=None):
     """Wipe the original filename and return the new pathname
 
     File systems vary in how they store a pathname and how they respond
@@ -306,8 +372,9 @@ def wipe_name(pathname1):
     This function tries to rename the file a single time to a random
     name with the identical length.
 
-
+    With dir_fd, both names are relative to that directory.
     """
+    from bleachbit.FileUtilities import _lexists
     (head, tail) = os.path.split(pathname1)
     target_length = len(tail)
     attempt_count = 0
@@ -321,10 +388,15 @@ def wipe_name(pathname1):
         if not __valid_random_filename(new_tail):
             continue
         pathname2 = os.path.join(head, new_tail)
-        if os.path.lexists(pathname2):
+        if _lexists(pathname2, dir_fd):
             continue
         try:
-            os.rename(pathname1, pathname2)
+            if IS_WINDOWS:
+                # Through a handle checked against the parent lock
+                bleachbit.Windows.rename_in_place(pathname1, pathname2)
+            else:
+                os.rename(pathname1, pathname2,
+                          src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
             break
         except OSError as e:
             if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
@@ -386,12 +458,17 @@ def wipe_path(pathname, idle=False):
             tempfile.TMP_MAX = min(tmp_max_orig, 20)
         try:
             while True:
+                suffix = __random_string(maxlen)
+                # Windows drops a trailing dot from the name it creates, so
+                # f.name would not match the file and delete() would miss it
+                if not __valid_random_filename(suffix):
+                    continue
                 try:
                     # The temporary file outlives the retry loop and is deleted at exit.
                     # pylint: disable-next=consider-using-with
                     f = tempfile.NamedTemporaryFile(
                         dir=pathname,
-                        suffix=__random_string(maxlen),
+                        suffix=suffix,
                         delete=False,
                         prefix="empty_"
                     )
@@ -441,6 +518,7 @@ def wipe_path(pathname, idle=False):
                  {"pathname": pathname, "fstype": fs_info.fstype})
     if not os.path.isdir(pathname):
         logger.error(
+            # TRANSLATORS: Error message in the log. %s is the path to wipe.
             _("Path to wipe must be an existing directory: %s"), pathname)
         return
 
@@ -644,9 +722,10 @@ def wipe_path(pathname, idle=False):
                         logger.debug(
                             _("Encountered unknown error #0 while truncating file."))
                     time.sleep(0.1)
-            # explicitly delete
+            # Delete without shredding: the file holds only zeros, and after
+            # an abort it was not truncated, so shredding would rewrite it all.
             try:
-                delete(f.name, ignore_missing=True)
+                delete(f.name, allow_shred=False, ignore_missing=True)
             except Exception as e:
                 logger.error(
                     'After wiping, error deleting file %s: %s', f.name, e)

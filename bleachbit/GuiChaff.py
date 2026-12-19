@@ -16,8 +16,8 @@ import tempfile
 import threading
 
 
+from bleachbit import FileUtilities, IS_WINDOWS
 from bleachbit.Chaff import generate_emails, generate_2600
-from bleachbit.Constant import ABORT_BUTTON_LABEL
 from bleachbit.GtkShim import Gtk, GLib
 from bleachbit.GuiInfoBar import InfoBarMixin
 from bleachbit.Language import get_text as _
@@ -34,32 +34,46 @@ MAX_FILE_COUNT = 999999
 MAX_MB_COUNT = 999999
 MAX_FREE_SPACE_PCT = 99
 
-STOP_MODE_LABELS = {
-    # TRANSLATORS: Option in combo box to choose to stop after a number
-    # of files have been generated.
-    STOP_MODE_FILE_COUNT: _("Number of files"),
-    # TRANSLATORS: Option in a combo box for choosing the stop condition
-    # when generating chaff (dummy) files. This option means "stop after
-    # the total size of generated files reaches a threshold in megabytes."
-    # "MB" is the megabyte unit abbreviation. Localize it if your language
-    # has an official abbreviation (e.g., "Mo" in French); otherwise keep
-    # "MB".
-    STOP_MODE_TOTAL_SIZE: _("Size (MB)"),
-    # TRANSLATORS: Option in combo box to choose to stop when free space
-    # reaches a certain percentage.
-    # The percentage symbol (%) is a literal character, not a format
-    # placeholder.
-    STOP_MODE_FREE_SPACE: _("Free space (%)"),
-}
+
+def _stop_mode_labels():
+    """Return the stop mode labels, keyed by stop mode"""
+    return {
+        # TRANSLATORS: Option in combo box to choose to stop after a number
+        # of files have been generated.
+        STOP_MODE_FILE_COUNT: _("Number of files"),
+        # TRANSLATORS: Option in a combo box for choosing the stop condition
+        # when generating chaff (dummy) files. This option means "stop after
+        # the total size of generated files reaches a threshold in megabytes."
+        # "MB" is the megabyte unit abbreviation. Localize it if your language
+        # has an official abbreviation (e.g., "Mo" in French); otherwise keep
+        # "MB".
+        STOP_MODE_TOTAL_SIZE: _("Size (MB)"),
+        # TRANSLATORS: Option in combo box to choose to stop when free space
+        # reaches a certain percentage.
+        # The percentage symbol (%) is a literal character, not a format
+        # placeholder.
+        STOP_MODE_FREE_SPACE: _("Free space (%)"),
+    }
 
 
-# TRANSLATORS: Used for (1) label for folder chooser button and
-# (2) error message shown in the infobar when the folder has not
-# been set. 'Select' is a verb.
-SELECT_DEST_FOLDER_MSG = _("Select destination folder")
+def _select_dest_folder_msg():
+    # TRANSLATORS: Used for (1) label for folder chooser button and
+    # (2) error message shown in the infobar when the folder has not
+    # been set. 'Select' is a verb.
+    return _("Select destination folder")
 
 
-def _make_should_stop(stop_mode, stop_value, output_folder, abort_event):
+def _free_space_percent(output_folder, dir_fd):
+    """Measure free space on the opened filesystem when available."""
+    if dir_fd is not None:
+        stats = os.fstatvfs(dir_fd)
+        return 100.0 * stats.f_bavail / stats.f_blocks
+    usage = shutil.disk_usage(output_folder)
+    return 100.0 * usage.free / usage.total
+
+
+def _make_should_stop(stop_mode, stop_value, output_folder, abort_event,
+                      *, dir_fd=None):
     """Create a should_stop callback based on the stop mode.
 
     The returned callable accepts generated_file_names (list of paths)
@@ -90,10 +104,9 @@ def _make_should_stop(stop_mode, stop_value, output_folder, abort_event):
             if abort_event.is_set():
                 return True
             try:
-                usage = shutil.disk_usage(output_folder)
+                free_pct = _free_space_percent(output_folder, dir_fd)
             except FileNotFoundError:
                 return False
-            free_pct = 100.0 * usage.free / usage.total
             return free_pct <= target_free_pct
 
         return stop_on_free_space, MAX_FILE_COUNT
@@ -101,7 +114,8 @@ def _make_should_stop(stop_mode, stop_value, output_folder, abort_event):
     raise ValueError(f'Invalid stop_mode {stop_mode}')
 
 
-def _make_progress_cb(stop_mode, stop_value, output_folder, on_progress):
+def _make_progress_cb(stop_mode, stop_value, output_folder, on_progress,
+                      *, dir_fd=None):
     """Create a progress callback appropriate for the stop mode.
 
     For file count mode, the fraction from Chaff is already correct.
@@ -132,11 +146,10 @@ def _make_progress_cb(stop_mode, stop_value, output_folder, on_progress):
 
         def progress_by_free_space(_fraction, generated_file_names=None, cumulative_size=0):  # pylint: disable=unused-argument
             try:
-                usage = shutil.disk_usage(output_folder)
+                current_free_pct = _free_space_percent(output_folder, dir_fd)
             except FileNotFoundError:
                 on_progress(0.0)
                 return
-            current_free_pct = 100.0 * usage.free / usage.total
             if initial_free_pct[0] is None:
                 initial_free_pct[0] = current_free_pct
             if initial_free_pct[0] > target_free_pct:
@@ -152,54 +165,102 @@ def _make_progress_cb(stop_mode, stop_value, output_folder, on_progress):
     raise ValueError(f'Invalid stop_mode {stop_mode}')
 
 
+def _delete_generated_files(generated_file_names, anchor, dir_fd, on_progress):
+    """Delete the generated entries and return the first cleanup error."""
+    # TRANSLATORS: Progress message shown while deleting chaff files.
+    # 'Deleting files' is a present participle.
+    # To indicate an ongoing operation, include the ellipsis as literal
+    # Unicode (…) or as Unicode escape (\u2026).
+    on_progress(0, msg=_('Deleting files\u2026'))
+    count = len(generated_file_names)
+    deletion_error = None
+    for i, fn in enumerate(generated_file_names):
+        try:
+            if dir_fd is not None:
+                # Do not resolve the output path again or delete directories.
+                os.unlink(os.path.basename(fn), dir_fd=dir_fd)
+            else:
+                FileUtilities.delete(fn, allow_shred=False, top=anchor)
+        except FileNotFoundError:
+            # already gone
+            pass
+        except OSError as exc:
+            logger.exception('Error deleting chaff files')
+            if deletion_error is None:
+                # TRANSLATORS: Error message shown when deleting chaff files fails.
+                # The placeholder is for the technical error details.
+                deletion_error = _("Error deleting chaff files: {error}").format(
+                    error=str(exc))
+        on_progress(1.0 * (i + 1) / count)
+    return deletion_error
+
+
 def make_files_thread(stop_mode, stop_value, inspiration, output_folder,
                       delete_when_finished, on_progress, abort_event):
     """Make files in a separate thread"""
-    should_stop, file_count = _make_should_stop(
-        stop_mode, stop_value, output_folder, abort_event)
-    progress_cb = _make_progress_cb(
-        stop_mode, stop_value, output_folder, on_progress)
+    # As root the folder may be in a user's home: refuse a link on the way
+    anchor = FileUtilities.root_owned_anchor(output_folder)
+    if anchor is not None:
+        try:
+            FileUtilities.check_below(anchor, output_folder)
+        except (OSError, ValueError) as exc:
+            on_progress(1.0, is_done=True, error=_(
+                "Error generating chaff: {error}").format(error=str(exc)))
+            return
+    elif IS_WINDOWS:
+        # The parent lock judges the folder the user chose, link or not
+        anchor = FileUtilities.pin_top(output_folder, follow=True)
+    dir_fd = None
+    if anchor is not None and not IS_WINDOWS:
+        # The files are then created relative to the checked folder
+        try:
+            # pylint: disable-next=protected-access
+            dir_fd = FileUtilities._open_dir_below(anchor, output_folder)
+        except OSError as exc:
+            on_progress(1.0, is_done=True, error=_(
+                "Error generating chaff: {error}").format(error=str(exc)))
+            return
+    try:
+        should_stop, file_count = _make_should_stop(
+            stop_mode, stop_value, output_folder, abort_event, dir_fd=dir_fd)
+        progress_cb = _make_progress_cb(
+            stop_mode, stop_value, output_folder, on_progress, dir_fd=dir_fd)
 
-    try:
-        if inspiration == 0:
-            generated_file_names = generate_2600(
-                file_count, output_folder, on_progress=progress_cb,
-                should_stop=should_stop)
-        elif inspiration == 1:
-            generated_file_names = generate_emails(
-                file_count, output_folder, on_progress=progress_cb,
-                should_stop=should_stop)
-        else:
-            raise ValueError(f'Invalid inspiration {inspiration}')
-    except Exception as exc:
-        logger.exception('Error generating chaff')
-        # TRANSLATORS: Error message shown when chaff file generation fails.
-        # The placeholder is for the technical error details.
-        error_msg = _("Error generating chaff: {error}").format(error=str(exc))
-        on_progress(1.0, is_done=True, error=error_msg)
-        return
-    try:
-        if delete_when_finished and not abort_event.is_set():
-            # TRANSLATORS: Progress message shown while deleting chaff files.
-            # 'Deleting files' is a present participle.
-            # To indicate an ongoing operation, include the ellipsis as literal
-            # Unicode (…) or as Unicode escape (\u2026).
-            on_progress(0, msg=_('Deleting files\u2026'))
-            count = len(generated_file_names)
-            for i, fn in enumerate(generated_file_names):
-                if abort_event.is_set():
-                    break
-                os.unlink(fn)
-                on_progress(1.0 * (i + 1) / count)
-    except Exception as exc:
-        logger.exception('Error deleting chaff files')
-        # TRANSLATORS: Error message shown when deleting chaff files fails.
-        # The placeholder is for the technical error details.
-        error_msg = _("Error deleting chaff files: {error}").format(
-            error=str(exc))
-        on_progress(1.0, is_done=True, error=error_msg)
-        return
-    on_progress(1.0, is_done=True)
+        # Filled as files are created, so it survives a generation error
+        generated_file_names = []
+        error_msg = None
+        try:
+            if inspiration == 0:
+                generate_2600(
+                    file_count, output_folder, on_progress=progress_cb,
+                    should_stop=should_stop,
+                    generated_file_names=generated_file_names, dir_fd=dir_fd)
+            elif inspiration == 1:
+                generate_emails(
+                    file_count, output_folder, on_progress=progress_cb,
+                    should_stop=should_stop,
+                    generated_file_names=generated_file_names, dir_fd=dir_fd)
+            else:
+                raise ValueError(f'Invalid inspiration {inspiration}')
+        except Exception as exc:
+            logger.exception('Error generating chaff')
+            # TRANSLATORS: Error message shown when chaff file generation fails.
+            # The placeholder is for the technical error details.
+            error_msg = _("Error generating chaff: {error}").format(
+                error=str(exc))
+        # Abort stops only the generation, and closing the dialog sets it too
+        if delete_when_finished:
+            deletion_error = _delete_generated_files(
+                generated_file_names, anchor, dir_fd, on_progress)
+            if deletion_error:
+                error_msg = '\n'.join(
+                    filter(None, (error_msg, deletion_error)))
+    finally:
+        if dir_fd is not None:
+            os.close(dir_fd)
+        elif delete_when_finished:
+            FileUtilities.close_delete_parent_lock()
+    on_progress(1.0, is_done=True, error=error_msg)
 
 
 class ChaffDialog(InfoBarMixin, Gtk.Dialog):
@@ -268,15 +329,16 @@ class ChaffDialog(InfoBarMixin, Gtk.Dialog):
         grid.attach(stop_after_label, 0, 1, 1, 1)
         self.stop_mode_combo = Gtk.ComboBoxText()
         self.stop_mode_combo.set_hexpand(True)
+        stop_mode_labels = _stop_mode_labels()
         for mode in (STOP_MODE_FILE_COUNT, STOP_MODE_TOTAL_SIZE, STOP_MODE_FREE_SPACE):
-            self.stop_mode_combo.append_text(STOP_MODE_LABELS[mode])
+            self.stop_mode_combo.append_text(stop_mode_labels[mode])
         self.stop_mode_combo.set_active(STOP_MODE_FILE_COUNT)
         self.stop_mode_combo.connect('changed', self._on_stop_mode_changed)
         grid.attach(self.stop_mode_combo, 1, 1, 1, 1)
 
         # TRANSLATORS: Label for the spin button that selects the stop value.
         self.stop_value_label = Gtk.Label(
-            label=STOP_MODE_LABELS[self.stop_mode_combo.get_active()])
+            label=stop_mode_labels[self.stop_mode_combo.get_active()])
         self.stop_value_label.set_xalign(0)
         grid.attach(self.stop_value_label, 0, 2, 1, 1)
         self._stop_value_adjustments = {
@@ -295,7 +357,7 @@ class ChaffDialog(InfoBarMixin, Gtk.Dialog):
         self.stop_value_spin.set_hexpand(True)
         grid.attach(self.stop_value_spin, 1, 2, 1, 1)
 
-        folder_label = Gtk.Label(label=SELECT_DEST_FOLDER_MSG)
+        folder_label = Gtk.Label(label=_select_dest_folder_msg())
         folder_label.set_xalign(0)
         grid.attach(folder_label, 0, 3, 1, 1)
         # The file chooser button displays a stock GTK icon. When some parts of GTK are not
@@ -372,7 +434,9 @@ class ChaffDialog(InfoBarMixin, Gtk.Dialog):
         self.make_button.connect('clicked', self.on_make_files)
         box.pack_start(self.make_button, False, False, 0)
 
-        self.abort_button = Gtk.Button(label=ABORT_BUTTON_LABEL)
+        # TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
+        # 'Abort' is a verb.
+        self.abort_button = Gtk.Button(label=_('Abort'))
         self.abort_button.get_style_context().add_class('destructive-action')
         self.abort_button.connect('clicked', self._on_abort)
         box.pack_start(self.abort_button, False, False, 0)
@@ -383,7 +447,7 @@ class ChaffDialog(InfoBarMixin, Gtk.Dialog):
     def _on_stop_mode_changed(self, combo):
         """Update the value spin button when the stop mode changes"""
         mode = combo.get_active()
-        self.stop_value_label.set_text(STOP_MODE_LABELS[mode])
+        self.stop_value_label.set_text(_stop_mode_labels()[mode])
         self.stop_value_spin.set_adjustment(
             self._stop_value_adjustments[mode])
 
@@ -439,8 +503,13 @@ class ChaffDialog(InfoBarMixin, Gtk.Dialog):
 
         # Start download in background thread
         def _worker():
-            success = download_models_thread(on_download_error)
-            on_thread_complete(success)
+            success = False
+            try:
+                success = download_models_thread(on_download_error)
+            except Exception:
+                logger.exception('Error downloading chaff models')
+            finally:
+                on_thread_complete(success)
 
         thread = threading.Thread(target=_worker)
         thread.start()
@@ -454,14 +523,18 @@ class ChaffDialog(InfoBarMixin, Gtk.Dialog):
         delete_when_finished = self.when_finished_combo.get_active() == 0
         inspiration = self.inspiration_combo.get_active()
         if not output_dir:
-            self.show_infobar(SELECT_DEST_FOLDER_MSG,
+            self.show_infobar(_select_dest_folder_msg(),
                               Gtk.MessageType.ERROR)
             return
 
+        # Made before any download so closing the dialog can cancel it
+        self._abort_event = threading.Event()
         from bleachbit.Chaff import have_models
         if not have_models():
             # Download models first, then proceed to file generation
             def on_download_complete(success):
+                if self._abort_event.is_set():
+                    return
                 if success:
                     self._start_file_generation(
                         stop_mode, stop_value, inspiration, output_dir, delete_when_finished)
@@ -478,7 +551,6 @@ class ChaffDialog(InfoBarMixin, Gtk.Dialog):
     def _start_file_generation(self, stop_mode, stop_value, inspiration,
                                output_dir, delete_when_finished):
         """Start generating files after download is complete."""
-        self._abort_event = threading.Event()
 
         def _on_progress(fraction, msg, is_done, error=None):
             """Update progress bar from GLib main loop"""

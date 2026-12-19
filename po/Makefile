@@ -2,6 +2,7 @@ APP = bleachbit
 POFILES = $(wildcard *.po)
 MOFILES = $(patsubst %.po,%.mo,$(POFILES))
 PY_SRC = $(wildcard ../bleachbit/*.py) $(wildcard ../bleachbit/tui/*.py) $(wildcard ../bleachbit/tui/screens/*.py)
+PY_KEYWORDS = --keyword="_n:1,2" --keyword="_p:1c,2"
 UI_SRC = ../share/app-menu.ui
 SRC = $(PY_SRC) $(UI_SRC)
 POTFILE = $(APP).pot
@@ -67,14 +68,16 @@ $(POTFILE): $(SRC) cleanerml.pot desktop.pot metainfo.pot nsis.pot require-gette
 	xgettext -o $(POTFILE) \
 		--join-existing \
 		--add-comments=TRANSLATORS \
-		--keyword="_p:1c,2" \
+		$(PY_KEYWORDS) \
 		--default-domain=$(APP) \
+		--package-name=$(APP) \
 		--add-location=file \
 		$(PY_SRC)
 	xgettext -o $(POTFILE) \
 		--join-existing \
 		--add-comments=TRANSLATORS \
 		--default-domain=$(APP) \
+		--package-name=$(APP) \
 		--add-location=file \
 		--language=Glade \
 		$(UI_SRC)
@@ -84,10 +87,18 @@ $(POTFILE): $(SRC) cleanerml.pot desktop.pot metainfo.pot nsis.pot require-gette
 	rm -f $(POTFILE).bak
 	echo " Words after update: " \
 		`tail -n +20 $(POTFILE) | grep -v ^# | sed "s/\(msgstr\|msgid\)//g" | sort | uniq | wc -w`
+	# msgcomm -u prints msgids defined in fewer than two inputs. Piping the
+	# union (msgcat) gives every msgid one definition, so those also found in
+	# the comparison file are filtered out, leaving the set difference.
 	if [ -f $(POTFILE).old ]; then \
-		echo "msgid added or removed"; \
-		msgcomm -u $(POTFILE) $(POTFILE).old > diff.pot; \
-		sed -e '1,/^"Plural-Forms:/d' -e '/^#/d' -e '/^msgstr/d' -e '/^$$/d' diff.pot; \
+		echo "== msgid added =="; \
+		msgcat --use-first $(POTFILE) $(POTFILE).old | \
+			msgcomm -u - $(POTFILE).old | \
+			sed -e '1,/^$$/d' -e '/^#/d' -e '/^msgstr/d' -e '/^$$/d'; \
+		echo "== msgid removed =="; \
+		msgcat --use-first $(POTFILE) $(POTFILE).old | \
+			msgcomm -u - $(POTFILE) | \
+			sed -e '1,/^$$/d' -e '/^#/d' -e '/^msgstr/d' -e '/^$$/d'; \
 	fi
 
 
@@ -127,15 +138,21 @@ install: $(MOFILES)
 	for MO in $(MOFILES); do \
 		lang=`basename $$MO .mo`; \
 		DST=$(DESTDIR)/usr/share/locale/$$lang/LC_MESSAGES/; \
-		mkdir -p $$DST; \
-		cp $$MO $$DST/bleachbit.mo; \
+		test -d $$DST || (umask 022 && install -d -m 755 $$DST); \
+		install -m 644 $$MO $$DST/bleachbit.mo; \
 	done
 
 tests: require-gettext
+	@echo "* Checking Python plural extraction"
+	@echo '_n("cookie", "cookies", count)' | \
+		xgettext --language=Python $(PY_KEYWORDS) -o - - | \
+		grep -Fxq 'msgid_plural "cookies"'
 	@echo "* Checking .po files with msgfmt --check"
+	@# msgfmt has no option to make warnings fatal, so fail on any output
 	@rc=0; \
 	for f in $(POFILES); do \
-		msgfmt --check --check-format --no-hash -o /dev/null "$$f" 2>&1 || rc=1; \
+		out=`msgfmt --check --check-format --no-hash -o /dev/null "$$f" 2>&1` || rc=1; \
+		if [ -n "$$out" ]; then echo "$$out"; rc=1; fi; \
 	done; \
 	exit $$rc
 

@@ -29,39 +29,46 @@ import logging
 from bleachbit import GuiBasic, ProtectedPath, IS_POSIX, IS_WINDOWS
 from bleachbit import online_update_notification_enabled
 from bleachbit.PathUtils import normalize_path
-from bleachbit.Constant import EMPTY_SPACE_WARNING, REQUIRES_EXPERT_MODE
+from bleachbit.Constant import empty_space_warning, requires_expert_mode
+from bleachbit.FileUtilities import is_privileged
 from bleachbit.General import sanitize_surrogates
 from bleachbit.GtkShim import Gtk, GLib
 from bleachbit.GuiInfoBar import InfoBarMixin
 from bleachbit.GuiCookie import CookieManagerPane
-from bleachbit.GuiUtil import (detect_dark_background, flush_gtk_events,
-                               load_icon_or_fallback,
+from bleachbit.GuiUtil import (apply_dark_mode, detect_dark_background,
+                               flush_gtk_events, load_icon_or_fallback,
                                should_show_dark_mode_warning)
 from bleachbit.Language import (find_supported_language_code,
                                 get_active_language_code,
                                 get_supported_language_code_name_dict,
-                                setup_translation)
+                                native_locale_names, setup_translation)
 from bleachbit.Language import get_text as _, pget_text as _p
-from bleachbit.Options import options
+from bleachbit.Options import options, protected_path_warning_key
 
 logger = logging.getLogger(__name__)
 
 LOCATIONS_WHITELIST = 1
 LOCATIONS_CUSTOM = 2
-# TRANSLATORS: Shown as a tooltip in the preferences window and as
-# a description in a confirmation dialog.
-EXPERT_MODE_DESCRIPTION = _(
-    'Expert mode enables advanced features and relaxes guardrails. '
-    'Use extra caution in expert mode.')
 
-# TRANSLATORS: Used both as (1) a checkbox label in the preferences dialog
-# to bypass some safety guardails for advanced users and (2) the title of
-# dialog asking to confirm this choice.
-EXPERT_MODE_MSG = _('Expert mode')
 
-# TRANSLATORS: Notice shown in an infobar after changing a preference
-# that requires starting the application to be effective.
-RESTART_APP_MSG = _("Restart BleachBit for full effect.")
+def _expert_mode_description():
+    # TRANSLATORS: Shown as a tooltip in the preferences window and as
+    # a description in a confirmation dialog.
+    return _('Expert mode enables advanced features and relaxes guardrails. '
+             'Use extra caution in expert mode.')
+
+
+def _expert_mode_msg():
+    # TRANSLATORS: Used both as (1) a checkbox label in the preferences dialog
+    # to bypass some safety guardails for advanced users and (2) the title of
+    # dialog asking to confirm this choice.
+    return _('Expert mode')
+
+
+def _restart_app_msg():
+    # TRANSLATORS: Notice shown in an infobar after changing a preference
+    # that requires starting the application to be effective.
+    return _("Restart BleachBit for full effect.")
 
 
 class PreferencesDialog(InfoBarMixin):
@@ -192,8 +199,8 @@ class PreferencesDialog(InfoBarMixin):
             from bleachbit.GuiBasic import warning_confirm_dialog
             confirmed, _remember_choice = warning_confirm_dialog(
                 self.dialog,
-                EXPERT_MODE_MSG,
-                EXPERT_MODE_DESCRIPTION,
+                _expert_mode_msg(),
+                _expert_mode_description(),
                 show_checkbox=False
             )
             if not confirmed:
@@ -223,12 +230,7 @@ class PreferencesDialog(InfoBarMixin):
             if IS_WINDOWS and options.get('win10_theme'):
                 self.cb_set_windows10_theme()
 
-            settings = self.dialog.get_settings()
-            if settings:
-                settings.set_property(
-                    'gtk-application-prefer-dark-theme', options.get('dark_mode'))
-            else:
-                logger.warning("Could not get GTK settings to apply dark mode")
+            apply_dark_mode(options.get('dark_mode'))
 
             flush_gtk_events()
             after_dark = detect_dark_background(theme_widget)
@@ -248,7 +250,7 @@ class PreferencesDialog(InfoBarMixin):
             from bleachbit.DesktopMenuOptions import install_kde_service_menu_file
             install_kde_service_menu_file()
         if 'use_fontconfig_backend' == path:
-            self.show_infobar(RESTART_APP_MSG, Gtk.MessageType.INFO)
+            self.show_infobar(_restart_app_msg(), Gtk.MessageType.INFO)
 
     def __reset_warning_preferences(self, _button):
         """Reset saved warning confirmations."""
@@ -377,7 +379,7 @@ class PreferencesDialog(InfoBarMixin):
                 "No language code found in combobox for text %s", text)
         setup_translation()
         self.refresh_operations = True
-        self.show_infobar(RESTART_APP_MSG, Gtk.MessageType.INFO)
+        self.show_infobar(_restart_app_msg(), Gtk.MessageType.INFO)
 
     def on_auto_detect_toggled(self, _widget):
         """Callback for when the auto-detect language checkbox is toggled."""
@@ -401,7 +403,7 @@ class PreferencesDialog(InfoBarMixin):
             options.set("forced_language", matched, section="bleachbit")
         setup_translation()
         self.refresh_operations = True
-        self.show_infobar(RESTART_APP_MSG, Gtk.MessageType.INFO)
+        self.show_infobar(_restart_app_msg(), Gtk.MessageType.INFO)
 
     def __create_general_checkboxes(self, vbox):
         """Create and configure general checkboxes."""
@@ -428,7 +430,7 @@ class PreferencesDialog(InfoBarMixin):
             _("Confirm before delete"),
             'delete_confirmation',
             vbox=vbox,
-            tooltip=REQUIRES_EXPERT_MODE,
+            tooltip=requires_expert_mode(),
             requires_option='expert_mode',
             store_as_attr='cb_delete_confirmation')
 
@@ -437,7 +439,7 @@ class PreferencesDialog(InfoBarMixin):
             label=_("Reset warning confirmations"))
         self.reset_warnings_button.set_halign(Gtk.Align.START)
         self.reset_warnings_button.set_margin_top(6)
-        self.reset_warnings_button.set_tooltip_text(REQUIRES_EXPERT_MODE)
+        self.reset_warnings_button.set_tooltip_text(requires_expert_mode())
         self.reset_warnings_button.connect(
             'clicked', self.__reset_warning_preferences)
         self.reset_warnings_button.set_sensitive(options.get('expert_mode'))
@@ -561,7 +563,7 @@ class PreferencesDialog(InfoBarMixin):
             # labelling options for OS integration and advanced/developer features.
             page, _("Integration and advanced"))
 
-        if not IS_WINDOWS:
+        if not IS_WINDOWS and not is_privileged():
             self._create_checkbox(
                 # TRANSLATORS: Checkbox label in the preferences dialog.
                 # 'Shred' means securely delete a file to prevent data recovery.
@@ -579,10 +581,10 @@ class PreferencesDialog(InfoBarMixin):
             vbox=integration_box)
 
         self._create_checkbox(
-            EXPERT_MODE_MSG,
+            _expert_mode_msg(),
             'expert_mode',
             vbox=integration_box,
-            tooltip=EXPERT_MODE_DESCRIPTION,
+            tooltip=_expert_mode_description(),
             store_as_attr='cb_expert')
         self.cb_expert.connect('toggled', self.__on_expert_mode_toggled)
 
@@ -596,9 +598,9 @@ class PreferencesDialog(InfoBarMixin):
             # TRANSLATORS: Title of a folder chooser dialog.
             title = _("Choose a folder")
             pathname = GuiBasic.browse_folder(
-                self.parent, title, multiple=False, stock_button=Gtk.STOCK_ADD)
+                self.dialog, title, multiple=False, stock_button=Gtk.STOCK_ADD)
             if pathname:
-                liststore.append([pathname])
+                liststore.append([sanitize_surrogates(pathname)])
                 pathnames.append(pathname)
                 options.set_list('shred_drives', pathnames)
 
@@ -609,9 +611,10 @@ class PreferencesDialog(InfoBarMixin):
             if _iter is None:
                 # nothing selected
                 return
-            pathname = model[_iter][0]
+            # The row shows a sanitized path, so remove by position
+            row_index = model.get_path(_iter).get_indices()[0]
             liststore.remove(_iter)
-            pathnames.remove(pathname)
+            pathnames.pop(row_index)
             options.set_list('shred_drives', pathnames)
 
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -631,7 +634,7 @@ class PreferencesDialog(InfoBarMixin):
         notice.set_margin_end(12)
         vbox.pack_start(notice, False, True, 0)
 
-        notice2 = Gtk.Label(label=EMPTY_SPACE_WARNING)
+        notice2 = Gtk.Label(label=empty_space_warning())
         notice2.set_line_wrap(True)
         notice2.set_xalign(0.0)
         notice2.set_margin_start(12)
@@ -642,7 +645,7 @@ class PreferencesDialog(InfoBarMixin):
 
         pathnames = sorted(options.get_list('shred_drives') or [])
         for pathname in pathnames:
-            liststore.append([pathname])
+            liststore.append([sanitize_surrogates(pathname)])
         treeview = Gtk.TreeView.new_with_model(liststore)
         crt = Gtk.CellRendererText()
         tvc = Gtk.TreeViewColumn(None, crt, text=0)
@@ -705,10 +708,9 @@ class PreferencesDialog(InfoBarMixin):
 
         # populate data
         liststore = Gtk.ListStore('gboolean', str, str)
-        if supported_langs is None:
-            # There is no English fallback here, so let the failure propagate.
-            supported_langs = get_supported_language_code_name_dict()
-        for lang, native in supported_langs.items():
+        # Offer every locale the cleaner purges, not only BleachBit's
+        # own translations.
+        for lang, native in sorted(native_locale_names.items()):
             liststore.append([(options.get_language(lang)), lang, native])
 
         # create treeview
@@ -792,7 +794,7 @@ class PreferencesDialog(InfoBarMixin):
         # Check if user already confirmed this path
         normalized = normalize_path(
             pathname, case_sensitive=match_info['case_sensitive'])
-        warning_key = 'protected_path:' + normalized
+        warning_key = protected_path_warning_key(normalized)
         if options.get_warning_preference(warning_key):
             return True
 
@@ -802,7 +804,8 @@ class PreferencesDialog(InfoBarMixin):
         impact = ProtectedPath.calculate_impact(pathname)
 
         # Generate warning message
-        warning_msg = ProtectedPath.get_warning_message(pathname, impact)
+        warning_msg = ProtectedPath.get_warning_message(
+            sanitize_surrogates(pathname), impact)
 
         # Show warning dialog
         confirmed, remember = GuiBasic.warning_confirm_dialog(
@@ -978,7 +981,7 @@ class PreferencesDialog(InfoBarMixin):
             """Callback for adding a file"""
             # TRANSLATORS: Title of a file chooser dialog.
             title = _("Choose a file")
-            pathname = GuiBasic.browse_file(self.parent, title)
+            pathname = GuiBasic.browse_file(self.dialog, title)
             if pathname:
                 self._add_path(pathname, 'file', page_type,
                                liststore, pathnames)
@@ -987,7 +990,7 @@ class PreferencesDialog(InfoBarMixin):
             """Callback for adding a folder"""
             # TRANSLATORS: Title of a folder chooser dialog.
             title = _("Choose a folder")
-            pathname = GuiBasic.browse_folder(self.parent, title,
+            pathname = GuiBasic.browse_folder(self.dialog, title,
                                               multiple=False, stock_button=Gtk.STOCK_ADD)
             if pathname:
                 self._add_path(pathname, 'folder', page_type,

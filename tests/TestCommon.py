@@ -142,8 +142,7 @@ class CommonTestCase(common.BleachbitTestCase):
         temp_dir = tempfile.gettempdir()
         self.assertExists(temp_dir)
         self.assertTrue(os.path.samefile(options_dir, temp_dir))
-        # setUpClass creates self.tempdir via tempfile.mkdtemp(); with
-        # tempfile.tempdir pointed at the worker dir it must live inside it.
+        # The class sandbox must live inside the worker's temp directory.
         # samefile (not string equality) is used so path case or symlinks
         # do not cause spurious failures.
         self.assertExists(self.tempdir)
@@ -198,6 +197,11 @@ class CommonTestCase(common.BleachbitTestCase):
         common.touch_file(preset_file)
         self.assertEqual(preset_dir, self._run_conftest(preset_dir))
         self.assertExists(preset_file)
+
+    @common.skipUnlessWindows
+    def test_have_root_windows(self):
+        """Windows does not have POSIX root privileges"""
+        self.assertFalse(common.have_root())
 
     def test_get_put_env(self):
         """Unit test for get_env() and put_env()"""
@@ -281,9 +285,10 @@ class CommonTestCase(common.BleachbitTestCase):
         self.assertEqual(0, getsize(fn))
 
         # Increase size of file.
-        fsize = 2**13
         with open(fn, "w", encoding="utf-8") as f:
-            f.write(' ' * fsize)
+            f.write(' ' * 2**13)
+        fsize = common.disk_size(fn)
+        self.assertGreater(fsize, 0)
         self.assertEqual(fsize, getsize(fn))
 
         # Do not truncate.
@@ -330,17 +335,15 @@ class ResolveLocaleDirTestCase(common.BleachbitTestCase):
             path_exists=lambda p: False)
         self.assertEqual(result, '/usr/share/locale/')
 
-    def test_local_locale_takes_priority(self):
-        """A local ./locale/ directory (running from source) takes
-        priority over the macOS bundle path, even on macOS."""
+    def test_current_directory_ignored(self):
+        """A locale/ directory in the current directory is not used"""
         from bleachbit import _resolve_locale_dir
+        exe_path = r'C:\Program Files\BleachBit'
         result = _resolve_locale_dir(
-            '/Applications/BleachBit.app/Contents/Resources',
-            is_linux=False, is_mac=True, is_windows=False,
+            exe_path, is_linux=False, is_mac=False, is_windows=True,
             is_netbsd=False, is_bsd=False,
-            path_exists=lambda p: p == './locale/')
-        self.assertTrue(result.endswith('locale'))
-        self.assertNotIn('BleachBit.app', result)
+            path_exists=lambda p: p in ('./locale/', 'locale'))
+        self.assertEqual(result, os.path.join(exe_path, 'share\\locale\\'))
 
     def test_non_mac_unaffected(self):
         """On Linux, the macOS bundle-relative check must never be

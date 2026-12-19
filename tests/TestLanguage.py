@@ -5,19 +5,23 @@
 # later.  See the COPYING file in the top-level directory.
 
 
+import ast
 import contextlib
 import ctypes
 import os
 import unittest
 from unittest import mock
 
+import bleachbit
 from bleachbit.Language import _UNSET, \
     find_supported_language_code, \
     get_active_language_code, \
     get_supported_language_codes, \
     get_text, \
     LocaleCode, \
+    nget_text, \
     normalize_locale_code, \
+    pget_text, \
     setup_translation, \
     get_supported_language_code_name_dict
 from bleachbit.Options import options
@@ -28,6 +32,34 @@ def skipIfMissingPo(f):
     """Skip unit test if missing translations"""
     lang_count = len(get_supported_language_codes())
     return unittest.skipIf(lang_count < 3, 'missing translations: run `make -C po local`')(f)
+
+
+class _ImportTimeGettext(ast.NodeVisitor):
+    """Collect gettext calls that run when the module is imported"""
+
+    names = ('_', '_n_', '_p', 'ngettext')
+
+    def __init__(self):
+        self.lines = []
+
+    def visit_Call(self, node):
+        if isinstance(node.func, ast.Name) and node.func.id in self.names:
+            self.lines.append(node.lineno)
+        self.generic_visit(node)
+
+    def _visit_defaults(self, args):
+        for node in args.defaults + [d for d in args.kw_defaults if d]:
+            self.visit(node)
+
+    def visit_FunctionDef(self, node):
+        for decorator in node.decorator_list:
+            self.visit(decorator)
+        self._visit_defaults(node.args)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Lambda(self, node):
+        self._visit_defaults(node.args)
 
 
 class LanguageTestCase(common.BleachbitTestCase):
@@ -50,6 +82,35 @@ class LanguageTestCase(common.BleachbitTestCase):
         lang_id = get_active_language_code()
         self.assertIsLanguageCode(lang_id)
 
+    def test_no_translation_at_import(self):
+        """No string is translated at import time, so it follows a language change"""
+        package_dir = os.path.dirname(bleachbit.__file__)
+        found = []
+        for root, _dirs, files in os.walk(package_dir):
+            for name in files:
+                if not name.endswith('.py'):
+                    continue
+                path = os.path.join(root, name)
+                with open(path, encoding='utf-8') as f:
+                    tree = ast.parse(f.read(), path)
+                visitor = _ImportTimeGettext()
+                visitor.visit(tree)
+                rel = os.path.relpath(path, package_dir)
+                found.extend(f'{rel}:{line}' for line in visitor.lines)
+        self.assertEqual(found, [])
+
+    def test_plural_and_context_set_up_translation(self):
+        """nget_text() and pget_text() set up translation like get_text()"""
+        from bleachbit import Language as language_module
+        for call in (lambda: nget_text('file', 'files', 2),
+                     lambda: pget_text('button', 'Clean')):
+            with mock.patch.object(language_module,
+                                   'attempted_setup_translation', False), \
+                    mock.patch.object(language_module,
+                                      'setup_translation') as setup:
+                call()
+            setup.assert_called_once_with()
+
     def test_get_supported_language_codes(self):
         """Test get_supported_language_codes()"""
         slangs = get_supported_language_codes()
@@ -63,6 +124,18 @@ class LanguageTestCase(common.BleachbitTestCase):
         if len(get_supported_language_codes()) < 3:
             self.skipTest('missing translations')
         self.assertIn('es', slangs)
+
+    def test_get_supported_language_codes_damaged_catalog(self):
+        """A damaged catalog of one language is skipped, not raised"""
+        locale_dir = self.mkdtemp()
+        for lang, content in (('de', b''), ('fr', b'not a catalog')):
+            messages_dir = self.mkdir(
+                os.path.join(locale_dir, lang, 'LC_MESSAGES'))
+            self.write_file(
+                os.path.join(messages_dir, 'bleachbit.mo'), content)
+        with mock.patch('bleachbit.locale_dir', locale_dir), \
+                self.assertLogs('bleachbit.Language', level='WARNING'):
+            self.assertEqual(['en', 'en_US'], get_supported_language_codes())
 
     def test_find_supported_language_code(self):
         """Test find_supported_language_code()
@@ -405,11 +478,34 @@ class SetupTranslationEnvironTestCase(common.BleachbitTestCase):
         with mock.patch('bleachbit.Language.get_active_language_code',
                         return_value='it_IT'), \
                 mock.patch('locale.setlocale'), \
+                mock.patch('gettext.find', return_value='bleachbit.mo'), \
                 mock.patch('gettext.translation'), \
                 mock.patch('bleachbit.Unix.find_best_locale',
                            return_value='it_IT'):
             setup_translation()
         self.assertEqual(os.environ.get('LANGUAGE'), 'it_IT')
+
+    @common.skipIfWindows
+    def test_setup_translation_regional_variant(self):
+        """zh_HK uses the shipped zh_TW catalog"""
+        locale_dir = os.path.join(self.mkdtemp(), 'locale')
+        mo_dir = os.path.join(locale_dir, 'zh_TW', 'LC_MESSAGES')
+        os.makedirs(mo_dir)
+        with open(os.path.join(mo_dir, 'bleachbit.mo'), 'wb'):
+            pass
+        with mock.patch('bleachbit.locale_dir', locale_dir), \
+                mock.patch('bleachbit.Language.get_active_language_code',
+                           return_value='zh_HK'), \
+                mock.patch('locale.setlocale'), \
+                mock.patch('locale.bindtextdomain', create=True), \
+                mock.patch('locale.textdomain', create=True), \
+                mock.patch('gettext.translation') as mock_translation, \
+                mock.patch('bleachbit.Unix.find_best_locale',
+                           return_value='zh_HK'):
+            setup_translation()
+        self.assertEqual(mock_translation.call_args.kwargs['languages'],
+                         ['zh_TW'])
+        self.assertEqual(os.environ.get('LANGUAGE'), 'zh_TW')
 
     @common.skipUnlessLinux
     def test_setup_translation_captures_locale_before_setlocale(self):
@@ -522,4 +618,48 @@ class WindowsGettextCacheTestCase(common.BleachbitTestCase):
                 # Restore process gettext state for later tests, after the
                 # environment variables have been restored to their
                 # pre-test values.
+                setup_translation()
+
+
+class MacGettextBindTestCase(common.BleachbitTestCase):
+    """macOS: bind the libintl domain when Python lacks locale.bindtextdomain().
+
+    Without it the Gtk.Builder strings (hamburger menu) stay in English
+    on Python builds such as Homebrew's 3.12.
+    """
+
+    @common.skipUnlessMac
+    def test_setup_translation_binds_libintl_on_mac(self):
+        import locale
+        from bleachbit import Language as language_module
+        from bleachbit.Mac import bind_libintl_domain
+
+        # Simulate a Python build without bindtextdomain() in case the
+        # running macOS Python build provides it.
+        had_bindtextdomain = hasattr(locale, 'bindtextdomain')
+        saved_bindtextdomain = getattr(locale, 'bindtextdomain', None)
+        if had_bindtextdomain:
+            del locale.bindtextdomain
+        with common.set_temporary_env('LANG', os.environ.get('LANG')), \
+                common.set_temporary_env('LANGUAGE', os.environ.get('LANGUAGE')):
+            t_backup = language_module.t
+            try:
+                with mock.patch('bleachbit.Language.get_active_language_code',
+                                return_value='es'), \
+                        mock.patch('bleachbit.GtkShim.is_gtk_loaded',
+                                   return_value=True), \
+                        mock.patch('bleachbit.Mac.bind_libintl_domain',
+                                   wraps=bind_libintl_domain) as bind, \
+                        self.assertLogs('bleachbit.Mac', level='DEBUG') as cm:
+                    setup_translation()
+                bind.assert_called_once()
+                self.assertEqual(bind.call_args[0][0], 'bleachbit')
+                self.assertTrue(
+                    any('libintl text domain bleachbit bound to' in msg
+                        for msg in cm.output),
+                    cm.output)
+            finally:
+                if had_bindtextdomain:
+                    locale.bindtextdomain = saved_bindtextdomain
+                language_module.t = t_backup
                 setup_translation()

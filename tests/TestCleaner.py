@@ -13,17 +13,31 @@ import glob
 import logging
 import os
 import shutil
+import time
+import unittest
 from unittest import mock
 from xml.dom.minidom import parseString
 
 import bleachbit
+import bleachbit.FileUtilities
+import bleachbit.Options
 from bleachbit import IS_WINDOWS, IS_POSIX, IS_LINUX, IS_MAC
 from bleachbit.Action import ActionProvider, Command
 from bleachbit.Cleaner import Cleaner, System, backends, create_simple_cleaner, simpler_cleaner_process_path, register_cleaners
-from bleachbit.FileUtilities import extended_path_undo
+from bleachbit.FileUtilities import extended_path, extended_path_undo
 from bleachbit.PathUtils import path_startswith
+from bleachbit.Process import ProcessInfo
 
 from tests import common
+from tests.common import pytest
+
+if IS_WINDOWS:
+    # pylint: disable-next=ungrouped-imports
+    from bleachbit import Windows
+    # pylint: disable-next=ungrouped-imports
+    from tests.TestWindows import WindowsLinksMixIn
+else:
+    WindowsLinksMixIn = object
 
 logger = logging.getLogger('bleachbit')
 
@@ -69,7 +83,7 @@ def register_all_cleaners():
     assert len(backends) > 1
 
 
-class CleanerTestCase(common.BleachbitTestCase):
+class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
 
     @classmethod
     def setUpClass(cls):
@@ -205,6 +219,25 @@ class CleanerTestCase(common.BleachbitTestCase):
         self.assertTrue(cleaner.has_action_key('other', 'shred'))
         self.assertFalse(cleaner.has_action_key('opt', 'shred'))
 
+    @common.skipIfWindows
+    def test_is_process_running_lock_symlink(self):
+        """A dangling lock symlink counts only while the user owns its PID"""
+        procs = (ProcessInfo(2, 'kthreadd', False),
+                 ProcessInfo(os.getpid(), 'firefox-esr', True))
+        lock = os.path.join(self.tempdir, 'lock')
+        for target, expected in ((f'127.0.0.1:+{os.getpid()}', True),
+                                 (f'127.0.0.1:+{os.getpid() + 1}', False),
+                                 (f'myhost-{os.getpid()}', True),
+                                 # stale Flatpak lock with a sandbox PID
+                                 ('127.0.0.1:+2', False)):
+            os.symlink(target, lock)
+            cleaner = Cleaner()
+            cleaner.add_running('pathname', lock)
+            with mock.patch('bleachbit.Process.process_cache.get', return_value=procs):
+                self.assertEqual(cleaner.is_process_running(),
+                                 expected, target)
+            os.remove(lock)
+
     def test_auto_hide(self):
         count = 0
         for key in sorted(backends):
@@ -253,6 +286,73 @@ class CleanerTestCase(common.BleachbitTestCase):
 
         for dirname in dirnames:
             self.assertNotExists(dirname)
+
+    @common.skipIfWindows
+    def test_create_simple_cleaner_protected_root(self):
+        """A protected folder such as /run/media is not walked"""
+        root = self.mkdir('csc-protected')
+        inner = self.write_file(os.path.join(root, 'file'))
+        with mock.patch('bleachbit.FileUtilities._is_system_critical_posix',
+                        side_effect=lambda path: path == root):
+            cmds = list(create_simple_cleaner([root]).get_commands('files'))
+            self.assertEqual([cmd.path for cmd in cmds], [root])
+            for cmd in cmds:
+                list(cmd.execute(True))
+        self.assertExists(inner)
+        self.assertExists(root)
+
+    @common.skipIfWindows
+    def test_create_simple_cleaner_inner_directory_link(self):
+        """Shredding a folder keeps the target of a link inside it"""
+        target = self.mkdir('csc-inner-target')
+        target_file = os.path.join(target, 'file.txt')
+        common.touch_file(target_file)
+        root = self.mkdir('csc-inner')
+        link = os.path.join(root, 'link')
+        os.symlink(target, link)
+
+        cleaner = create_simple_cleaner([root])
+        for cmd in cleaner.get_commands('files'):
+            list(cmd.execute(True))
+
+        self.assertNotExists(root)
+        self.assertExists(target_file)
+
+    @common.skipIfWindows
+    def test_create_simple_cleaner_directory_link(self):
+        """Shredding a link to a directory removes only the link"""
+        target = self.mkdir('csc-link-target')
+        target_file = os.path.join(target, 'file.txt')
+        common.touch_file(target_file)
+        link = os.path.join(self.tempdir, 'csc-link')
+        os.symlink(target, link)
+
+        cleaner = create_simple_cleaner([link])
+        cmds = list(cleaner.get_commands('files'))
+        self.assertEqual([cmd.path for cmd in cmds], [link])
+        for cmd in cmds:
+            list(cmd.execute(True))
+
+        self.assertNotLExists(link)
+        self.assertExists(target_file)
+
+    @common.skipUnlessWindows
+    def test_create_simple_cleaner_junction(self):
+        """Shredding a junction removes only the junction"""
+        target = self.mkdir('csc-junction-target')
+        target_file = os.path.join(target, 'file.txt')
+        common.touch_file(target_file)
+        junction = os.path.join(self.tempdir, 'csc-junction')
+        self._create_win_junction(target, junction)
+
+        cleaner = create_simple_cleaner([junction])
+        cmds = list(cleaner.get_commands('files'))
+        self.assertEqual([cmd.path for cmd in cmds], [junction])
+        for cmd in cmds:
+            list(cmd.execute(True))
+
+        self.assertNotLExists(junction)
+        self.assertExists(target_file)
 
     def test_create_simple_cleaner_refuses_cwd(self):
         """create_simple_cleaner must refuse to shred CWD or its parent."""
@@ -460,6 +560,21 @@ class CleanerTestCase(common.BleachbitTestCase):
         backends.clear()
         register_all_cleaners()
 
+    @unittest.skipUnless(IS_WINDOWS, 'prefetch is Windows only')
+    def test_system_prefetch_keeps_recent(self):
+        """Prefetch deletes old .pf files and keeps recent ones"""
+        windir = self.mkdir('windir')
+        prefetch = self.mkdir(os.path.join(windir, 'Prefetch'))
+        self.write_file(os.path.join(prefetch, 'RECENT.EXE-11111111.pf'))
+        old = self.write_file(os.path.join(prefetch, 'OLD.EXE-22222222.pf'))
+        month_ago = time.time() - 30 * 24 * 60 * 60
+        os.utime(old, (month_ago, month_ago))
+        with mock.patch.dict(os.environ, {'windir': windir}):
+            deleted = {os.path.normcase(cmd.path)
+                       for cmd in System().get_commands('prefetch')
+                       if isinstance(cmd, Command.Delete)}
+        self.assertEqual(deleted, {os.path.normcase(old)})
+
     @common.skipIfWindows  # FIXME later: reevaluate
     @common.skipUnlessDestructive
     def test_system_recent_documents(self):
@@ -505,11 +620,17 @@ class CleanerTestCase(common.BleachbitTestCase):
     def test_whitelist(self):
         """Unit test for method Cleaner.whitelisted"""
         tests = [
+            ('/tmp/.X0-lock', True),
+            ('/tmp/.X1-lock', True),
+            ('/tmp/.X99-lock', True),
+            ('/tmp/.X-lock', False),
             ('/tmp/.truecrypt_aux_mnt1/control', True),
             ('/tmp/.truecrypt_aux_mnt1/volume', True),
             ('/tmp/.vbox-foo-ipc/lock', True),
             ('/tmp/.wine-500/server-806-102400f/lock', True),
             ('/tmp/gconfd-foo/lock/ior', True),
+            ('/tmp/hsperfdata_foo/1234', True),
+            ('/tmp/hsperfdata_foo', False),
             ('/tmp/ksocket-foo/Arts_SoundServerV2', True),
             ('/tmp/ksocket-foo/secret-cookie', True),
             ('/tmp/orbit-foo/bonobo-activation-register-a9cd6cc4973af098918b154c4957a93f.lock', True),
@@ -560,6 +681,49 @@ class CleanerTestCase(common.BleachbitTestCase):
         from bleachbit.FileUtilities import delete
         delete(obexd_fn, ignore_missing=True)
 
+    @common.skipIfWindows
+    def test_system_cache_mount_point(self):
+        """System cache neither walks nor deletes a mount point below it"""
+        home = self.mkdir('cache-mount-home')
+        cache = self.mkdir(os.path.join(home, '.cache'))
+        cache_file = self.write_file(os.path.join(cache, 'file'))
+        mounted = self.mkdir(os.path.join(cache, 'mounted'))
+        self.write_file(os.path.join(mounted, 'file'))
+
+        with mock.patch('os.path.expanduser',
+                        lambda path: path.replace('~', home, 1)), \
+                mock.patch('bleachbit.FileUtilities._mount_points_below',
+                           return_value={mounted}):
+            paths = [cmd.path for cmd in System().get_commands('cache')]
+        self.assertEqual(paths, [cache_file])
+
+    @common.skipIfWindows
+    def test_custom_as_root(self):
+        """As root a custom path below a user's directory gets a root-owned top"""
+        from bleachbit.Options import options
+        userdir = self.mkdtemp(prefix='bleachbit-custom-root')
+        self.mkdir(os.path.join(userdir, 'sub'))
+        filename = self.write_file(os.path.join(userdir, 'sub', 'f'))
+        folder = os.path.dirname(filename)
+        # root_owned_anchor() stats through descriptors, so the ownership
+        # it would see cannot be faked by name; give it the anchor
+        anchor = bleachbit.FileUtilities.pin_top(os.path.dirname(userdir))
+        original = options.get_custom_paths()
+        try:
+            options.set_custom_paths([('file', filename), ('folder', folder)])
+            with mock.patch('os.geteuid', return_value=0), \
+                    mock.patch('bleachbit.FileUtilities.root_owned_anchor',
+                               return_value=anchor):
+                cmds = list(backends['system'].get_commands('custom'))
+        finally:
+            options.set_custom_paths(original)
+        self.assertEqual([cmd.path for cmd in cmds],
+                         [filename, filename, folder])
+        # Above the user-owned directory, pinned
+        self.assertTrue(userdir.startswith(anchor + os.sep), anchor)
+        self.assertEqual({cmd.top for cmd in cmds}, {anchor})
+        self.assertIsNotNone(cmds[0].top.ident)
+
     def test_custom(self):
         """Test system.custom"""
         from bleachbit.Options import options
@@ -596,8 +760,328 @@ class CleanerTestCase(common.BleachbitTestCase):
             self.assertEqual(len(results), 1)
             self.assertEqual(results[0]['path'], test_dirname)
 
+        # Children are deleted relative to the folder, the folder as itself
+        child = os.path.join(test_dirname, 'child')
+        common.touch_file(child)
+        tops = {cmd.path: cmd.top
+                for cmd in backends['system'].get_commands('custom')}
+        # On Windows the folder itself is judged from its parent
+        self.assertEqual(tops, {child: test_dirname, test_dirname:
+                                self.tempdir if IS_WINDOWS else None})
+        # pinned, so a swap of the folder during the walk is refused
+        self.assertIsInstance(tops[child], bleachbit.FileUtilities.WalkTop)
+
         # Restore the original settings.
         options.set_custom_paths(original_custom_paths)
+
+    @common.skipIfWindows
+    def test_custom_protected_folder(self):
+        """A protected custom folder such as /run/media is not walked"""
+        from bleachbit.Options import options
+        root = self.mkdtemp(prefix='bleachbit-custom-protected')
+        inner = self.write_file(os.path.join(root, 'file'))
+        original = options.get_custom_paths()
+        try:
+            options.set_custom_paths([('folder', root)])
+            with mock.patch(
+                    'bleachbit.FileUtilities._is_system_critical_posix',
+                    side_effect=lambda path: path == root):
+                cmds = list(backends['system'].get_commands('custom'))
+                self.assertEqual([cmd.path for cmd in cmds], [root])
+                for cmd in cmds:
+                    list(cmd.execute(True))
+        finally:
+            options.set_custom_paths(original)
+        self.assertExists(inner)
+
+    def test_recycle_bin_keep_list(self):
+        """The recycle bin is not emptied when it holds a kept item"""
+        from bleachbit.Options import options
+        bin_dir = self.mkdtemp()
+        kept = self.write_file(os.path.join(bin_dir, 'kept.docx'))
+        other = self.write_file(os.path.join(bin_dir, 'other.txt'))
+        windows = mock.Mock()
+        windows.get_recycle_bin.return_value = [kept, other]
+        windows.get_recycle_bin_metadata.return_value = None
+        windows.get_recycle_bin_orphaned_metadata.return_value = []
+
+        def get_commands():
+            with mock.patch('bleachbit.Cleaner.IS_WINDOWS', True), \
+                    mock.patch('bleachbit.Cleaner.Windows', windows, create=True):
+                return list(System().get_commands('recycle_bin'))
+
+        options.set_whitelist_paths([('file', kept)])
+        commands = get_commands()
+        self.assertEqual([kept, other], [cmd.path for cmd in commands])
+        self.assertFalse(any(isinstance(cmd, Command.Function)
+                             for cmd in commands))
+
+        options.set_whitelist_paths([])
+        self.assertIsInstance(get_commands()[-1], Command.Function)
+
+    @common.skipUnlessWindows
+    def test_recycle_bin_listed_sizes(self):
+        """Recycled entries and their records report the listed size"""
+        bin_dir = self.mkdtemp()
+        payload = self.write_file(os.path.join(bin_dir, '$RABC.txt'), b'x' * 7)
+        record = self.write_file(os.path.join(bin_dir, '$IABC.txt'), b'y' * 9)
+        windows = mock.Mock()
+        windows.get_recycle_bin.return_value = [payload]
+        windows.get_recycle_bin_metadata.return_value = record
+        windows.get_recycle_bin_orphaned_metadata.return_value = []
+        with mock.patch('bleachbit.Cleaner.Windows', windows), \
+                mock.patch('bleachbit.FileUtilities.getsize',
+                           side_effect=AssertionError):
+            commands = list(System().get_commands('recycle_bin'))
+            sizes = [next(cmd.execute(False))['size'] for cmd in commands[:2]]
+        self.assertEqual([payload, record], [cmd.path for cmd in commands[:2]])
+        self.assertEqual([7, 9], sizes)
+
+    def test_recycle_bin_kept_sizes(self):
+        """Kept bin entries are kept and not listed for their size"""
+        from bleachbit.Options import options
+        self.addCleanup(options.set_whitelist_paths,
+                        options.get_whitelist_paths())
+        bin_dir = self.mkdtemp()
+        payload = os.path.join(bin_dir, '$RABC.txt')
+        record = os.path.join(bin_dir, '$IABC.txt')
+        windows = mock.Mock()
+        windows.get_recycle_bin.return_value = [payload]
+        windows.get_recycle_bin_metadata.return_value = record
+        windows.get_recycle_bin_orphaned_metadata.return_value = []
+        for kept, listed in ((payload, []), (record, [payload])):
+            self.write_file(payload)
+            self.write_file(record)
+            options.set_whitelist_paths([('file', kept)])
+            with mock.patch('bleachbit.Cleaner.IS_WINDOWS', True), \
+                    mock.patch('bleachbit.Cleaner.Windows', windows,
+                               create=True), \
+                    mock.patch('bleachbit.FileUtilities.with_listed_size',
+                               side_effect=lambda path, _: path) as sized:
+                commands = list(System().get_commands('recycle_bin'))
+            self.assertEqual(listed, [c.args[0] for c in sized.call_args_list])
+            self.assertEqual([payload, record], [cmd.path for cmd in commands])
+            for cmd in commands:
+                list(cmd.execute(True))
+            self.assertExists(kept)
+            self.assertExists(record)
+
+    @common.skipUnlessWindows
+    def test_recycle_bin_temp_root(self):
+        """A recycled temp root does not keep the bin from being emptied"""
+        from bleachbit.Options import options
+        recycled = r'C:\$Recycle.Bin\S-1-5-21-1\$RABCDEF'
+        windows = mock.Mock()
+        windows.get_recycle_bin.return_value = [
+            os.path.join(recycled, 'AppData', 'Local', 'Temp'), recycled]
+        windows.get_recycle_bin_metadata.return_value = None
+        windows.get_recycle_bin_orphaned_metadata.return_value = []
+        options.set_whitelist_paths([])
+        with mock.patch('bleachbit.Cleaner.Windows', windows):
+            commands = list(System().get_commands('recycle_bin'))
+        self.assertIsInstance(commands[-1], Command.Function)
+
+    @pytest.mark.no_xdist
+    @pytest.mark.xdist_group('recycle-bin')
+    @common.skipUnlessWindows
+    @common.skipUnlessDestructive
+    def test_recycle_bin_keep_list_destructive(self):
+        """Real bin cleaning preserves kept items, then empties without them."""
+        # pylint: disable=possibly-used-before-assignment
+        self.addCleanup(Windows.empty_recycle_bin, None, True)
+
+        def recycle(path):
+            before = set(Windows.get_recycle_bin())
+            Windows.move_to_recycle_bin(path)
+            added = set(Windows.get_recycle_bin()) - before
+            self.assertTrue(added)
+            recycled = min(added, key=len)
+            metadata = os.path.join(
+                os.path.dirname(recycled), '$I' + os.path.basename(recycled)[2:])
+            self.addCleanup(
+                bleachbit.FileUtilities.delete, metadata, ignore_missing=True)
+            return recycled
+
+        kept = recycle(self.write_file('recycle kept.txt'))
+        other = recycle(self.write_file('recycle other.txt'))
+        kept_folder = self.mkdir('recycle kept folder')
+        self.write_file(os.path.join(kept_folder, 'kept child.txt'))
+        recycled_folder = recycle(kept_folder)
+        kept_child = os.path.join(recycled_folder, 'kept child.txt')
+        folder_metadata = os.path.join(
+            os.path.dirname(recycled_folder), '$I' + os.path.basename(recycled_folder)[2:])
+        other_metadata = os.path.join(
+            os.path.dirname(other), '$I' + os.path.basename(other)[2:])
+        container = self.mkdir('recycle container')
+        temp_root = os.path.join(container, 'AppData', 'Local', 'Temp')
+        os.makedirs(temp_root)
+        self.write_file(os.path.join(temp_root, 'discard.txt'))
+        recycled_container = recycle(container)
+        recycled_temp = os.path.join(
+            recycled_container, 'AppData', 'Local', 'Temp')
+        kept_metadata = os.path.join(
+            os.path.dirname(kept), '$I' + os.path.basename(kept)[2:])
+        self.assertExists(kept_metadata)
+
+        # The shell enumerates ordinary paths even for extended keep entries.
+        bleachbit.Options.options.set_whitelist_paths(
+            [('file', extended_path(kept)), ('file', kept_child)])
+        commands = list(System().get_commands('recycle_bin'))
+        self.assertFalse(any(isinstance(cmd, Command.Function)
+                             for cmd in commands))
+        for cmd in commands:
+            list(cmd.execute(really_delete=False))
+        for path in (kept, other, kept_metadata, other_metadata,
+                     kept_child, folder_metadata):
+            self.assertExists(path)
+        for cmd in commands:
+            list(cmd.execute(really_delete=True))
+        self.assertExists(kept)
+        self.assertExists(kept_metadata)
+        self.assertExists(kept_child)
+        self.assertExists(folder_metadata)
+        self.assertNotExists(other)
+        self.assertNotExists(other_metadata)
+        self.assertExists(recycled_temp)
+
+        bleachbit.Options.options.set_whitelist_paths([])
+        commands = list(System().get_commands('recycle_bin'))
+        self.assertIsInstance(commands[-1], Command.Function)
+        for cmd in commands:
+            list(cmd.execute(really_delete=True))
+        self.assertEqual([], list(Windows.get_recycle_bin()))
+        self.assertNotExists(kept_metadata)
+        self.assertNotExists(folder_metadata)
+        self.assertNotExists(recycled_container)
+
+    @pytest.mark.no_xdist
+    @pytest.mark.xdist_group('recycle-bin')
+    @common.skipUnlessWindows
+    @common.skipUnlessDestructive
+    def test_recycle_bin_orphaned_metadata_destructive(self):
+        """Clean metadata left by earlier runs, but honor payload keep entries."""
+        # pylint: disable=possibly-used-before-assignment
+        self.addCleanup(Windows.empty_recycle_bin, None, True)
+        before = set(Windows.get_recycle_bin())
+        Windows.move_to_recycle_bin(self.write_file('old orphan metadata.txt'))
+        recycled = min(set(Windows.get_recycle_bin()) - before, key=len)
+        metadata = os.path.join(
+            os.path.dirname(recycled), '$I' + os.path.basename(recycled)[2:])
+        self.addCleanup(
+            bleachbit.FileUtilities.delete, metadata, ignore_missing=True)
+        bleachbit.FileUtilities.delete(recycled)
+        self.assertExists(metadata)
+
+        for kept_path in (recycled, metadata):
+            bleachbit.Options.options.set_whitelist_paths(
+                [('file', kept_path)])
+            for cmd in System().get_commands('recycle_bin'):
+                list(cmd.execute(really_delete=True))
+            self.assertExists(metadata)
+
+        bleachbit.Options.options.set_whitelist_paths([])
+        commands = list(System().get_commands('recycle_bin'))
+        for cmd in commands:
+            list(cmd.execute(really_delete=False))
+        self.assertExists(metadata)
+        for cmd in commands:
+            list(cmd.execute(really_delete=True))
+        self.assertNotExists(metadata)
+
+    @pytest.mark.no_xdist
+    @pytest.mark.xdist_group('recycle-bin')
+    @common.skipUnlessWindows
+    @common.skipUnlessDestructive
+    def test_recycle_bin_metadata_shred_destructive(self):
+        """Real bin metadata cleanup also works with shredding enabled."""
+        bleachbit.Options.options.set('shred', True)
+        self.test_recycle_bin_keep_list_destructive()
+
+    def test_custom_folder_link(self):
+        """A custom folder link is itself deleted without walking its target"""
+        from bleachbit.Options import options
+        target = self.mkdir('custom-link-target')
+        inside = os.path.join(target, 'victim')
+        common.touch_file(inside)
+        link = os.path.join(self.tempdir, 'custom-link')
+        if IS_WINDOWS:
+            self._create_win_junction(target, link)
+        else:
+            os.symlink(target, link)
+        original_custom_paths = options.get_custom_paths()
+        try:
+            options.set_custom_paths([('folder', link)])
+            if IS_POSIX:
+                with mock.patch('os.geteuid', return_value=1000):
+                    cmds = list(
+                        backends['system'].get_commands('custom'))
+                with mock.patch('os.geteuid', return_value=0):
+                    root_cmds = list(
+                        backends['system'].get_commands('custom'))
+                self.assertEqual([cmd.path for cmd in root_cmds], [link])
+            else:
+                cmds = list(backends['system'].get_commands('custom'))
+        finally:
+            options.set_custom_paths(original_custom_paths)
+        self.assertEqual([cmd.path for cmd in cmds], [link])
+        if not IS_POSIX:
+            # The folder itself is judged from its parent, not the drive
+            self.assertEqual(cmds[-1].top, self.tempdir)
+        self.assertExists(inside)
+
+    @common.skipUnlessWindows
+    def test_system_tmp_junction(self):
+        """Temporary files behind a junction at %TEMP% are still cleaned"""
+        target = self.mkdir('tmp-junction-target')
+        inside = os.path.join(target, 'file.tmp')
+        common.touch_file(inside)
+        link = os.path.join(self.tempdir, 'tmp-junction')
+        self._create_win_junction(target, link)
+        with mock.patch.dict(os.environ, {'TEMP': link}):
+            paths = [cmd.path for cmd in
+                     backends['system'].get_commands('tmp')]
+        self.assertIn(os.path.join(link, 'file.tmp'), paths)
+        self.assertExists(inside)
+
+    @common.skipUnlessWindows
+    def test_system_tmp_long_nonce(self):
+        """An old D-Bus nonce file past MAX_PATH is cleaned, a recent one kept"""
+        root = self.mkdtemp(prefix='bleachbit-long-nonce')
+        self.addCleanup(shutil.rmtree, extended_path(root), ignore_errors=True)
+        deep = root
+        while len(deep) < 250:
+            deep = os.path.join(deep, 'd' * 40)
+        os.makedirs(extended_path(deep))
+        old = os.path.join(deep, 'gdbus-nonce-file-OLD001')
+        recent = os.path.join(deep, 'gdbus-nonce-file-NEW001')
+        self.assertGreater(len(old), 260)
+        for path in (old, recent):
+            common.touch_file(extended_path(path))
+        week_ago = time.time() - 8 * 24 * 60 * 60
+        os.utime(extended_path(old), (week_ago, week_ago))
+        real_stat = os.stat
+
+        def stat_short_only(path, *args, **kwargs):
+            # As with LongPathsEnabled=0, plain paths stop at MAX_PATH
+            if isinstance(path, str) and len(path) >= 260 and \
+                    not path.startswith('\\\\?\\'):
+                raise FileNotFoundError(path)
+            return real_stat(path, *args, **kwargs)
+        with mock.patch.dict(os.environ, {'TEMP': root}), \
+                mock.patch('os.stat', stat_short_only):
+            paths = [cmd.path for cmd in
+                     backends['system'].get_commands('tmp')]
+        self.assertIn(old, paths)
+        self.assertNotIn(recent, paths)
+
+    def test_system_tmp_top(self):
+        """Temporary files are deleted relative to their temporary directory"""
+        for cmd in backends['system'].get_commands('tmp'):
+            self.assertIsNotNone(cmd.top, cmd.path)
+            top = os.path.normcase(os.path.normpath(cmd.top)) + os.sep
+            self.assertTrue(
+                os.path.normcase(os.path.normpath(cmd.path)).startswith(top),
+                (cmd.path, cmd.top))
 
     def test_system_options_platform(self):
         """Test that System cleaner options match the current platform"""
@@ -635,3 +1119,11 @@ class CleanerTestCase(common.BleachbitTestCase):
                     self.assertIn(option_id, options_ids)
                 else:
                     self.assertNotIn(option_id, options_ids)
+
+    @common.skipUnlessWindows
+    def test_system_options_do_not_ask_gtk(self):
+        """Listing the System options on Windows must not import gi"""
+        with mock.patch('bleachbit.Cleaner.gtk_may_be_available',
+                        side_effect=AssertionError('asked about GTK')):
+            options_ids = [o[0] for o in System().get_options()]
+        self.assertIn('clipboard', options_ids)

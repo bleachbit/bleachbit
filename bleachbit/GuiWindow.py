@@ -4,6 +4,8 @@
 # This work is licensed under the terms of the GNU GPL, version 3 or
 # later.  See the COPYING file in the top-level directory.
 
+import contextlib
+import itertools
 import logging
 import os
 import sys
@@ -11,9 +13,9 @@ import threading
 import time
 
 import bleachbit
-from bleachbit import APP_NAME, Cleaner, FileUtilities, GuiBasic, Language, appicon_path, windows10_theme_path, IS_MAC, IS_WINDOWS
+from bleachbit import APP_NAME, Cleaner, FileUtilities, GuiBasic, Language, SystemInformation, appicon_path, windows10_theme_path, IS_MAC, IS_WINDOWS
 from bleachbit.Cleaner import backends, register_cleaners
-from bleachbit.Constant import ABORT_BUTTON_LABEL, REQUIRES_EXPERT_MODE
+from bleachbit.Constant import requires_expert_mode
 from bleachbit.GUI import logger
 from bleachbit.General import sanitize_surrogates
 from bleachbit.GtkShim import GLib, Gdk, Gio, Gtk, require_gtk
@@ -28,22 +30,6 @@ from bleachbit.Wipe import detect_orphaned_wipe_files
 
 if IS_WINDOWS:
     from bleachbit import Windows
-
-
-# TRANSLATORS: Button label on the headerbar and context menu item
-# in the treeview.
-# 'Preview' is a verb.
-PREVIEW_MSG = _('Preview')
-
-# TRANSLATORS: Button label on the headerbar and context menu item
-# in the treeview.
-# 'Clean' is a verb.
-CLEAN_MSG = _('Clean')
-
-# TRANSLATORS: Button in tree view's context menu to open the cookie
-# manager.
-# Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
-MANAGE_COOKIES_TO_KEEP = _("Manage cookies to keep\u2026")
 
 # Ensure GTK is available for this GUI module
 require_gtk()
@@ -73,6 +59,18 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
     _scroll_again = False
     _register_generation = 0
     _app_menu_generation = None
+    _quit_after_worker = False
+    _refresh_pending = False
+    _maximize_pending = False
+    _geometry_ready = False
+    _restore_size = None
+    _restore_size_retried = False
+    _maximize_deadline = 0.0
+    _refresh_holds = 0
+    _worker_run = None
+    _worker_source = None
+    # Text appended during a worker step, inserted when the step ends
+    _text_batch = None
     recognized_cleanerml = False
 
     def __init__(self, auto_exit, *args, **kwargs):
@@ -87,6 +85,17 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         self.set_property('name', APP_NAME)
         self.set_property('role', APP_NAME)
+        # Before populate_window(): its show_all() reads the geometry
+        invalid = options.remove_invalid_values()
+        if invalid:
+            # Goes to the delayed log, shown in the window below
+            logger.error(
+                # TRANSLATORS: Error message shown in the log on the main window.
+                # %(file)s is the configuration file path. %(options)s is a
+                # comma-separated list of setting names, not their invalid values.
+                # Do not translate variables.
+                _('Removed invalid values from the configuration file %(file)s: %(options)s'),
+                {'file': bleachbit.options_file, 'options': ', '.join(invalid)})
         self.populate_window()
 
         # Redirect logging to the GUI.
@@ -102,22 +111,6 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                 self.append_text(msg)
             # if stderr was redirected - keep redirecting it
             sys.stderr = self.gtklog
-
-        dark_mode = options.get('dark_mode')
-        settings = self.get_settings() or Gtk.Settings.get_default()
-        if settings:
-            settings.set_property(
-                'gtk-application-prefer-dark-theme', dark_mode)
-        else:
-            logger.warning("Could not get GTK settings to apply dark mode")
-
-        if options.is_corrupt():
-            logger.error(
-                # TRANSLATORS: Error message shown in the log on the main window.
-                # %s is the file path.
-                _('Resetting the configuration file because it is corrupt: %s'),
-                bleachbit.options_file)
-            bleachbit.Options.init_configuration()
 
         GLib.idle_add(self.cb_refresh_operations)
 
@@ -174,8 +167,10 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                                   min(geometry.height, 600))
         self.set_position(Gtk.WindowPosition.CENTER)
         self.connect("configure-event", self.on_configure_event)
+        self.connect("size-allocate", self.on_size_allocate)
         self.connect("window-state-event", self.on_window_state_event)
         self.connect("delete-event", self.on_delete_event)
+        self.connect("destroy", self.on_destroy)
         self.connect("show", self.on_show)
 
         if appicon_path and os.path.exists(appicon_path):
@@ -194,12 +189,14 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         # add InfoBar for non-blocking messages
         self._build_infobar(vbox)
+        bleachbit.log_startup_time('infobar built')
 
         vbox.add(hbox)
 
         # add operations to left
         operations = self.create_operations_box()
         hbox.pack_start(operations, False, True, 0)
+        bleachbit.log_startup_time('operations box built')
 
         # create the right side of the window
         right_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -244,6 +241,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         # theme changes or the application changes its style.
         self.textview.connect('style-updated', self._update_error_tag_color)
         self._update_error_tag_color()
+        bleachbit.log_startup_time('text view built')
 
         self.status_bar = Gtk.Statusbar()
         vbox.add(self.status_bar)
@@ -365,6 +363,10 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             Windows.splash_thread.start()
             return
 
+        # Only Pango's fontconfig backend builds the font cache on startup
+        if os.environ.get('PANGOCAIRO_BACKEND') not in ('fc', 'fontconfig'):
+            return
+
         font_conf_file = Windows.get_font_conf_file()
         if not os.path.exists(font_conf_file):
             logger.error('No fonts.conf file %s', font_conf_file)
@@ -473,14 +475,139 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         # setting change still waiting on the delayed flush timer
         # (see Options.__schedule_flush) would otherwise be lost if the
         # process exits before that timer fires.
+        self._save_window_geometry()
         options.commit()
         if Gtk.main_level() > 0:
             Gtk.main_quit()
         else:
             self.destroy()
 
+    def _delete_confirmation_required(self):
+        """Return True unless expert mode turned the confirmation off"""
+        return options.get("delete_confirmation") or not options.get('expert_mode')
+
+    # Application-defined Gtk.Dialog response IDs for the dialog shown
+    # when the settings could not be read.
+    _RESPONSE_RESET_SETTINGS = 1
+    _RESPONSE_CLEAN_FOR_NOW = 2
+
+    def _build_read_error_dialog(self):
+        """Build the modal dialog shown when settings could not be read"""
+        dialog = Gtk.Dialog(
+            # TRANSLATORS: Title of the dialog shown when the settings
+            # file could not be read and the user tries to clean.
+            title=_("Settings could not be read"),
+            transient_for=self,
+            modal=True,
+            destroy_with_parent=True)
+        dialog.set_default_size(420, -1)
+
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                       homogeneous=False, spacing=10)
+        vbox.set_border_width(12)
+
+        notice = Gtk.Label(
+            # TRANSLATORS: "Keep list" is the Preferences page for files and
+            # folders to preserve. Use the translations of "_Reset settings"
+            # and "_Clean for now", but leave out their shortcut underscores.
+            label=_("BleachBit could not read the settings file, so cleaning "
+                    "is paused.\n\n"
+                    "If you added files or folders to your keep list (items "
+                    "to never delete), cleaning now may delete them. If you "
+                    "never set up a keep list, this warning does not apply "
+                    "to you.\n\n"
+                    'Click the "Reset settings" button to rename the current '
+                    "settings file and restore the defaults. This does not "
+                    "start cleaning.\n\n"
+                    'Click the "Clean for now" button to allow cleaning for '
+                    "this session without resetting your settings. Defaults "
+                    "apply to settings that could not be read. If the "
+                    "file is still unreadable after you restart BleachBit, "
+                    "this warning will appear the next time you try to clean.\n\n"
+                    "If you repair the settings file yourself, restart "
+                    "BleachBit to load it."))
+        notice.set_line_wrap(True)
+        vbox.pack_start(notice, False, True, 0)
+
+        detail = Gtk.Label(
+            label="%s: %s" % (bleachbit.options_file, options.read_error))
+        detail.set_line_wrap(True)
+        detail.set_selectable(True)
+        vbox.pack_start(detail, False, True, 0)
+
+        dialog.get_content_area().pack_start(vbox, False, True, 0)
+        dialog.get_content_area().set_spacing(10)
+
+        dialog.add_button(GuiBasic.cancel_button_label(),
+                          Gtk.ResponseType.CANCEL)
+        dialog.add_button(
+            # TRANSLATORS: Button that restores defaults and keeps the old
+            # settings file under a new name. The underscore marks a shortcut key.
+            _("_Reset settings"), self._RESPONSE_RESET_SETTINGS)
+        dialog.add_button(
+            # TRANSLATORS: Button that allows cleaning for the current session
+            # without resetting settings. The underscore marks a shortcut key.
+            _("_Clean for now"), self._RESPONSE_CLEAN_FOR_NOW)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        dialog.show_all()
+        return dialog
+
+    def _reset_settings_after_read_error(self):
+        """Move the unreadable settings aside and report the outcome"""
+        try:
+            bad_file = options.reset()
+        except OSError as e:
+            logger.exception('Error resetting settings')
+            self.show_infobar(
+                # TRANSLATORS: %s is the error that prevented the reset.
+                _("Could not reset the settings: %s") % e,
+                Gtk.MessageType.ERROR)
+            return
+        if options.read_error:
+            self.show_infobar(
+                # TRANSLATORS: %s is the error from reading the settings
+                # after attempting a reset.
+                _("Could not read the settings file after the reset: %s")
+                % options.read_error,
+                Gtk.MessageType.ERROR)
+            return
+        if bad_file:
+            self.show_infobar(
+                # TRANSLATORS: %s is the new path of the previous settings file.
+                _("Settings were reset to the default values. The previous "
+                  "settings file was renamed to:\n%s") % bad_file,
+                Gtk.MessageType.INFO)
+        else:
+            self.show_infobar(
+                # TRANSLATORS: Reset confirmation when there was no previous
+                # settings file to rename.
+                _("Settings were reset to the default values."),
+                Gtk.MessageType.INFO)
+
+    def _resolve_settings_read_error(self):
+        """Ask how to proceed when the settings could not be read.
+
+        Returns True only when cleaning may proceed now.
+        """
+        if not options.read_error:
+            return True
+        dialog = self._build_read_error_dialog()
+        response = dialog.run()
+        dialog.destroy()
+        if response == self._RESPONSE_CLEAN_FOR_NOW:
+            # Session-only: the question comes back on the next start.
+            options.read_error = None
+            return True
+        if response == self._RESPONSE_RESET_SETTINGS:
+            # Unblocks future cleans, but does not start this one.
+            self._reset_settings_after_read_error()
+        return False
+
     def _confirm_delete(self, mention_preview, shred_settings=False):
-        if options.get("delete_confirmation") or not options.get('expert_mode'):
+        if not self._resolve_settings_read_error():
+            return False
+        if self._delete_confirmation_required():
             return GuiBasic.delete_confirmation_dialog(self, mention_preview, shred_settings=shred_settings)
         return True
 
@@ -504,6 +631,8 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         Args:
             page_name: The name of the page to open, or None for the default page.
         """
+        if self.refuse_if_busy():
+            return
         pref = self.get_preferences_dialog()
         pref.run(page_name)
         self.update_log_level()
@@ -519,19 +648,28 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         5. Shred application settings and quit.
         6. Integration with the Windows Explorer context menu.
 
-        When shred_settings=True, the caller checks if the user confirmed to delete,
-        so return True or False, depending on the user's confirmation.
+        When shred_settings=True, return whether the deletion worker was queued.
 
         Otherwise, return False to remove from idle queue.
         """
+        if self.refuse_if_busy():
+            return False
+        # Resolve the read error before registering a temporary cleaner:
+        # the dialog runs a nested GTK main loop.
+        if options.read_error and (
+                not self._resolve_settings_read_error() or self.refuse_if_busy()):
+            return False
         # create a temporary cleaner object
         backends['_gui'] = Cleaner.create_simple_cleaner(paths)
 
         operations = {'_gui': ['files']}
 
         # If no confirmation is requested, skip the preview.
-        if options.get("delete_confirmation"):
-            self.preview_or_run_operations(False, operations)
+        if self._delete_confirmation_required():
+            if not self.preview_or_run_operations(False, operations):
+                backends.pop('_gui', None)
+                return False
+            preview = self.worker
             # Set the pending flag before the confirmation dialog because
             # the dialog runs a nested GTK main loop in which the preview
             # worker may finish and call worker_done().  If the flag is set
@@ -540,6 +678,12 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             self._gui_cleaner_cleanup_pending = self.worker
             if not self._confirm_delete(False, shred_settings):
                 # User dis-confirmed the deletion.
+                return False
+            if self.worker is preview and self._worker_source is not None:
+                # It would write to the delete log and call worker_done()
+                self._stop_worker()
+            elif self.refuse_if_busy():
+                # A reload or another shred started during the dialog
                 return False
             # User confirmed.  If the preview already finished during the
             # confirmation dialog, worker_done() removed _gui from backends.
@@ -553,8 +697,14 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         # Either confirmation was not required or user approved, so
         # continue with deletion.
-        self.preview_or_run_operations(True, operations)
+        if not self.preview_or_run_operations(True, operations):
+            # Clearing the clipboard can dispatch events that start a worker.
+            if self._worker_source is None:
+                backends.pop('_gui', None)
+            return False
         if shred_settings:
+            # Exiting in worker_done() would skip the caller's config rebuild
+            self._quit_after_worker = True
             return True
 
         if self._auto_exit:
@@ -574,9 +724,13 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         if self.textbuffer is None:
             # textbuffer was destroyed.
             return
+        text = sanitize_surrogates(text)
+        if not __iter and self._text_batch is not None:
+            # One insert per worker step instead of one per line
+            self._text_batch.append((text, tag or None, scroll))
+            return
         if not __iter:
             __iter = self.textbuffer.get_end_iter()
-        text = sanitize_surrogates(text)
         if tag:
             self.textbuffer.insert_with_tags_by_name(__iter, text, tag)
         else:
@@ -585,6 +739,22 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         # through the idle loop, it may only scroll most of the way
         # as seen on Ubuntu 9.04 with Italian and Spanish.
         if scroll:
+            self._queue_scroll()
+
+    def _flush_text_batch(self):
+        """Insert the text of a worker step, one insert per run of a tag"""
+        batch, self._text_batch = self._text_batch, None
+        if not batch or self.textbuffer is None:
+            return
+        for tag, group in itertools.groupby(batch, key=lambda item: item[1]):
+            group = list(group)
+            text = ''.join(item[0] for item in group)
+            end = self.textbuffer.get_end_iter()
+            if tag:
+                self.textbuffer.insert_with_tags_by_name(end, text, tag)
+            else:
+                self.textbuffer.insert(end, text)
+        if any(item[2] for item in batch):
             self._queue_scroll()
 
     def _queue_scroll(self):
@@ -673,6 +843,19 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         """
         return self.run_button.get_sensitive()
 
+    def refuse_if_busy(self):
+        """Tell the user and return True if an operation is running
+
+        Call it after the confirmation dialog: a reload can start during it.
+        """
+        if self.run_button_get_sensitive():
+            return False
+        self.show_infobar(
+            # TRANSLATORS: Error message shown in the infobar when the user
+            # starts an operation while another one is running.
+            _("Wait for the current operation to finish."))
+        return True
+
     def run_operations(self, __widget):
         """Event when the 'delete' toolbar button is clicked."""
         # fixme: should present this dialog after finding operations
@@ -680,7 +863,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         # Disable delete confirmation message.
         # if the option is selected under preference.
 
-        if self._confirm_delete(True):
+        if self._confirm_delete(True) and not self.refuse_if_busy():
             self.preview_or_run_operations(True)
 
     def _filter_operations_for_expert_mode(self, operations, really_delete):
@@ -721,9 +904,12 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         return filtered
 
     def preview_or_run_operations(self, really_delete, operations=None):
-        """Preview operations or run operations (delete files)"""
+        """Queue a preview or deletion worker, returning whether it was queued"""
 
         assert isinstance(really_delete, bool)
+        if self._worker_source is not None:
+            self.refuse_if_busy()
+            return False
         from bleachbit import Worker
         self.start_time = None
         if not operations:
@@ -738,7 +924,12 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                 # the preview or clean button without selecting any cleaner options.
                 _("You must select an operation"),
                 Gtk.MessageType.ERROR)
-            return
+            return False
+        if really_delete and options.read_error:
+            # Backstop for destructive operations that skip the
+            # confirmation dialog, such as wiping empty space.
+            if not self._resolve_settings_read_error():
+                return False
         try:
             self.set_sensitive(False)
             self.textbuffer.set_text("")
@@ -748,17 +939,64 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             if not operations:
                 self.set_sensitive(True)
                 self.progressbar.hide()
-                return
+                return False
             self.worker = Worker.Worker(self, really_delete, operations)
         except Exception:
             logger.exception('Error in Worker()')
-        else:
-            self.start_time = time.time()
-            worker = self.worker.run()
-            GLib.idle_add(worker.__next__)
+            self.set_sensitive(True)
+            self.progressbar.hide()
+            return False
+        self.start_time = time.time()
+        self._worker_run = self.worker.run()
+        self._worker_source = GLib.idle_add(self._step_worker,
+                                            self._worker_run)
+        return True
+
+    def _next_batched(self, worker_run):
+        """Return next(worker_run), with the text it logged inserted at once"""
+        if self._text_batch is not None:
+            return next(worker_run)
+        self._text_batch = []
+        try:
+            return next(worker_run)
+        finally:
+            self._flush_text_batch()
+
+    def _step_worker(self, worker_run):
+        """Run the worker up to its next yield"""
+        try:
+            return self._next_batched(worker_run)
+        except (Exception, KeyboardInterrupt):
+            # PyGObject drops the source after printing the error
+            if worker_run is self._worker_run:
+                self._worker_source = None
+                backends.pop('_gui', None)
+                self._gui_cleaner_cleanup_pending = None
+                self.progressbar.hide()
+                self.set_sensitive(True)
+                if self._refresh_pending:
+                    self._refresh_pending = False
+                    self.cb_refresh_operations()
+            raise
+        finally:
+            # A stop from inside this step, as on Ctrl+C, could not close
+            # the running generator
+            if worker_run is self._worker_run and self._worker_source is None:
+                worker_run.close()
+
+    def _stop_worker(self):
+        """Stop the running worker without letting it finish"""
+        if self._worker_source is None:
+            return
+        GLib.source_remove(self._worker_source)
+        self._worker_source = None
+        if not self._worker_run.gi_running:
+            self._worker_run.close()
 
     def worker_done(self, worker, really_delete):
         """Callback for when Worker is done"""
+        if worker is self.worker:
+            self._worker_source = None
         # Remove the temporary _gui cleaner used for shred-paths and
         # wipe-empty-space operations, so it does not leak into the tree
         # view on the next refresh. For confirmed deletes, keep it through
@@ -777,12 +1015,15 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         # No scroll here: append_text() has queued one, and scrolling
         # before GTK lays out the new text makes it do that twice.
         self.set_sensitive(True)
+        if self._refresh_pending:
+            self._refresh_pending = False
+            self.cb_refresh_operations()
 
         # Close the program after cleaning is completed.
         # if the option is selected under preference.
 
         if really_delete:
-            if options.get("exit_done"):
+            if options.get("exit_done") and not self._quit_after_worker:
                 sys.exit()
 
         # notification for long-running process
@@ -817,6 +1058,11 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         """Callback to refresh the list of cleaners and header bar labels"""
         if getattr(self, '_destroyed', False) or self.in_destruction():
             return False
+        if self._worker_source is not None or self._refresh_holds:
+            # Registration empties backends, which the worker or a toggle
+            # waiting on its warning dialog still reads
+            self._refresh_pending = True
+            return False
         bleachbit.log_startup_time('refresh started')
         # Only the newest registration may advance. A refresh can arrive
         # mid-way, e.g. from Preferences, and two would both fill backends.
@@ -836,8 +1082,15 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                 allow_local = False
             else:
                 self.recognized_cleanerml = True
+            if self._worker_source is not None:
+                # A shred or wipe started inside the dialog's main loop
+                self._refresh_pending = True
+                return False
         # reload cleaners from disk
         self.progressbar.show()
+        # The tree shows stale rows until backends is refilled
+        self.set_sensitive(False)
+        self.stop_button.set_sensitive(False)
         rc = register_cleaners(self.update_progress_bar,
                                self.cb_register_cleaners_done,
                                allow_local=allow_local)
@@ -846,17 +1099,40 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             if generation != self._register_generation:
                 rc.close()
                 return False
-            return next(rc)
+            try:
+                return next(rc)
+            except Exception:
+                if generation == self._register_generation:
+                    self.progressbar.hide()
+                    if self._worker_source is None:
+                        self.set_sensitive(True)
+                raise
 
         GLib.idle_add(pump)
         return False
+
+    @contextlib.contextmanager
+    def hold_refresh(self):
+        """Defer cb_refresh_operations() until the block is done"""
+        self._refresh_holds += 1
+        try:
+            yield
+        finally:
+            self._refresh_holds -= 1
+            if self._refresh_pending and not self._refresh_holds:
+                self._refresh_pending = False
+                self.cb_refresh_operations()
 
     def cb_register_cleaners_done(self):
         """Called from register_cleaners()"""
         bleachbit.log_startup_time('cleaners registered')
         self.progressbar.hide()
+        # A running worker re-enables the window when it is done
+        if self._worker_source is None:
+            self.set_sensitive(True)
         # update tree view
         self.tree_store.refresh_rows()
+        bleachbit.log_startup_time('tree rows refreshed')
         # expand tree view
         self.view.expand_all()
         bleachbit.log_startup_time('tree filled')
@@ -875,12 +1151,15 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         if self.textbuffer is None:
             # window was destroyed before this callback ran
             return False
+        # GDK's redraw ran before this idle, so the tree is on screen
+        bleachbit.log_startup_time('startup messages begin')
         try:
             startup_msgs = get_startup_messages(self._auto_exit)
         except Exception:
             # must not also skip the update check below
             logger.exception('Error getting startup messages')
             startup_msgs = []
+        bleachbit.log_startup_time('startup messages built')
         for (msg, is_error) in startup_msgs:
             self.append_text(msg + '\n', 'error' if is_error else None)
 
@@ -900,16 +1179,17 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         # preview
         if not really_delete:
-            self.preview_or_run_operations(False, operations)
+            if not self.refuse_if_busy():
+                self.preview_or_run_operations(False, operations)
             return
 
         # block cleaning of warning options without expert mode
         if not options.get('expert_mode') and backends[cleaner_id].get_warning(option_id):
-            self.show_infobar(REQUIRES_EXPERT_MODE)
+            self.show_infobar(requires_expert_mode())
             return
 
         # delete
-        if self._confirm_delete(False):
+        if self._confirm_delete(False) and not self.refuse_if_busy():
             self.preview_or_run_operations(True, operations)
             return
 
@@ -950,11 +1230,11 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         # make a menu
         menu = Gtk.Menu()
         menu.connect('hide', lambda widget: widget.detach())
-        preview_item = Gtk.MenuItem(label=PREVIEW_MSG)
+        preview_item = Gtk.MenuItem(label=_('Preview'))
         preview_item.connect('activate', self.cb_run_option,
                              False, cleaner_id, option_id)
         menu.append(preview_item)
-        clean_item = Gtk.MenuItem(label=CLEAN_MSG)
+        clean_item = Gtk.MenuItem(label=_('Clean'))
         clean_item.connect('activate', self.cb_run_option,
                            True, cleaner_id, option_id)
         menu.append(clean_item)
@@ -962,7 +1242,10 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         # Check if this option has a cookie command
         if self._option_has_cookie_command(cleaner_id, option_id):
             menu.append(Gtk.SeparatorMenuItem())
-            cookie_item = Gtk.MenuItem(label=MANAGE_COOKIES_TO_KEEP)
+            # TRANSLATORS: Button in tree view's context menu to open the cookie
+            # manager.
+            # Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
+            cookie_item = Gtk.MenuItem(label=_("Manage cookies to keep\u2026"))
             cookie_item.connect('activate', self.cb_manage_cookies)
             menu.append(cookie_item)
 
@@ -987,13 +1270,17 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             if info == 80:
                 uris = data.get_uris()
                 paths = FileUtilities.uris_to_paths(uris)
-                self.shred_paths(paths)
+                # uris_to_paths() logs the URIs it skipped
+                if paths:
+                    self.shred_paths(paths)
             # GtkTextView installs its own ::drag-data-received handler that
             # calls gtk_drag_finish(FALSE) when the view is not editable. On
             # Wayland that tears down the data offer in addition to the
             # GTK_DEST_DEFAULT_DROP handler, so stop emission and let the
             # default DROP handler finalize the drag exactly once.
-            widget.stop_emission('drag-data-received')
+            # The deprecated stop_emission() warns with its own docstring,
+            # which the -OO Windows build strips, so warnings.warn(None) raises.
+            widget.stop_emission_by_name('drag-data-received')
 
         def setup_widget(widget):
             widget.drag_dest_set(Gtk.DestDefaults.MOTION | Gtk.DestDefaults.HIGHLIGHT | Gtk.DestDefaults.DROP,
@@ -1043,15 +1330,18 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             logger.warning(
                 'ValueError in get_iter() when updating file size for tree path=%s', treepath)
             return
+        # get_value() and set_value() skip building a row object per cell
         for __iter in _iter_rows(model):
-            if model[__iter][2] != option:
+            if model.get_value(__iter, 2) != option:
                 continue
             if option_id == -1:
-                model[__iter][3] = text
+                model.set_value(__iter, 3, text)
             else:
                 for child in _iter_rows(model, __iter):
-                    if model[child][2] == option_id:
-                        model[child][3] = text
+                    if model.get_value(child, 2) == option_id:
+                        model.set_value(child, 3, text)
+            # Cleaner IDs are unique, so no later row can match
+            return
 
     def update_total_size(self, bytes_removed):
         """Callback to update the total size cleaned"""
@@ -1073,7 +1363,10 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             self._reload_app_menu()
 
         # Preview button
-        self.preview_button.set_label(PREVIEW_MSG)
+        # TRANSLATORS: Button label on the headerbar and context menu item
+        # in the treeview.
+        # 'Preview' is a verb.
+        self.preview_button.set_label(_('Preview'))
         self.preview_button.set_tooltip_text(
             # TRANSLATORS: Tooltip for the preview button on the headerbar.
             # 'Preview' is a verb, and 'selected operations' refers to
@@ -1081,14 +1374,19 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             _("Preview files in the selected operations (without deleting any files)"))
 
         # Clean button
-        self.run_button.set_label(CLEAN_MSG)
+        # TRANSLATORS: Button label on the headerbar and context menu item
+        # in the treeview.
+        # 'Clean' is a verb.
+        self.run_button.set_label(_('Clean'))
         self.run_button.set_tooltip_text(
             # TRANSLATORS: Tooltip for the clean button on the headerbar.
             # 'Clean' is a verb, and 'operations' are cleaning options (e.g.,
             #  Firefox - Cache).
             _("Clean files in the selected operations"))
 
-        self.stop_button.set_label(ABORT_BUTTON_LABEL)
+        # TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
+        # 'Abort' is a verb.
+        self.stop_button.set_label(_('Abort'))
         self.stop_button.set_tooltip_text(
             # TRANSLATORS: Tooltip for the abort button on the headerbar,
             # and 'abort' ia a verb.
@@ -1146,6 +1444,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             self.get_screen(),
             css_provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        bleachbit.log_startup_time('headerbar css added')
         self.update_button.get_style_context().add_class('update-available')
         hbar.pack_end(self.update_button)
         self.update_button.set_no_show_all(True)
@@ -1183,6 +1482,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         self.stop_button.set_sensitive(False)
         self.stop_button.connect('clicked', self.cb_stop_operations)
         box.add(self.stop_button)
+        bleachbit.log_startup_time('headerbar buttons built')
 
         hbar.pack_start(box)
 
@@ -1228,23 +1528,71 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         self.menu_button.set_menu_model(builder.get_object('app-menu'))
         self._app_menu_generation = generation
 
+    _TILING_STATES = (Gdk.WindowState.TILED |
+                      Gdk.WindowState.TOP_TILED |
+                      Gdk.WindowState.RIGHT_TILED |
+                      Gdk.WindowState.BOTTOM_TILED |
+                      Gdk.WindowState.LEFT_TILED)
+
+    @staticmethod
+    def _parse_window_state(state):
+        """Return (maximized, fullscreen) for a Gdk.WindowState bitmask"""
+        is_tiled = state & GUI._TILING_STATES != 0
+        fullscreen = (state & Gdk.WindowState.FULLSCREEN != 0) and not is_tiled
+        maximized = state & Gdk.WindowState.MAXIMIZED != 0
+        return maximized, fullscreen
+
     def on_configure_event(self, _widget, _event):
         (x, y) = self.get_position()
         (width, height) = self.get_size()
 
+        window = self.get_window()
+        if window is not None:
+            maximized, fullscreen = self._parse_window_state(
+                window.get_state())
+        else:
+            maximized = False
+            fullscreen = False
+
         # fixup maximized window position:
         # on Windows if a window is maximized on a secondary monitor it is moved off the screen
-        if IS_WINDOWS:
-            window = self.get_window()
-            if window.get_state() & Gdk.WindowState.MAXIMIZED != 0:
-                g = get_window_info(self)
-                if x < g.x or x >= g.x + g.width or y < g.y or y >= g.y + g.height:
-                    logger.debug("Maximized window %s+%s: %s",
-                                 (x, y), (width, height), str(g))
-                    self.move(g.x, g.y)
-                    return True
+        if IS_WINDOWS and maximized:
+            g = get_window_info(self)
+            if x < g.x or x >= g.x + g.width or y < g.y or y >= g.y + g.height:
+                logger.debug("Maximized window %s+%s: %s",
+                             (x, y), (width, height), str(g))
+                self.move(g.x, g.y)
+                return True
 
-        # save window position and size
+        # Keep the normal geometry for when the window is restored.
+        if maximized or fullscreen or self._maximize_pending:
+            return False
+
+        # Only the position: see on_size_allocate() for the size.
+        options.set("window_x", x)
+        options.set("window_y", y)
+        return False
+
+    def on_size_allocate(self, _widget, _allocation):
+        """Save the window size
+
+        With client-side decorations, get_size() subtracts the decoration
+        extents of the previous window state until GTK lays out the window
+        again. After unmaximize, configure-event and idle callbacks can
+        see the size inflated by the shadow width, and no further
+        configure-event follows when the extents are corrected.
+        """
+        self._save_window_geometry()
+
+    def _save_window_geometry(self):
+        window = self.get_window()
+        if window is None or not self._geometry_ready:
+            return False
+        maximized, fullscreen = self._parse_window_state(window.get_state())
+        if maximized or fullscreen or self._maximize_pending:
+            return False
+        (x, y) = self.get_position()
+        (width, height) = self.get_size()
         options.set("window_x", x)
         options.set("window_y", y)
         options.set("window_width", width)
@@ -1260,18 +1608,14 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
           full screen nor maximized.
 
         Because of this issue, we check the tiling state.
-        """
-        tiling_states = (Gdk.WindowState.TILED |
-                         Gdk.WindowState.TOP_TILED |
-                         Gdk.WindowState.RIGHT_TILED |
-                         Gdk.WindowState.BOTTOM_TILED |
-                         Gdk.WindowState.LEFT_TILED)
 
-        is_tiled = event.new_window_state & tiling_states != 0
-        fullscreen = (event.new_window_state &
-                      Gdk.WindowState.FULLSCREEN != 0) and not is_tiled
+        The options saved here restore the state on the next start.
+        on_configure_event() instead reads the live Gdk.Window state,
+        so it is not affected by these reporting quirks.
+        """
+        maximized, fullscreen = self._parse_window_state(
+            event.new_window_state)
         options.set("window_fullscreen", fullscreen)
-        maximized = event.new_window_state & Gdk.WindowState.MAXIMIZED != 0
         options.set("window_maximized", maximized)
         if IS_WINDOWS:
             logger.debug(
@@ -1280,8 +1624,13 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
     def on_delete_event(self, _widget, _event):
         # commit options to disk
+        self._save_window_geometry()
         options.close()
         return False
+
+    def on_destroy(self, _widget):
+        """Stop the running operation so it does not outlive the window"""
+        self._stop_worker()
 
     def on_show(self, _widget):
         """Handle the show event.
@@ -1295,7 +1644,14 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             Windows.splash_thread.join(0)
 
         # restore window position, size and state
+        # GTK allocates the window before this handler runs, so saving
+        # waits until the remembered geometry has been read.
+        self._geometry_ready = False
+        self._maximize_pending = False
+        self._restore_size = None
+        self._restore_size_retried = False
         if not options.get('remember_geometry'):
+            self._geometry_ready = True
             return
         if options.has_option("window_x") and options.has_option("window_y") and \
            options.has_option("window_width") and options.has_option("window_height"):
@@ -1308,23 +1664,53 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
             # only restore position and size if window left corner
             # is within the closest monitor
-            if r.x >= g.x and r.x < g.x + g.width and \
-               r.y >= g.y and r.y < g.y + g.height:
+            if g.x <= r.x < g.x + g.width and \
+               g.y <= r.y < g.y + g.height:
                 logger.debug("closest monitor %s, prior window geometry = %s+%s",
                              str(g), (r.x, r.y), (r.width, r.height))
+                self._restore_size = (r.width, r.height)
                 self.move(r.x, r.y)
                 self.resize(r.width, r.height)
+                self.check_resize()
         if options.get("window_fullscreen"):
             self.fullscreen()
             self.append_text(
                 # TRANSLATORS: Hint shown when starting in fullscreen mode.
                 _("Press F11 to exit fullscreen mode.") + '\n')
         elif options.get("window_maximized"):
-            self.maximize()
+            # maximize() asks the window manager for the restore rectangle
+            # immediately. Defer maximizing to the next idle so the restored
+            # size configure event has already landed.
+            self._maximize_pending = True
+            self._maximize_deadline = time.monotonic() + 0.5
+            GLib.idle_add(self._maximize_after_restore)
+        self._geometry_ready = True
 
         # Apply Windows 10 theme if on Windows and enabled
         if IS_WINDOWS:
             self.set_windows10_theme()
+
+    def _maximize_after_restore(self):
+        """Maximize once the restored size has been applied.
+
+        The map-time state event clears the saved maximized flag before
+        this runs, so the flag must not be read again here.
+        """
+        if self.get_window() is None:
+            self._maximize_pending = False
+            return False
+        self.check_resize()
+        if self._restore_size is not None and self.get_size() != self._restore_size:
+            if not self._restore_size_retried:
+                self._restore_size_retried = True
+                self.resize(*self._restore_size)
+                self.check_resize()
+            if (self.get_size() != self._restore_size and
+                    time.monotonic() < self._maximize_deadline):
+                return True
+        self._maximize_pending = False
+        self.maximize()
+        return False
 
     def check_orphaned_wipe_files(self):
         """Check for orphaned wipe files and offer to delete them.
@@ -1374,30 +1760,97 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             self.shred_paths(orphaned_files)
         return False
 
+    def check_appdata_permissions(self):
+        """Check for broken %APPDATA%\\BleachBit permissions and offer to fix them."""
+        # pylint: disable-next=possibly-used-before-assignment
+        if not IS_WINDOWS or not Windows.shell.IsUserAnAdmin():
+            return False
+
+        def _worker():
+            try:
+                has_broken_acl = Windows.has_broken_appdata_acl()
+            except Exception:
+                logger.exception(
+                    'Error checking configuration folder permissions')
+                return
+            if has_broken_acl:
+                GLib.idle_add(self._prompt_appdata_permissions)
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return False
+
+    def _prompt_appdata_permissions(self):
+        """Ask whether to repair %APPDATA%\\BleachBit permissions, on the main thread."""
+        if self.textbuffer is None:
+            # window was destroyed while the check was running
+            return False
+
+        # TRANSLATORS: This message is shown on Windows when the configuration
+        # folder (%APPDATA%\BleachBit) has broken file permissions that prevent
+        # non-administrator processes from accessing it. %s is the folder path.
+        msg = _("BleachBit detected a permissions issue with its configuration "
+                "folder (%s). Would you like to repair it?") % bleachbit.options_dir
+
+        # TRANSLATORS: Title of confirmation dialog for repairing folder permissions.
+        title = _("Confirm")
+        resp = GuiBasic.message_dialog(self,
+                                       msg,
+                                       Gtk.MessageType.WARNING,
+                                       Gtk.ButtonsType.YES_NO,
+                                       title)
+
+        if resp == Gtk.ResponseType.YES:
+            repaired = False
+            try:
+                # pylint: disable-next=possibly-used-before-assignment
+                Windows.fix_appdata_acl()
+                # The reset is a no-op if the parent folder's ACL is
+                # itself broken, so verify instead of assuming success.
+                repaired = not Windows.has_broken_appdata_acl()
+            except Exception:
+                logger.exception(
+                    'Error repairing permissions for %s', bleachbit.options_dir)
+            if repaired:
+                self.append_text(
+                    # TRANSLATORS: Message shown in the log after repairing
+                    # folder permissions. %s is the folder path.
+                    _("Repaired permissions for %s.") % bleachbit.options_dir + '\n')
+            else:
+                self.append_text(
+                    # TRANSLATORS: Message shown in the log when repairing
+                    # folder permissions did not fully succeed. %s is the
+                    # folder path.
+                    _("Could not fully repair permissions for %s.")
+                    % bleachbit.options_dir + '\n')
+        return False
+
     @threaded
     def check_online_updates(self):
         """Check for software updates in background"""
         # TRANSLATORS: Error message shown when checking for updates fails.
         # %s is the error details.
         log_msg = _("Error when checking for updates: %s")
+        updates = None
         try:
             from bleachbit import Update
-        except ImportError as e:
-            logger.error(log_msg, e)
-            return
-        try:
             updates = Update.check_updates(options.get('check_beta'),
                                            options.get('update_winapp2'),
                                            self.append_text,
                                            lambda: GLib.idle_add(self.cb_refresh_operations))
-
+        except ImportError as e:
+            logger.error(log_msg, e)
         except Exception as e:
             logger.exception(log_msg, e)
-        else:
+        if updates is not None:
             self._available_updates = updates
 
             def update_button_state():
-                if updates:
+                if updates and self.textbuffer is not None:
                     self.update_button.show()
-                    self.set_sensitive(True)
             GLib.idle_add(update_button_state)
+        else:
+            # The online update check failed, so fall back to the
+            # offline outdated-build notice.
+            notice = SystemInformation.get_outdated_build_notice()
+            if notice:
+                GLib.idle_add(self.append_text, notice + '\n')

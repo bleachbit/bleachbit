@@ -33,7 +33,7 @@ import types
 import warnings
 
 from bleachbit import FileUtilities, IS_WINDOWS
-from bleachbit.Constant import CLEAN_FILE_LABEL
+from bleachbit.Constant import clean_file_label
 from bleachbit.Language import get_text as _
 
 if IS_WINDOWS:
@@ -62,10 +62,11 @@ class Delete:
     """Delete a single file or directory.  Obey the user
     preference regarding shredding."""
 
-    def __init__(self, path, shred=False):
+    def __init__(self, path, shred=False, top=None):
         """Create a Delete instance to delete 'path'"""
         self.path = path
         self.shred = shred
+        self.top = top
 
     def __str__(self):
         return f'Command to {"shred" if self.shred else "delete"} {self.path}'
@@ -75,19 +76,22 @@ class Delete:
         if FileUtilities.whitelisted(self.path):
             yield ret_keep_list(self.path)
             return
-        try:
-            size = FileUtilities.getsize(self.path)
-        except PermissionError:
-            size = None
-        except Exception as e:
-            # Handle Windows-specific pywintypes.error
-            # pywintypes.error: (5, 'FindFirstFileW', 'Access is denied.')
-            # Use a truthy check rather than hasattr(): on Windows every
-            # OSError carries a winerror attribute, sometimes None.
-            if getattr(e, 'winerror', None):
+        # A directory scan on Windows already read the size
+        size = getattr(self.path, 'scan_size', None)
+        if size is None:
+            try:
+                size = FileUtilities.getsize(self.path)
+            except PermissionError:
                 size = None
-            else:
-                raise
+            except Exception as e:
+                # Handle Windows-specific pywintypes.error
+                # pywintypes.error: (5, 'FindFirstFileW', 'Access is denied.')
+                # Use a truthy check rather than hasattr(): on Windows every
+                # OSError carries a winerror attribute, sometimes None.
+                if getattr(e, 'winerror', None):
+                    size = None
+                else:
+                    raise
         ret = {
             # TRANSLATORS: Label in the log indicating a path will be deleted
             # (for previews) or was actually deleted (clean mode).
@@ -98,7 +102,8 @@ class Delete:
             'size': size}
         if really_delete:
             try:
-                deleted = FileUtilities.delete(self.path, self.shred)
+                deleted = FileUtilities.delete(
+                    self.path, self.shred, top=self.top)
             # pylint: disable-next=possibly-used-before-assignment
             except WindowsError as e:
                 # WindowsError: [Error 32] The process cannot access the file because it is being
@@ -108,17 +113,55 @@ class Delete:
                     raise
 
                 # pylint: disable-next=possibly-used-before-assignment
-                bleachbit.Windows.delete_locked_file(self.path)
+                if not bleachbit.Windows.reboot_delete_allowed(self.path):
+                    # Another user could redirect the path with a junction
+                    # before SYSTEM deletes it at boot. Expected for system
+                    # files in use, so not a warning.
+                    logger.debug(
+                        'Locked file outside the user profile or in a low '
+                        'trust folder was not marked for deletion at reboot: '
+                        '%s', self.path)
+                    ret['label'] = _('Skip')
+                    if bleachbit.Windows.untrusted_chain(self.path):
+                        ret['message'] = _(
+                            # TRANSLATORS: Log entry below a skipped file on
+                            # Windows. Sandboxed programs run with restricted
+                            # permissions. "It" refers to the file. Marking it
+                            # for deletion means scheduling Windows to delete
+                            # it the next time the computer starts.
+                            'The file is in use. Sandboxed programs can write '
+                            'to its folder, so it was not marked for deletion '
+                            'at reboot.')
+                    else:
+                        ret['message'] = _(
+                            # TRANSLATORS: Log entry below a skipped file.
+                            # The user profile is the current user's home
+                            # directory on Windows, e.g. C:\Users\Alex.
+                            # Marking a file for deletion means scheduling
+                            # Windows to delete it at the next restart.
+                            'The file is in use. It is outside your user '
+                            'profile, so it was not marked for deletion at '
+                            'reboot.')
+                    ret['n_deleted'] = 0
+                    ret['size'] = 0
+                    yield ret
+                    return
 
-                if self.shred:
+                # Like delete(), use the \\?\ path so long paths work
+                bleachbit.Windows.delete_locked_file(
+                    FileUtilities.extended_path(self.path))
+
+                # delete() also shreds when the global option is on
+                from bleachbit.Options import options
+                if self.shred or options.get('shred'):
                     warnings.warn(
                         # TRANSLATORS: Warning message shown in the progress log.
                         _('At least one file was locked by another process, '
                           'so its contents could not be overwritten. '
                           'It will be marked for deletion upon system reboot.'))
-                    # TRANSLATORS: Label in the log when the file will be deleted
-                    # when the system reboots. 'Mark' is a verb.
-                    ret['label'] = _('Mark for deletion')
+                # TRANSLATORS: Label in the log when the file will be deleted
+                # when the system reboots. 'Mark' is a verb.
+                ret['label'] = _('Mark for deletion')
             else:
                 if not deleted:
                     ret['n_deleted'] = 0
@@ -126,11 +169,57 @@ class Delete:
         yield ret
 
 
+class DeleteRecycleBinMetadata(Delete):
+
+    """Delete a recycle-bin record only after its payload has disappeared."""
+
+    def __init__(self, path, payload):
+        super().__init__(path)
+        self.payload = payload
+
+    def execute(self, really_delete):
+        if FileUtilities.whitelisted(self.payload):
+            yield ret_keep_list(self.path)
+            return
+        if really_delete:
+            try:
+                os.lstat(FileUtilities.extended_path(self.payload))
+            except FileNotFoundError:
+                pass
+            else:
+                # This also preserves restore information for kept descendants
+                # and for payloads whose deletion failed or awaits a reboot.
+                return
+        try:
+            os.lstat(FileUtilities.extended_path(self.path))
+        except FileNotFoundError:
+            return
+        yield from super().execute(really_delete)
+
+
+class Fail:
+
+    """Report an action that cannot run, so the Worker counts an error"""
+
+    def __init__(self, message):
+        self.message = message
+
+    def __str__(self):
+        return self.message
+
+    # pylint: disable-next=unused-argument
+    def execute(self, really_delete):
+        """Raise in both preview and clean mode"""
+        raise RuntimeError(self.message)
+        # pylint: disable-next=unreachable
+        yield  # a generator like the other commands
+
+
 class Function:
 
     """Execute a simple Python function"""
 
-    def __init__(self, path, func, label, preview_func=None):
+    def __init__(self, path, func, label, preview_func=None, top=None):
         """Initialize a Function command
 
         Parameters:
@@ -144,6 +233,7 @@ class Function:
         """
         self.path = path
         self.func = func
+        self.top = top
         self.label = label
         self.preview_func = preview_func
         assert isinstance(path, (str, type(None)))
@@ -205,9 +295,13 @@ class Function:
                         f'Attempting to run file function {self.func.__name__} on directory {self.path}')
                 # Function takes a path.  We check the size.
                 oldsize = FileUtilities.getsize(self.path)
-
+                if self.top is not None:
+                    # func opens the path by name
+                    FileUtilities.check_below(self.top, self.path)
+                path, dir_fd = FileUtilities.stable_path_below(
+                    self.top, self.path)
                 try:
-                    self.func(self.path)
+                    self.func(path)
                 except sqlite3.DatabaseError as e:
                     # Firefox version 140 added a collation sequence that
                     # cannot be vacuumed.
@@ -216,6 +310,9 @@ class Function:
                         logger.debug(str(e))
                         return
                     raise
+                finally:
+                    if dir_fd is not None:
+                        os.close(dir_fd)
                 try:
                     newsize = FileUtilities.getsize(self.path)
                 except OSError as e:
@@ -232,7 +329,7 @@ class ConfigFile:
 
     """Base for commands that shrink a configuration file in place"""
 
-    def _clean(self):
+    def _clean(self, path):
         """Rewrite the file without the targeted content"""
         raise NotImplementedError
 
@@ -244,14 +341,23 @@ class ConfigFile:
             return
 
         ret = {
-            'label': CLEAN_FILE_LABEL,
+            'label': clean_file_label(),
             'n_deleted': 0,
             'n_special': 1,
             'path': self.path,
             'size': None}
         if really_delete:
             oldsize = FileUtilities.getsize(self.path)
-            self._clean()
+            if self.top is not None:
+                # _clean() opens the path by name
+                FileUtilities.check_below(self.top, self.path)
+            path, dir_fd = FileUtilities.stable_path_below(
+                self.top, self.path)
+            try:
+                self._clean(path)
+            finally:
+                if dir_fd is not None:
+                    os.close(dir_fd)
             newsize = FileUtilities.getsize(self.path)
             ret['size'] = oldsize - newsize
         yield ret
@@ -261,42 +367,44 @@ class Ini(ConfigFile):
 
     """Remove sections or parameters from a .ini file"""
 
-    def __init__(self, path, section, parameter):
+    def __init__(self, path, section, parameter, top=None):
         """Create the instance"""
         self.path = path
         self.section = section
         self.parameter = parameter
+        self.top = top
 
     def __str__(self):
         return f'Command to clean .ini path={self.path}, section={self.section}, parameter={self.parameter} '
 
-    def _clean(self):
-        FileUtilities.clean_ini(self.path, self.section, self.parameter)
+    def _clean(self, path):
+        FileUtilities.clean_ini(path, self.section, self.parameter)
 
 
 class Json(ConfigFile):
 
     """Remove a key from a JSON configuration file"""
 
-    def __init__(self, path, address):
+    def __init__(self, path, address, top=None):
         """Create the instance"""
         self.path = path
         self.address = address
+        self.top = top
 
     def __str__(self):
         return f'Command to clean JSON file, path={self.path}, address={self.address} '
 
-    def _clean(self):
-        FileUtilities.clean_json(self.path, self.address)
+    def _clean(self, path):
+        FileUtilities.clean_json(path, self.address)
 
 
 class Shred(Delete):
 
     """Shred a single file"""
 
-    def __init__(self, path):
+    def __init__(self, path, top=None):
         """Create an instance to shred 'path'"""
-        Delete.__init__(self, path, shred=True)
+        Delete.__init__(self, path, shred=True, top=top)
 
     def __str__(self):
         return f'Command to shred {self.path}'
@@ -324,7 +432,7 @@ class Truncate(Delete):
             'path': self.path,
             'size': FileUtilities.getsize(self.path)}
         if really_delete:
-            FileUtilities.truncate_file(self.path)
+            FileUtilities.truncate_file(self.path, top=self.top)
         yield ret
 
 

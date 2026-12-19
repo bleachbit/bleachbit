@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1
 
-FROM debian:trixie
+FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=en_US.UTF-8
@@ -10,9 +10,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         binutils \
         ca-certificates \
+        dbus-daemon \
         desktop-file-utils \
         file \
         gettext \
+        git \
         gir1.2-gtk-3.0 \
         gobject-introspection \
         libfuse2 \
@@ -26,6 +28,7 @@ RUN apt-get update \
         python3-requests \
         python3-setuptools \
         wget \
+        xvfb \
     && rm -rf /var/lib/apt/lists/*
 
 RUN sed -i 's/# \(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen \
