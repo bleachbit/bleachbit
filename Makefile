@@ -54,6 +54,12 @@ PYFLAKES ?= $(or $(shell command -v pyflakes3 2>/dev/null),\
                  $(shell command -v pyflakes 2>/dev/null),\
                  $(PYTHON_CMD) -m pyflakes)
 
+# First-party Python files for lint and formatting. Recurse so nested
+# packages such as bleachbit/GUIwx are covered, but exclude vendored
+# bleachbit/markovify. Discover them in the recipe shell to avoid expanding
+# the list repeatedly into a Windows shell command line.
+PYTHON_FILES = $$(find . -maxdepth 1 -type f -name '*.py'; find bleachbit scripts tests windows -type f -name '*.py' ! -path 'bleachbit/markovify/*')
+
 # Arguments forwarded to scripts/install-deps.sh, such as --venv
 INSTALL_DEPS_ARGS ?=
 
@@ -62,7 +68,7 @@ INSTALL_DEPS_ARGS ?=
 # MSYS make does not inherit OS, hence uname.
 UNAME_S := $(shell uname -s 2>/dev/null)
 ifneq (,$(filter MSYS% MINGW% CYGWIN%,$(UNAME_S)))
-PYLINT_ARGS ?= --ignored-modules=bleachbit.GtkShim,certifi,fcntl,gi,gi.repository,PIL,plyer,pwd,py2exe,pywinauto,win32com.shell
+PYLINT_ARGS ?= --ignored-modules=bleachbit.GtkShim,certifi,fcntl,gi,gi.repository,PIL,plyer,pwd,py2exe,pywinauto,win32com.shell,wx
 else
 PYLINT_ARGS ?=
 endif
@@ -193,21 +199,21 @@ lint:
 	fi; \
 	pyflakes_pid=; \
 	if $(PYFLAKES) --version >/dev/null 2>&1; then \
-		$(PYFLAKES) {.,bleachbit,tests,windows}/*py > all.pyflakes.log 2>&1 & \
+		$(PYFLAKES) $(PYTHON_FILES) > all.pyflakes.log 2>&1 & \
 		pyflakes_pid=$$!; \
 	else \
 		echo "WARNING: Missing pyflakes. APT users, try: sudo apt install pyflakes3"; \
 	fi; \
 	pylint_pid=; \
 	if command -v pylint >/dev/null 2>&1; then \
-		pylint -j 0 $(PYLINT_ARGS) {.,bleachbit,tests,windows}/*py > all.pylint.log 2>&1 & \
+		pylint -j 0 $(PYLINT_ARGS) $(PYTHON_FILES) > all.pylint.log 2>&1 & \
 		pylint_pid=$$!; \
 	else \
 		echo "WARNING: Missing pylint. APT users, try: sudo apt install pylint"; \
 	fi; \
 	autopep8_pid=; \
 	if command -v autopep8 >/dev/null 2>&1; then \
-		autopep8 --diff --exit-code {.,bleachbit,tests,windows}/*py > all.autopep8.log 2>&1 & \
+		autopep8 --diff --exit-code $(PYTHON_FILES) > all.autopep8.log 2>&1 & \
 		autopep8_pid=$$!; \
 	else \
 		echo "WARNING: Missing autopep8. APT users, try: sudo apt install python3-autopep8"; \
@@ -281,13 +287,13 @@ tests-with-sudo:
 pretty:
 	@if command -v autopep8 >/dev/null 2>&1; then \
 		echo "Running autopep* on .py files"; \
-		autopep8 -i {.,bleachbit,tests,windows}/*py; \
+		autopep8 -i $(PYTHON_FILES); \
 	else \
 		echo "WARNING: Missing autopep8. APT users, try: sudo apt install python3-autopep8"; \
 	fi
 	@if command -v dos2unix >/dev/null 2>&1; then \
 		echo "Running dos2unix on .py files"; \
-		dos2unix {.,bleachbit,tests,windows}/*py; \
+		dos2unix $(PYTHON_FILES); \
 	else \
 		echo "WARNING: Missing dos2unix. APT users, try: sudo apt install dos2unix"; \
 	fi

@@ -3,8 +3,8 @@
 # Modules are CamelCase by convention: Action.py, CLI.py, GuiWindow.py.
 module-naming-style=any
 
-# pywin32 and the Windows-only extras do not install on Linux, and gi resolves
-# its members at run time. PIL and pywinauto are used only by
+# pywin32 and the Windows-only extras do not install on Linux, wx is optional,
+# and gi resolves its members at run time. PIL and pywinauto are used only by
 # tests/nsis_automation.py and are absent from the lint environments.
 # Ignoring also disables member checking, so the Windows job narrows this list.
 # See PYLINT_ARGS in the Makefile.
@@ -33,7 +33,8 @@ ignored-modules=gi,
                 win32security,
                 win32service,
                 win32serviceutil,
-                winioctlcon
+                winioctlcon,
+                wx
 
 # pylint imports and checks these where they install, which is Windows only.
 extension-pkg-allow-list=gi,

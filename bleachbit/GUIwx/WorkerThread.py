@@ -26,6 +26,8 @@ The interface that :class:`bleachbit.Worker.Worker` expects on its
 arbitrary target object on the main thread.
 """
 
+# pylint: disable=duplicate-code
+
 import logging
 import threading
 
