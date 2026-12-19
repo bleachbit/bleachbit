@@ -13,6 +13,7 @@ Test case for module Unix
 
 from unittest import mock
 import os
+import posixpath
 import random
 import re
 import subprocess
@@ -22,7 +23,7 @@ from xml.dom.minidom import parseString
 
 from tests import common
 from bleachbit import General, logger
-from bleachbit.FileUtilities import children_in_directory, exe_exists, getsize
+from bleachbit.FileUtilities import children_in_directory, exe_exists, getsize, pin_top
 from bleachbit.VFS import ListVFS
 from bleachbit.Unix import (
     _is_broken_xdg_desktop_application,
@@ -44,6 +45,7 @@ from bleachbit.Unix import (
     get_trash_paths,
     is_broken_xdg_desktop,
     is_unix_display_protocol_wayland,
+    is_unregistered_mime,
     journald_clean,
     JOURNALD_REGEX,
     orphaned_framework_versions,
@@ -115,6 +117,30 @@ class UnixTestCase(common.BleachbitTestCase):
                 mock.patch('bleachbit.Unix.subprocess.check_output', return_value=output):
             self.assertEqual(apt_autoclean(), 272000)
 
+        # sizes under 10,000 bytes have no unit prefix, just 'B'
+        output = 'Del curl 8.18.0-1ubuntu2.2 [1234 B]'
+        with mock.patch('bleachbit.Unix.FileUtilities.exe_exists', return_value=True), \
+                mock.patch('bleachbit.Unix.subprocess.check_output', return_value=output):
+            self.assertEqual(apt_autoclean(), 1234)
+
+        # unconvertible units like ZB are skipped instead of raising
+        output = 'Del curl 8.18.0-1ubuntu2.2 [1.0 ZB]'
+        with mock.patch('bleachbit.Unix.FileUtilities.exe_exists', return_value=True), \
+                mock.patch('bleachbit.Unix.subprocess.check_output', return_value=output):
+            self.assertEqual(apt_autoclean(), 0)
+
+    def test_apt_autoremove_mock(self):
+        """Unit test for apt_autoremove() parsing of the freed space line"""
+        for (size, expected) in (('1234 B', 1234),
+                                 ('44.0 kB', 44000),
+                                 ('74.7MB', 74700000),
+                                 ('1.5 PB', 1500000000000000),
+                                 ('1.0 ZB', 0)):
+            output = f'After this operation, {size} disk space will be freed.'
+            with mock.patch('bleachbit.Unix.FileUtilities.exe_exists', return_value=True), \
+                    mock.patch('bleachbit.Unix.subprocess.check_output', return_value=output):
+                self.assertEqual(apt_autoremove(), expected)
+
     @common.skipIfWindows
     def test_find_available_locales(self):
         """Unit test for method find_available_locales()"""
@@ -134,6 +160,12 @@ class UnixTestCase(common.BleachbitTestCase):
             self.assertEqual(locales, mock_locales)
             mock_run_external.assert_called_once_with(
                 [General.resolve_exe('locale'), '-a'])
+
+    def test_find_available_locales_missing_utility(self):
+        """find_available_locales() without a locale binary (musl)"""
+        with mock.patch('bleachbit.Unix.General.run_external',
+                        side_effect=FileNotFoundError(2, 'No such file', 'locale')):
+            self.assertEqual(find_available_locales(), [])
 
     @mock.patch('locale.getlocale')
     @mock.patch('bleachbit.Unix.find_available_locales')
@@ -256,16 +288,21 @@ class UnixTestCase(common.BleachbitTestCase):
     def test_get_globs_size_vanished(self):
         """get_globs_size() skips a file that vanishes between glob and getsize"""
         real_fn = self.write_file('globs-size-real', contents=b'0123456789')
-        expected = getsize(real_fn)
-        self.assertGreater(expected, 0)
         pattern = os.path.join(self.tempdir, 'globs-size-*')
-        self.assertEqual(expected, get_globs_size([pattern]))
 
-        # A file listed by the glob but gone by the time it is measured
-        ghost_fn = os.path.join(self.tempdir, 'globs-size-ghost')
-        with mock.patch('bleachbit.Unix.glob.iglob',
-                        return_value=iter([real_fn, ghost_fn])):
-            self.assertEqual(expected, get_globs_size([pattern]))
+        # Some file systems, such as wslfs, report no allocated blocks
+        def getsize_real_10(path):
+            return 10 if path == real_fn else getsize(path)
+
+        with mock.patch('bleachbit.Unix.FileUtilities.getsize',
+                        side_effect=getsize_real_10):
+            self.assertEqual(10, get_globs_size([pattern]))
+
+            # A file listed by the glob but gone by the time it is measured
+            ghost_fn = os.path.join(self.tempdir, 'globs-size-ghost')
+            with mock.patch('bleachbit.Unix.glob.iglob',
+                            return_value=iter([real_fn, ghost_fn])):
+                self.assertEqual(10, get_globs_size([pattern]))
 
         # Other errors must still propagate
         with mock.patch('bleachbit.Unix.FileUtilities.getsize',
@@ -334,6 +371,12 @@ class UnixTestCase(common.BleachbitTestCase):
                 result, msg=f"Expected is_broken_xdg_desktop({filename}) to return True, but got {result}")
             mock_logger.assert_called()
             mock_logger.reset_mock()
+
+    def test_is_unregistered_mime_without_gio(self):
+        """is_unregistered_mime() when GtkShim has no Gio (no display)"""
+        with mock.patch('bleachbit.GtkShim.Gio', None, create=True):
+            self.assertFalse(is_unregistered_mime(
+                'application/x-bleachbit-test'))
 
     def test_is_broken_xdg_desktop_wine(self):
         """Unit test for certain Wine .desktop file
@@ -413,11 +456,11 @@ PrefersNonDefaultGPU=false""")
 
     @common.skipIfWindows
     def test_get_trash_paths(self):
-        """Unit test for get_trash_paths()"""
+        """Check live trash paths without following the returned symlinks"""
         seen = []
         for p in get_trash_paths():
             seen.append(p)
-            self.assertExists(p.path)
+            self.assertLExists(p.path)
         self.assertEqual(len(seen), len(
             set(p.path for p in seen)), "Duplicate trash paths found")
 
@@ -447,12 +490,149 @@ PrefersNonDefaultGPU=false""")
             return real_expanduser(p)
 
         with mock.patch('os.path.expanduser', side_effect=fake_expanduser):
-            paths = [p.path for p in get_trash_paths()]
+            cmds = list(get_trash_paths())
 
+        paths = [p.path for p in cmds]
         self.assertIn(file_path, paths)
         self.assertIn(
             sub_dir, paths,
             'the emptied folder itself must also be yielded for deletion')
+        # deleted relative to the trash, so a swapped-in link is not followed
+        for cmd in cmds:
+            if cmd.path in (file_path, sub_dir):
+                self.assertEqual(cmd.top, trash_dir)
+
+    @common.skipIfWindows
+    def test_get_trash_paths_refuses_links_and_foreign_dirs(self):
+        """get_trash_paths() skips snap and mount trash the spec disallows"""
+        uid = os.getuid()
+
+        def make(path):
+            self.mkdir(os.path.dirname(path))
+            return self.write_file(path)
+
+        home = self.mkdtemp(prefix='bleachbit-test-trash-home')
+        victim = self.mkdtemp(prefix='bleachbit-test-trash-victim')
+        make(os.path.join(victim, 'files', 'victim.txt'))
+        snap_file = make(os.path.join(
+            home, 'snap', 'app', '1', '.local', 'share', 'Trash', 'files', 'snap.txt'))
+        evil_trash = self.mkdir(os.path.join(
+            home, 'snap', 'evil', '1', '.local', 'share', 'Trash'))
+        os.symlink(os.path.join(victim, 'files'),
+                   os.path.join(evil_trash, 'files'))
+
+        linked = self.mkdtemp(prefix='bleachbit-test-trash-linked')
+        os.symlink(victim, os.path.join(linked, f'.Trash-{uid}'))
+        linked_files = self.mkdtemp(prefix='bleachbit-test-trash-linked-files')
+        self.mkdir(os.path.join(linked_files, f'.Trash-{uid}'))
+        os.symlink(os.path.join(victim, 'files'),
+                   os.path.join(linked_files, f'.Trash-{uid}', 'files'))
+        no_sticky = self.mkdtemp(prefix='bleachbit-test-trash-no-sticky')
+        make(os.path.join(no_sticky, '.Trash', str(uid), 'files', 'x.txt'))
+        sticky = self.mkdtemp(prefix='bleachbit-test-trash-sticky')
+        sticky_file = make(os.path.join(
+            sticky, '.Trash', str(uid), 'files', 'y.txt'))
+        os.chmod(os.path.join(sticky, '.Trash'), 0o1700)
+        good = self.mkdtemp(prefix='bleachbit-test-trash-good')
+        good_file = make(os.path.join(good, f'.Trash-{uid}', 'files', 'z.txt'))
+        foreign = self.mkdtemp(prefix='bleachbit-test-trash-foreign')
+        make(os.path.join(foreign, f'.Trash-{uid}', 'files', 'f.txt'))
+        foreign_trash = os.path.join(foreign, f'.Trash-{uid}')
+
+        real_lstat = os.lstat
+
+        def fake_lstat(path, *args, **kwargs):
+            st = real_lstat(path, *args, **kwargs)
+            if path == foreign_trash:
+                return mock.Mock(st_mode=st.st_mode, st_uid=uid + 1)
+            return st
+
+        mount_points = [linked, linked_files, no_sticky, sticky, good, foreign]
+        with mock.patch('os.path.expanduser',
+                        side_effect=lambda p: p.replace('~', home, 1)), \
+                mock.patch.dict(os.environ, {'XDG_DATA_HOME': os.path.join(home, 'data')}), \
+                mock.patch('bleachbit.Unix.get_mount_points', return_value=mount_points), \
+                mock.patch('os.lstat', side_effect=fake_lstat):
+            found = {cmd.path: cmd.top for cmd in get_trash_paths()}
+
+        self.assertEqual(found, {
+            snap_file: os.path.join(home, 'snap'),
+            sticky_file: sticky,
+            good_file: good,
+        })
+
+    @common.skipIfWindows
+    def test_get_trash_paths_snap_link(self):
+        """get_trash_paths() follows the user's own link at ~/snap, root not"""
+        home = self.mkdtemp(prefix='bleachbit-test-trash-home')
+        real_snap = self.mkdtemp(prefix='bleachbit-test-trash-snap')
+        os.symlink(real_snap, os.path.join(home, 'snap'))
+        trash = os.path.join(real_snap, 'app', '1', '.local', 'share', 'Trash')
+        self.mkdir(os.path.join(trash, 'files'))
+        self.write_file(os.path.join(trash, 'files', 'a.txt'))
+        snap_dir = os.path.join(home, 'snap')
+        with mock.patch('os.path.expanduser',
+                        side_effect=lambda p: p.replace('~', home, 1)), \
+                mock.patch.dict(os.environ, {'XDG_DATA_HOME': os.path.join(home, 'data')}), \
+                mock.patch('bleachbit.Unix.get_mount_points', return_value=[]):
+            found = {cmd.path: cmd.top for cmd in get_trash_paths()}
+            with mock.patch('os.geteuid', return_value=0):
+                found_root = list(get_trash_paths())
+        self.assertEqual(found, {
+            os.path.join(snap_dir, 'app', '1', '.local', 'share', 'Trash',
+                         'files', 'a.txt'): snap_dir})
+        self.assertEqual(found_root, [])
+
+    @common.skipIfWindows
+    def test_get_trash_paths_home_trash_links(self):
+        """get_trash_paths() follows a linked home trash but no link in it"""
+        home = self.mkdtemp(prefix='bleachbit-test-trash-home')
+        data = self.mkdir(os.path.join(home, 'data'))
+        real_trash = self.mkdtemp(prefix='bleachbit-test-trash-real')
+        victim = self.mkdtemp(prefix='bleachbit-test-trash-victim')
+        self.write_file(os.path.join(victim, 'victim.txt'))
+        home_trash = os.path.join(data, 'Trash')
+        os.symlink(real_trash, home_trash)
+        self.mkdir(os.path.join(real_trash, 'files', 'dir'))
+        os.symlink(victim, os.path.join(real_trash, 'info'))
+        fallback_trash = os.path.join(home, '.local', 'share', 'Trash')
+        self.mkdir(os.path.join(fallback_trash, 'files'))
+        expected = {
+            self.write_file(os.path.join(home_trash, 'files', 'a.txt')): home_trash,
+            self.write_file(os.path.join(home_trash, 'files', 'dir', 'b.txt')): home_trash,
+            os.path.join(home_trash, 'files', 'dir'): home_trash,
+            self.write_file(os.path.join(fallback_trash, 'files', 'c.txt')): fallback_trash,
+        }
+
+        with mock.patch('os.path.expanduser',
+                        side_effect=lambda p: p.replace('~', home, 1)), \
+                mock.patch.dict(os.environ, {'XDG_DATA_HOME': data}), \
+                mock.patch('bleachbit.Unix.get_mount_points', return_value=[]):
+            found = {cmd.path: cmd.top for cmd in get_trash_paths()}
+
+        self.assertEqual(found, expected)
+
+    @common.skipIfWindows
+    def test_get_trash_paths_home_trash_link_root(self):
+        """get_trash_paths() as root follows no link at the home trash"""
+        home = self.mkdtemp(prefix='bleachbit-test-trash-home')
+        data = self.mkdir(os.path.join(home, 'data'))
+        victim = self.mkdtemp(prefix='bleachbit-test-trash-victim')
+        self.mkdir(os.path.join(victim, 'files'))
+        self.write_file(os.path.join(victim, 'files', 'victim.txt'))
+        os.symlink(victim, os.path.join(data, 'Trash'))
+        fallback_trash = os.path.join(home, '.local', 'share', 'Trash')
+        self.mkdir(os.path.join(fallback_trash, 'files'))
+        kept = self.write_file(os.path.join(fallback_trash, 'files', 'c.txt'))
+
+        with mock.patch('os.path.expanduser',
+                        side_effect=lambda p: p.replace('~', home, 1)), \
+                mock.patch.dict(os.environ, {'XDG_DATA_HOME': data}), \
+                mock.patch('bleachbit.Unix.get_mount_points', return_value=[]), \
+                mock.patch('os.geteuid', return_value=0):
+            found = {cmd.path: cmd.top for cmd in get_trash_paths()}
+
+        self.assertEqual(found, {kept: fallback_trash})
 
     @common.skipIfWindows
     def test_desktop_valid_exe(self):
@@ -525,6 +705,18 @@ PrefersNonDefaultGPU=false""")
         self.assertFalse(result)
 
     @mock.patch('bleachbit.FileUtilities.exe_exists')
+    def test_desktop_env_options(self, mock_exe_exists):
+        """env options are not taken for a missing command"""
+        mock_exe_exists.side_effect = lambda exe: exe == 'env'
+        for exec_val in ('env -u GTK_IM_MODULE firefox %u',
+                         'env -i PATH=/usr/bin firefox',
+                         'env -C /opt/app ./run'):
+            fake_config = FakeConfig({"Desktop Entry": {"Exec": exec_val}})
+            result = _is_broken_xdg_desktop_application(
+                fake_config, "foo.desktop")
+            self.assertFalse(result, exec_val)
+
+    @mock.patch('bleachbit.FileUtilities.exe_exists')
     def test_desktop_missing_wine(self, mock_exe_exists):
         """Unit test for .desktop file without Wine installed"""
         mock_exe_exists.side_effect = [
@@ -551,11 +743,29 @@ PrefersNonDefaultGPU=false""")
     def test_desktop_env_missing_windows_exe(self, mock_exe_exists, mock_path_exists):
         """Unit test for .desktop file with env pointing to missing Windows application"""
         fake_config = FakeConfig({"Desktop Entry": {
-                                 "Exec": "env WINEPREFIX=/some/path wine_exe does_not_exist.exe"}})
+                                 "Exec": r"env WINEPREFIX=/some/path wine_exe 'C:\does_not_exist.exe'"}})
         mock_exe_exists.return_value = True  # for env and wine
         mock_path_exists.return_value = False  # for does_not_exist.exe
         result = _is_broken_xdg_desktop_application(fake_config, "foo.desktop")
         self.assertTrue(result)
+        mock_path_exists.assert_called_once_with(
+            os.path.join('/some/path', 'drive_c/does_not_exist.exe'))
+
+    @mock.patch('os.path.exists')
+    @mock.patch('bleachbit.FileUtilities.exe_exists')
+    def test_desktop_wine_not_drive_c(self, mock_exe_exists, mock_path_exists):
+        """Wine arguments that are not C: paths are not looked up"""
+        mock_exe_exists.return_value = True
+        mock_path_exists.return_value = False
+        for exec_val in (
+                'env WINEPREFIX=/some/path wine start /ProgIDOpen txtfile %f',
+                'env WINEPREFIX=/some/path wine start /unix /some/path/app.exe',
+                r"env WINEPREFIX=/some/path wine 'D:\Games\foo.exe'"):
+            fake_config = FakeConfig({"Desktop Entry": {"Exec": exec_val}})
+            result = _is_broken_xdg_desktop_application(
+                fake_config, "foo.desktop")
+            self.assertFalse(result, exec_val)
+        mock_path_exists.assert_not_called()
 
     def test_desktop_missing_keys(self):
         """Unit test for .desktop file missing keys"""
@@ -580,6 +790,20 @@ PrefersNonDefaultGPU=false""")
                 result = is_broken_xdg_desktop(tf.name)
                 self.assertTrue(result, f"Failed case: {description}")
             os.unlink(tf.name)
+
+    def test_desktop_hidden_override(self):
+        """Hidden=true entries override a system entry and are not broken"""
+        test_cases = (
+            "[Desktop Entry]\nHidden=true\n",
+            "[Desktop Entry]\nType=Application\nName=Test\nHidden=true\n",
+        )
+        desktop = os.path.join(self.mkdtemp(), 'hidden.desktop')
+        for content in test_cases:
+            filename = self.write_file(desktop, text=content)
+            self.assertFalse(is_broken_xdg_desktop(filename), content)
+        filename = self.write_file(
+            desktop, text="[Desktop Entry]\nHidden=false\n")
+        self.assertTrue(is_broken_xdg_desktop(filename))
 
     @common.skipIfWindows
     def test_journald_clean(self):
@@ -610,6 +834,18 @@ PrefersNonDefaultGPU=false""")
                           'Archived and active journals take up 100.0M on disk.')
         for neg in negative_cases:
             self.assertFalse(regex.match(neg))
+
+    @common.skipIfWindows
+    def test_journald_clean_mock(self):
+        """journald_clean() parses journalctl's 1024-based sizes"""
+        output = '\n'.join((
+            'Vacuuming done, freed 0B of archived journals from /run/log/journal.',
+            'Vacuuming done, freed 128.0K of archived journals from /var/log/journal/123abc.',
+            'Vacuuming done, freed 8.0M of archived journals from /var/log/journal/456def.',
+        ))
+        with mock.patch('bleachbit.Unix.FileUtilities.exe_exists', return_value=True), \
+                mock.patch('bleachbit.Unix.subprocess.check_output', return_value=output):
+            self.assertEqual(journald_clean(), 128 * 1024 + 8 * 1024 ** 2)
 
     def test_get_purgeable_locales(self):
         """Unit test for method get_purgeable_locales()"""
@@ -663,6 +899,18 @@ PrefersNonDefaultGPU=false""")
             counter += 1
         self.assertGreater(counter, 0, 'Zero files deleted by localization cleaner. ' +
                                        'This may be an error unless you really deleted all the files.')
+
+    def test_localization_paths_overlapping_rules(self):
+        """A path matched by two rules is yielded once"""
+        locales = Locales(vfs=ListVFS(['/usr/share/qt/translations/qt_de.qm']))
+        configpath = parseString(
+            '<path location="/usr/share/qt/translations">'
+            r'<regexfilter prefix=".*_" postfix="\.qm"/>'
+            r'<regexfilter prefix="q[\w_]*" postfix="\.qm"/>'
+            '</path>').firstChild
+        locales.add_xml(configpath)
+        self.assertEqual(list(locales.localization_paths(['en'])),
+                         ['/usr/share/qt/translations/qt_de.qm'])
 
     @common.skipIfWindows
     def test_fakelocalizationdirs(self):
@@ -720,7 +968,7 @@ PrefersNonDefaultGPU=false""")
     @mock.patch('os.access')
     @mock.patch('os.path.isdir')
     @mock.patch('bleachbit.FileUtilities.whitelisted')
-    @mock.patch('bleachbit.FileUtilities.children_in_directory')
+    @mock.patch('bleachbit.FileUtilities.children_below')
     def test_rotated_logs_mock(self, mock_cid, mock_whitelisted, mock_isdir, mock_access):
         # Simulate a writable /var/log so the macOS permission check in
         # rotated_logs() does not interfere with this test, which is
@@ -736,6 +984,8 @@ PrefersNonDefaultGPU=false""")
             '/var/log/dmesg.0',
             '/var/log/dmesg.1.gz',
             '/var/log/foo.gz',
+            '/var/log/foo.log-2023060112',
+            '/var/log/foo.log.1.lz4',
             '/var/log/foo.old',
             '/var/log/foo/bar.0',
             '/var/log/foo/bar.gz',
@@ -749,12 +999,18 @@ PrefersNonDefaultGPU=false""")
             '/var/log/samba/log.smbd-20250126.gz',
             '/var/log/syslog.1',
             '/var/log/syslog.2.xz',
+            '/var/log/syslog.2.zst',
+            '/var/log/Xorg.0.log.old',
             '/var/log/cups/access_log.9'
 
         ]
         expected_keep = [
+            '/var/log/ceph/ceph-osd.0.log',
             '/var/log/dmesg',
+            '/var/log/journal/abc/user-1968200001.journal',
+            '/var/log/mariadb-10.11/error.log',
             '/var/log/packages/foo.0',
+            '/var/log/php8.1-fpm.log',
             '/var/log/removed_packages/foo.0',
             '/var/log/removed_scripts/foo.0',
             '/var/log/samba/log.192.168.0.1',
@@ -762,11 +1018,18 @@ PrefersNonDefaultGPU=false""")
             '/var/log/scripts/foo.0',
             '/var/log/syslog',
             '/var/log/sysstat/sar24',
-            '/var/log/whitelisted/foo.0'
+            '/var/log/whitelisted/foo.0',
+            '/var/log/Xorg.0.log'
         ]
-        mock_cid.return_value = iter(expected_delete + expected_keep)
+        st = os.stat_result((0o100644,) + (0,) * 9)
+        link_st = os.stat_result((0o120777,) + (0,) * 9)
+        link = '/var/log/nginx-20240101'
+        mock_cid.return_value = iter(
+            [(path, st) for path in expected_delete + expected_keep]
+            + [(link, link_st)])
         result = list(rotated_logs())
         self.assertEqual(set(result), set(expected_delete))
+        self.assertNotIn(link, result)
         for path in expected_keep:
             self.assertNotIn(path, result)
         mock_cid.assert_called_once_with('/var/log')
@@ -776,7 +1039,7 @@ PrefersNonDefaultGPU=false""")
     @mock.patch('os.access')
     @mock.patch('os.path.isdir')
     @mock.patch('bleachbit.FileUtilities.whitelisted')
-    @mock.patch('bleachbit.FileUtilities.children_in_directory')
+    @mock.patch('bleachbit.FileUtilities.children_below')
     def test_rotated_logs_macos_permission_check(
             self, mock_cid, mock_whitelisted, mock_isdir, mock_access):
         """On macOS, skip a path only if its parent dir exists and is
@@ -787,7 +1050,8 @@ PrefersNonDefaultGPU=false""")
             '/var/log/protected/foo.0',
             '/var/log/missing_parent/foo.0',
         ]
-        mock_cid.return_value = iter(candidates)
+        st = os.stat_result((0o100644,) + (0,) * 9)
+        mock_cid.return_value = iter((path, st) for path in candidates)
         mock_isdir.side_effect = lambda p: p == '/var/log/protected'
         mock_access.return_value = False
 
@@ -881,6 +1145,8 @@ PrefersNonDefaultGPU=false""")
         mock_getsizedir.reset_mock()
         self.assertEqual(dnf_clean(), 25 * 1024 ** 2)
         self.assertEqual(mock_getsizedir.call_count, 1)
+        # Fail instead of waiting when another dnf holds the lock
+        self.assertIn('--setopt=exit_on_lock=True', mock_run.call_args[0][0])
 
         mock_run.return_value = (
             0, 'Removed 12 files, 3 directories '
@@ -933,15 +1199,17 @@ PrefersNonDefaultGPU=false""")
 
     @common.skipIfWindows
     @mock.patch('bleachbit.Language.setup_translation')
+    @mock.patch('bleachbit.Unix.os.geteuid')
     @mock.patch('bleachbit.Unix.FileUtilities.exe_exists')
     @mock.patch('bleachbit.Unix.os.path.exists')
     @mock.patch('bleachbit.General.run_external')
     def test_dnf_autoremove_mock(self, mock_run, mock_path_exists, mock_exe,
-                                 mock_setup):
+                                 mock_geteuid, mock_setup):
         """Unit test for dnf_autoremove() with mock"""
         # Don't call setup_translation() for real because it uses
         # os.path.exists(), which is mocked here.
         mock_setup.return_value = None
+        mock_geteuid.return_value = 0
         mock_exe.return_value = True
         mock_path_exists.return_value = True
         self.assertRaises(RuntimeError, dnf_autoremove)
@@ -953,12 +1221,19 @@ PrefersNonDefaultGPU=false""")
         self.assertRaises(RuntimeError, dnf_autoremove)
         mock_exe.return_value = True
 
+        # Not root -> RuntimeError without running dnf
+        mock_geteuid.return_value = 1000
+        self.assertRaises(RuntimeError, dnf_autoremove)
+        mock_run.assert_not_called()
+        mock_geteuid.return_value = 0
+
         mock_run.return_value = (1, 'stdout', 'stderr')
         self.assertRaises(RuntimeError, dnf_autoremove)
 
         mock_run.return_value = (0, 'Nothing to do.', 'stderr')
         bytes_freed = dnf_autoremove()
         self.assertEqual(bytes_freed, 0)
+        self.assertIn('--setopt=exit_on_lock=True', mock_run.call_args[0][0])
 
         mock_run.return_value = (
             0, 'Remove  112 Packages\nFreed space: 299 M\n', 'stderr')
@@ -1121,7 +1396,7 @@ PrefersNonDefaultGPU=false""")
     @common.skipUnlessDestructive
     def test_snap_disabled_clean(self):
         """Unit test for snap_disabled_clean()"""
-        if not exe_exists(General.resolve_exe('snap')):
+        if not snapd_is_active():
             self.assertRaises(RuntimeError, snap_disabled_clean)
         else:
             bytes_freed = snap_disabled_clean()
@@ -1131,7 +1406,7 @@ PrefersNonDefaultGPU=false""")
     @common.skipIfWindows
     def test_snap_disabled_preview(self):
         """Unit test for snap_disabled_preview()"""
-        if not exe_exists(General.resolve_exe('snap')):
+        if not snapd_is_active():
             self.assertRaises(RuntimeError, snap_disabled_preview)
         else:
             bytes_freed = snap_disabled_preview()
@@ -1288,6 +1563,16 @@ class UnreadableVFS(ListVFS):
         return super().listdir(path)
 
 
+class DotVFS(ListVFS):
+    """ListVFS that resolves '.' components like a real filesystem"""
+
+    def listdir(self, path):
+        return super().listdir(posixpath.normpath(path))
+
+    def isdir(self, path):
+        return super().isdir(posixpath.normpath(path))
+
+
 class LocalizationsTestCase(common.BleachbitTestCase):
 
     """Test case for localizations in Unix module"""
@@ -1383,6 +1668,15 @@ class LocalizationsTestCase(common.BleachbitTestCase):
                 f'Path should NOT be matched by localizations.xml: {neg_path}'
             )
 
+    def test_localization_keeps_x11_utf8(self):
+        """X11/locale/en_US.UTF-8 serves every UTF-8 locale, so keep it"""
+        vfs = DotVFS(['/usr/share/X11/locale/en_US.UTF-8/XLC_LOCALE',
+                      '/usr/share/X11/locale/zh_TW/XLC_LOCALE'])
+        recognized = {posixpath.normpath(path)
+                      for path in self._get_recognized_paths(vfs)}
+        self.assertIn('/usr/share/X11/locale/zh_TW', recognized)
+        self.assertNotIn('/usr/share/X11/locale/en_US.UTF-8', recognized)
+
     def test_localization_paths_unreadable_dir(self):
         """A directory that cannot be listed is skipped, not fatal
 
@@ -1435,12 +1729,18 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
             os.symlink(current_target, os.path.join(versions_dir, 'Current'))
         return versions_dir
 
+    @staticmethod
+    def _orphan_paths(versions_dir, search_top=None):
+        """Collect just the paths from the pinned walk."""
+        return [path for path, _top in
+                orphaned_framework_versions(versions_dir, search_top)]
+
     def test_orphaned_framework_versions_basic(self):
         """One orphaned version alongside the current one is detected;
         the current version's own files are never yielded."""
         versions_dir = self._make_versions_dir(
             ['150.0.1.1', '152.0.7977.83'], current_target='152.0.7977.83')
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertTrue(
             any('150.0.1.1' in p for p in result),
             'the orphaned version was not detected')
@@ -1452,7 +1752,7 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         """With only the current version present, nothing is yielded."""
         versions_dir = self._make_versions_dir(
             ['152.0.7977.83'], current_target='152.0.7977.83')
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertEqual(result, [])
 
     def test_orphaned_framework_versions_no_current_symlink(self):
@@ -1460,7 +1760,7 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         which version is genuinely in use would risk deleting it."""
         versions_dir = self._make_versions_dir(
             ['150.0.1.1', '152.0.7977.83'])
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertEqual(result, [])
 
     def test_orphaned_framework_versions_broken_current_symlink(self):
@@ -1470,14 +1770,27 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         versions_dir = self._make_versions_dir(['150.0.1.1'])
         os.symlink('152.0.7977.83-does-not-exist',
                    os.path.join(versions_dir, 'Current'))
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertEqual(result, [])
+
+    def test_orphaned_framework_versions_absolute_current(self):
+        """An absolute target must name a version inside Versions."""
+        versions_dir = self._make_versions_dir(['old', 'active'])
+        current = os.path.join(versions_dir, 'Current')
+        os.symlink(os.path.join(versions_dir, 'active'), current)
+        self.assertEqual(self._orphan_paths(versions_dir), [
+            os.path.join(versions_dir, 'old', 'placeholder.txt'),
+            os.path.join(versions_dir, 'old'),
+        ])
+
+        os.unlink(current)
+        os.symlink(self.mkdtemp(), current)
+        self.assertEqual(self._orphan_paths(versions_dir), [])
 
     def test_orphaned_framework_versions_missing_directory(self):
         """A Versions/ directory that does not exist at all yields
         nothing, rather than raising."""
-        result = list(orphaned_framework_versions(
-            '/nonexistent/path/Versions'))
+        result = self._orphan_paths('/nonexistent/path/Versions')
         self.assertEqual(result, [])
 
     def test_orphaned_framework_versions_multiple_orphans(self):
@@ -1486,7 +1799,7 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         versions_dir = self._make_versions_dir(
             ['150.0.1.1', '151.0.2.2', '152.0.7977.83'],
             current_target='152.0.7977.83')
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
         self.assertTrue(any('150.0.1.1' in p for p in result))
         self.assertTrue(any('151.0.2.2' in p for p in result))
         self.assertFalse(any('152.0.7977.83' in p for p in result))
@@ -1504,7 +1817,7 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         orphan_folder = os.path.join(versions_dir, '150.0.1.1')
         orphan_file = os.path.join(orphan_folder, 'placeholder.txt')
 
-        result = list(orphaned_framework_versions(versions_dir))
+        result = self._orphan_paths(versions_dir)
 
         self.assertIn(orphan_file, result)
         self.assertNotIn(orphan_folder, result[:-1])
@@ -1512,3 +1825,31 @@ class OrphanedFrameworkVersionsTestCase(common.BleachbitTestCase):
         # so it too gets removed -- just last, and never as the sole
         # representative of its contents.
         self.assertIn(orphan_folder, result)
+
+    def test_orphaned_framework_versions_replaced_after_open(self):
+        """Selection uses the opened directory, not its former path."""
+        versions_dir = self._make_versions_dir(['active'], 'active')
+        replacement = self._make_versions_dir(['other', 'old'], 'other')
+        real_readlink = os.readlink
+
+        def replace_then_readlink(path, **kwargs):
+            os.rename(versions_dir, versions_dir + '-moved')
+            os.rename(replacement, versions_dir)
+            return real_readlink(path, **kwargs)
+
+        with mock.patch('bleachbit.Unix.os.readlink', side_effect=replace_then_readlink):
+            self.assertEqual(self._orphan_paths(versions_dir), [])
+
+    def test_orphaned_framework_versions_replaced_search_top(self):
+        """A search anchor that has been replaced cannot open Versions."""
+        search_dir = self.mkdtemp()
+        search_top = pin_top(search_dir)
+        self.assertIsNotNone(search_top)
+        replacement = self._make_versions_dir(['old', 'active'], 'active')
+
+        os.rename(search_dir, search_dir + '-moved')
+        os.mkdir(search_dir)
+        versions_dir = os.path.join(search_dir, 'Versions')
+        os.rename(replacement, versions_dir)
+
+        self.assertEqual(self._orphan_paths(versions_dir, search_top), [])

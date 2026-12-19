@@ -14,24 +14,29 @@ later.  See the COPYING file in the top-level directory.
   <var name="Profile">
     <value os="windows">%AppData%\Azureus</value>
     <value os="linux">~/.azureus</value>
-  </var>
-  <var name="ProgramFiles">
-    <!-- See https://docs.bleachbit.org/cml/variables.html for explanation of $$ProgramFiles$$ -->
-    <value os="windows">$$ProgramFiles$$\Vuze</value>
+    <value os="macos">~/Library/Application Support/Vuze</value>
   </var>
   <option id="backup">
     <label>Backup files</label>
     <description>Delete the backup files</description>
     <action command="delete" search="walk.files" path="$$Profile$$/" regex="\.[Bb][Aa][Kk]$"/>
-    <action command="delete" search="walk.all" path="$$ProgramFiles$$\backup\"/>
-    <action command="delete" search="walk.all" path="$$ProgramFiles$$\Vuze AzConfigBackup\"/>
+    <action command="delete" search="walk.all" path="$$ProgramFiles$$\Vuze\backup\"/>
+    <action command="delete" search="walk.all" path="$$ProgramFiles$$\Vuze\Vuze AzConfigBackup\"/>
   </option>
   <option id="cache">
     <label>Cache</label>
     <description>Delete the cache</description>
     <action command="delete" search="file" path="$$Profile$$/ipfilter.cache"/>
     <action command="delete" search="walk.all" path="$$Profile$$/cache"/>
+    <action command="delete" search="walk.all" path="~/Library/Caches/com.azureus.vuze/" os="macos"/>
+    <action command="delete" search="walk.all" path="~/Library/HTTPStorages/com.azureus.vuze/" os="macos"/>
     <!-- $$Profile$$\shares\cache* are not ordinary caches, so leave them -->
+  </option>
+  <option id="cookies" os="macos">
+    <label>Cookies</label>
+    <description>Delete cookies, which store login information, website preferences, and tracking identifiers</description>
+    <action command="delete" search="file" path="~/Library/Cookies/com.azureus.vuze.binarycookies"/>
+    <action command="delete" search="file" path="~/Library/HTTPStorages/com.azureus.vuze.binarycookies"/>
   </option>
   <option id="logs">
     <label>Logs</label>
@@ -41,14 +46,15 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="glob" path="$$Profile$$/plugins/*/eventlog.txt"/>
     <action command="delete" search="file" path="$$Profile$$/update.log"/>
     <action command="delete" search="file" path="$$Profile$$/tracker.log"/>
-    <action command="delete" search="glob" path="$$ProgramFiles$$\*.log"/>
-    <action command="delete" search="walk.files" path="$$ProgramFiles$$\log\"/>
-    <action command="delete" search="glob" path="$$ProgramFiles$$\.install4j\*.log"/>
+    <action command="delete" search="glob" path="$$ProgramFiles$$\Vuze\*.log"/>
+    <action command="delete" search="walk.files" path="$$ProgramFiles$$\Vuze\log\"/>
+    <action command="delete" search="glob" path="$$ProgramFiles$$\Vuze\.install4j\*.log"/>
   </option>
   <option id="stats">
     <label>Statistics</label>
     <description>Delete the files</description>
     <action command="delete" search="walk.all" path="$$Profile$$/stats/"/>
+    <action command="delete" search="file" path="$$Profile$$/azureus.statistics"/>
   </option>
   <option id="temp">
     <label>Temporary files</label>
@@ -60,6 +66,7 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="glob" path="$$Profile$$/torrents/*.tmp._az"/>
     <action command="delete" search="glob" path="$$Profile$$/torrents/*.torrent._az.saving"/>
     <action command="delete" search="walk.all" path="$$Profile$$/updates/"/>
+    <action command="delete" search="walk.all" path="~/Library/Saved Application State/com.azureus.vuze.savedState" os="macos"/>
     <action command="delete" search="walk.all" path="%Temp%\AzureusInstall\"/>
     <action command="delete" search="file" path="%Temp%\AzureusInstall\"/>
     <action command="delete" search="glob" path="%Temp%\core_Azureus*"/>

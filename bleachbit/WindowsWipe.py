@@ -81,7 +81,6 @@
 
 
 # standard library
-import sys
 import os
 import errno
 import struct
@@ -96,16 +95,19 @@ from win32api import (GetVolumeInformation, GetDiskFreeSpace,
                       GetVersionEx, Sleep)
 from win32file import (CreateFile, CreateFileW,
                        CloseHandle, GetDriveType,
-                       GetFileSize, GetFileAttributesW,
-                       SetFileAttributesW,
+                       GetVolumePathName, GetVolumeNameForVolumeMountPoint,
+                       GetFileSize,
                        DeviceIoControl, SetFilePointer,
                        WriteFile,
-                       LockFile, DeleteFile,
-                       SetEndOfFile, FlushFileBuffers)
+                       LockFile,
+                       SetEndOfFile, FlushFileBuffers,
+                       GetFileInformationByHandle,
+                       GetFileInformationByHandleEx, FileAttributeTagInfo)
 from win32file import (GENERIC_READ, GENERIC_WRITE, FILE_BEGIN,
                        FILE_SHARE_DELETE,
                        FILE_SHARE_READ, FILE_SHARE_WRITE,
-                       OPEN_EXISTING, CREATE_ALWAYS, FILE_FLAG_BACKUP_SEMANTICS,
+                       OPEN_EXISTING, CREATE_ALWAYS, CREATE_NEW,
+                       FILE_FLAG_BACKUP_SEMANTICS,
                        DRIVE_REMOTE, DRIVE_CDROM, DRIVE_UNKNOWN)
 from winioctlcon import (FSCTL_GET_RETRIEVAL_POINTERS,
                          FSCTL_GET_VOLUME_BITMAP,
@@ -118,22 +120,29 @@ from win32con import (FILE_ATTRIBUTE_ENCRYPTED,
                       FILE_ATTRIBUTE_COMPRESSED,
                       FILE_ATTRIBUTE_SPARSE_FILE,
                       FILE_ATTRIBUTE_HIDDEN,
-                      FILE_ATTRIBUTE_READONLY,
+                      FILE_FLAG_DELETE_ON_CLOSE,
                       FILE_FLAG_RANDOM_ACCESS,
                       FILE_FLAG_NO_BUFFERING,
                       FILE_FLAG_WRITE_THROUGH,
-                      COMPRESSION_FORMAT_DEFAULT)
+                      COMPRESSION_FORMAT_DEFAULT,
+                      COMPRESSION_FORMAT_NONE)
 
 # local import
 from bleachbit import IS_WINDOWS
-from bleachbit.FileUtilities import extended_path, extended_path_undo
+from bleachbit.FileUtilities import extended_path, extended_path_undo, pywinerror
+
+FILE_READ_ATTRIBUTES = 0x80
+FILE_WRITE_ATTRIBUTES = 0x100
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+IO_REPARSE_TAG_NAME_SURROGATE = 0x20000000
 
 # Constants.
 VER_SUITE_PERSONAL = 0x200   # doesn't seem to be present in win32con.
+FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 SIMULATE_CONCURRENCY = False     # remove this test function when QA complete
 # drive_letter_safety = "E"       # protection to only use removable drives
 # don't use C: or D:, but E: and beyond OK.
-TMP_FILE_NAME = "bbtemp.dat"
+TMP_FILE_NAME = "bbtemp{}.dat"  # a random part is filled in per wipe
 SPIKE_FILE_NAME = "bbspike"     # cluster number will be appended
 WRITE_BUF_SIZE = 512 * 1024     # 512 kilobytes
 ZERO_FILL_BUFFER = bytearray(WRITE_BUF_SIZE)
@@ -531,8 +540,51 @@ def open_file(file_name, mode=GENERIC_READ):
     """
     if os.path.islink(file_name):
         raise OSError(errno.EACCES, 'refusing to wipe a link', file_name)
-    return CreateFileW(file_name, mode, 0, None,
-                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None)
+    # Open a link as the link, then the handle tells, in case one was
+    # swapped in after the check above
+    handle = CreateFileW(
+        file_name, mode | FILE_READ_ATTRIBUTES, 0, None, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None)
+    try:
+        try:
+            info = GetFileInformationByHandleEx(handle, FileAttributeTagInfo)
+            attrs, tag = info['FileAttributes'], info['ReparseTag']
+        except pywinerror as e:
+            # Some devices have no tag (invalid function/parameter, not
+            # supported), so treat any reparse point there as a link
+            if e.winerror not in (1, 50, 87):
+                raise
+            attrs = GetFileInformationByHandle(handle)[0]
+            tag = IO_REPARSE_TAG_NAME_SURROGATE
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT and \
+                tag & IO_REPARSE_TAG_NAME_SURROGATE:
+            raise OSError(errno.EACCES, 'refusing to wipe a link', file_name)
+        # pylint: disable-next=import-outside-toplevel
+        from bleachbit import Windows
+        Windows.check_leaf_handle(int(handle), file_name)
+    except BaseException:
+        CloseHandle(handle)
+        raise
+    return handle
+
+
+def file_identity(file_handle):
+    """(volume serial, file index) of the opened file"""
+    info = GetFileInformationByHandle(file_handle)
+    return info[4], info[8], info[9]
+
+
+def refuse_hard_link(file_handle, file_name, identity=None):
+    """Raise if the opened file has other names: the wipe would reach them
+    all, and the name may have become a link since is_hard_link() looked.
+    With identity, also if it is not the file opened the first time"""
+    info = GetFileInformationByHandle(file_handle)
+    if info[7] > 1:
+        raise OSError(errno.EACCES, 'refusing to wipe a hard link',
+                      file_name)
+    if identity is not None and identity != (info[4], info[8], info[9]):
+        raise OSError(errno.EACCES, 'refusing to wipe a swapped file',
+                      file_name)
 
 
 def close_file(file_handle):
@@ -548,9 +600,9 @@ def get_file_basic_info(file_name, file_handle):
         file_handle: Windows file handle
 
     Returns:
-        Tuple of (file_attributes, file_size)
+        Tuple of (file_size, is_special)
     """
-    file_attributes = GetFileAttributesW(file_name)
+    file_attributes = GetFileInformationByHandle(file_handle)[0]
     file_size = GetFileSize(file_handle)
     is_compressed = bool(file_attributes & FILE_ATTRIBUTE_COMPRESSED)
     is_encrypted = bool(file_attributes & FILE_ATTRIBUTE_ENCRYPTED)
@@ -576,7 +628,9 @@ def truncate_file(file_handle):
 def volume_from_file(file_name):
     r"""Given a Windows file path, determine the volume that contains it.
 
-    Append the separator \ to it (more useful for subsequent calls).
+    The path ends with the separator \. For a volume mounted on a folder,
+    it is that folder (like C:\Data\), not the drive letter. Junctions and
+    symlinks into another volume are followed.
 
     Args:
         file_name: Path to the file
@@ -584,9 +638,19 @@ def volume_from_file(file_name):
     Returns:
         Volume path
     """
-    # strip \\?\
-    split_path = os.path.splitdrive(extended_path_undo(file_name))
-    volume = split_path[0]
+    try:
+        resolved = os.path.realpath(file_name)
+    except OSError:
+        resolved = file_name
+    try:
+        # strip \\?\
+        volume = extended_path_undo(GetVolumePathName(resolved))
+    except pywinerror:
+        volume = ''
+    if os.path.splitdrive(volume)[0].endswith(':'):
+        return volume
+    # A network path, or GetVolumePathName failed
+    volume = os.path.splitdrive(extended_path_undo(file_name))[0]
     if volume and volume[-1] != os.sep:
         volume += os.sep
     return volume
@@ -594,6 +658,9 @@ def volume_from_file(file_name):
 
 class UnsupportedFileSystemError(Exception):
     """An exception for an unsupported file system"""
+
+
+_SUPPORTED_FILE_SYSTEMS = frozenset(('NTFS', 'FAT', 'FAT32', 'EXFAT'))
 
 # Given a volume, get the relevant volume information.
 # We are interested in:
@@ -628,11 +695,11 @@ def get_volume_information(volume):
             raise UnsupportedFileSystemError(
                 f"This file is on {error_reason} and can't be wiped.")
 
-    # Only NTFS and FAT variations are supported.
-    # UDF (file system for CD-RW etc) is not supported.
-    if result1[4].upper() == "UDF":
+    # Only NTFS and FAT variations are supported. ReFS can report clusters
+    # that are not allocated yet and has no NTFS compression.
+    if result1[4].upper() not in _SUPPORTED_FILE_SYSTEMS:
         raise UnsupportedFileSystemError(
-            "This file system (UDF) is not supported.")
+            f"This file system ({result1[4]}) is not supported.")
 
     volume_info = namedtuple('VolumeInfo', [
         'drive_name', 'max_path', 'file_system',
@@ -653,7 +720,11 @@ def obtain_readwrite(volume):
     """
     assert volume
 
-    volume = '\\\\.\\' + volume
+    if os.path.splitdrive(volume)[1] == os.sep:
+        volume = '\\\\.\\' + volume
+    else:
+        # A volume mounted on a folder may have no drive letter
+        volume = GetVolumeNameForVolumeMountPoint(volume)
     if volume[-1] == os.sep:
         volume = volume.rstrip(os.sep)
 
@@ -688,19 +759,17 @@ def get_extents(file_handle, translate_to_extents=True, filename="<unknown>"):
     # Assemble input structure and query Windows for retrieval pointers.
     # The input structure is the number 0 as a signed 64 bit integer.
     input_struct = struct.pack('q', 0)
-    # 4K, 32K, 256K, 2M step ups in buffer size, until call succeeds.
+    # 4K, 32K, 256K and so on step ups in buffer size, until call succeeds.
     # Compressed/encrypted/sparse files tend to have more chopped up extents.
-    buf_retry_sizes = [4 * 1024, 32 * 1024, 256 * 1024, 2 * 1024**2]
+    retrieval_pointers_buf_size = 4 * 1024
 
-    rp_struct = None
-    for retrieval_pointers_buf_size in buf_retry_sizes:
+    while retrieval_pointers_buf_size <= 128 * 1024**2:
         try:
             rp_struct = DeviceIoControl(file_handle,
                                         FSCTL_GET_RETRIEVAL_POINTERS,
                                         input_struct,
                                         retrieval_pointers_buf_size)
-        except Exception:
-            err_info = sys.exc_info()[1]
+        except pywinerror as err_info:
             err_code = err_info.winerror
             if err_code == 38:     # when file size is 0.
                 # (38, 'DeviceIoControl', 'Reached the end of the file.')
@@ -709,16 +778,15 @@ def get_extents(file_handle, translate_to_extents=True, filename="<unknown>"):
                 # (122, 'DeviceIoControl',
                 # 'The data area passed to a system call is too small.')
                 # (234, 'DeviceIoControl', 'More data is available.')
-                pass
+                retrieval_pointers_buf_size *= 8
             else:
                 logger.error("Unhandled error code %d in get_extents for file '%s': %s",
                              err_code, filename, str(err_info))
                 raise
         else:
-            # Call succeeded, break out from for loop.
+            # Call succeeded, break out from while loop.
             break
-
-    if rp_struct is None:
+    else:
         raise RuntimeError(
             f"Failed to get retrieval pointers for file '{filename}'")
 
@@ -908,7 +976,7 @@ def poll_clusters_freed(volume_handle, total_clusters, orig_extents):
         # in between our polling attempts.
         if count_free > count_allocated:
             return True
-        Sleep(1000 / attempts_per_second)
+        Sleep(1000 // attempts_per_second)
 
     return False
 
@@ -1098,20 +1166,46 @@ def wipe_extent_by_defrag(volume_handle, lcn_start, lcn_end, cluster_size,
                                   cluster_size, total_clusters,
                                   tmp_file_path)
         return True
-    # Put the zero-fill file in place.
+    # Only the handle that created the scratch file can clean it up.
     file_handle = CreateFile(tmp_file_path, GENERIC_READ | GENERIC_WRITE,
-                             0, None, CREATE_ALWAYS,
-                             FILE_ATTRIBUTE_HIDDEN, None)
-    write_zero_fill(file_handle, write_length)
-    new_extents = get_extents(file_handle)
+                             0, None, CREATE_NEW,
+                             FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE |
+                             FILE_FLAG_OPEN_REPARSE_POINT, None)
+    try:
+        # The emptied folder may have become a junction meanwhile
+        # pylint: disable-next=import-outside-toplevel
+        from bleachbit import Windows
+        Windows.check_leaf_handle(int(file_handle), tmp_file_path)
+        # In a compressed folder the file is compressed too, and NTFS stores
+        # compressed zeros without any clusters to move.
+        attrs = GetFileInformationByHandle(file_handle)[0]
+        if attrs & FILE_ATTRIBUTE_COMPRESSED:
+            DeviceIoControl(file_handle, FSCTL_SET_COMPRESSION,
+                            struct.pack('H', COMPRESSION_FORMAT_NONE), None)
+        write_zero_fill(file_handle, write_length)
+        if _move_wipe_extents(volume_handle, file_handle, lcn_start, lcn_end):
+            return True
+    finally:
+        CloseHandle(file_handle)
 
+    # Retry in smaller pieces after the scratch handle has closed.
+    if lcn_start >= lcn_end:
+        return False
+    for split_s, split_e in split_extent(lcn_start, lcn_end):
+        wipe_extent_by_defrag(volume_handle, split_s, split_e, cluster_size,
+                              total_clusters, tmp_file_path)
+    return True
+
+
+def _move_wipe_extents(volume_handle, file_handle, lcn_start, lcn_end):
+    """Move the zero-filled scratch file into the target range."""
     # We know the original extent was contiguous.
     # The new zero-fill file may not be contiguous, so it requires a
     # loop to be sure of reaching the end of the new file's clusters.
     new_vcn = 0
     target_clusters = lcn_end - lcn_start + 1
     clusters_moved = 0
-    for new_lcn_start, new_lcn_end in new_extents:
+    for new_lcn_start, new_lcn_end in get_extents(file_handle):
         # logger.debug("Zero-fill wrote from %d to %d",
         #              new_lcn_start, new_lcn_end)
         cluster_count = new_lcn_end - new_lcn_start + 1
@@ -1132,18 +1226,9 @@ def wipe_extent_by_defrag(volume_handle, lcn_start, lcn_end, cluster_size,
                 move_file(volume_handle, file_handle, new_vcn,
                           cluster_dest, count_to_move)
             except Exception as e:
-                # Move file failed, probably because another process
-                # has allocated a cluster on disk.
-                # Break into smaller pieces and do what we can.
+                # Another process may have allocated a target cluster.
                 logger.debug("!! Move encountered an error: %s !!", e)
-                CloseHandle(file_handle)
-                if lcn_start >= lcn_end:
-                    return False
-                for split_s, split_e in split_extent(lcn_start, lcn_end):
-                    wipe_extent_by_defrag(volume_handle, split_s, split_e,
-                                          cluster_size, total_clusters,
-                                          tmp_file_path)
-                return True
+                return False
         else:
             # If Windows put the zero-fill extent on the exact clusters we
             # intended to place it, no need to attempt a move.
@@ -1152,38 +1237,15 @@ def wipe_extent_by_defrag(volume_handle, lcn_start, lcn_end, cluster_size,
         new_vcn += cluster_count
         clusters_moved += count_to_move
 
-    CloseHandle(file_handle)
-    DeleteFile(tmp_file_path)
     return True
 
 
-def clean_up(file_handle, volume_handle, tmp_file_path):
-    """Safely close open handles and delete temporary files.
-
-    Args:
-        file_handle: Handle to an open file
-        volume_handle: Handle to an open volume
-        tmp_file_path: Path to a temporary file that should be deleted
-
-    This function handles exceptions internally to ensure cleanup operations
-    continue even if individual operations fail.
-    """
-    try:
-        if file_handle:
-            CloseHandle(file_handle)
-        if volume_handle:
-            CloseHandle(volume_handle)
-        if tmp_file_path:
-            DeleteFile(tmp_file_path)
-    except Exception:
-        logger.debug('error while cleaning up wipe handles', exc_info=True)
-
-
-def file_wipe(file_name):
+def file_wipe(file_name, *, truncate=False):
     """Main function to wipe a file.
 
     Args:
         file_name: Path to the file to be wiped
+        truncate: Also truncate an ordinary file on the checked write handle
 
     This function handles the entire wiping process, including:
     1. Opening the file and volume
@@ -1209,9 +1271,11 @@ def file_wipe(file_name):
     # nulled out right after its own CloseHandle to avoid double-closing.
     file_handle = None
     volume_handle = None
-    tmp_file_path = None
     try:
         file_handle = open_file(file_name)
+        refuse_hard_link(file_handle, file_name)
+        # Each open below looks the name up again
+        identity = file_identity(file_handle)
         file_size, is_special = get_file_basic_info(file_name, file_handle)
         orig_extents = get_extents(file_handle, True, file_name)
         if is_special:
@@ -1222,20 +1286,27 @@ def file_wipe(file_name):
         # logger.debug('Original extents: %s', orig_extents)
 
         volume_handle = obtain_readwrite(volume)
-        attrs = GetFileAttributesW(file_name)
-        if attrs & FILE_ATTRIBUTE_READONLY:
-            # Remove read-only attribute to avoid "access denied" in CreateFileW().
-            SetFileAttributesW(file_name, attrs & ~FILE_ATTRIBUTE_READONLY)
+        # Clear read-only through a checked handle, not the name, so
+        # CreateFileW() for writing works
+        file_handle = open_file(file_name, FILE_WRITE_ATTRIBUTES)
+        refuse_hard_link(file_handle, file_name, identity)
+        # pylint: disable-next=import-outside-toplevel
+        from bleachbit import Windows
+        Windows.clear_readonly(int(file_handle), file_name)
+        CloseHandle(file_handle)
+        file_handle = None
         file_handle = open_file(file_name, GENERIC_READ | GENERIC_WRITE)
+        refuse_hard_link(file_handle, file_name, identity)
 
         if not is_special:
             # Direct overwrite when it's a regular file.
             # logger.info("Attempting direct file wipe.")
             wipe_file_direct(file_handle, orig_extents,
                              cluster_size, file_size)
+            # Record which extents were overwritten before releasing them.
             new_extents = get_extents(file_handle, True, file_name)
-            CloseHandle(file_handle)
-            file_handle = None
+            if truncate:
+                truncate_file(file_handle)
             # logger.debug('New extents: %s', new_extents)
             if orig_extents == new_extents:
                 return
@@ -1253,8 +1324,9 @@ def file_wipe(file_name):
             # First we will truncate it. Then chase down the freed clusters to
             # wipe them, now that they are no longer part of the file.
             truncate_file(file_handle)
-            CloseHandle(file_handle)
-            file_handle = None
+
+        CloseHandle(file_handle)
+        file_handle = None
 
         # Poll to confirm that our clusters were freed.
         poll_clusters_freed(volume_handle, volume_info.total_clusters,
@@ -1264,7 +1336,8 @@ def file_wipe(file_name):
         # logger.debug("Attempting defrag file wipe.")
         # Put the temp file in the same folder as the target wipe file.
         # Should be able to write this path if user can write the wipe file.
-        tmp_file_path = os.path.dirname(file_name) + os.sep + TMP_FILE_NAME
+        tmp_file_path = (os.path.dirname(file_name) + os.sep +
+                         TMP_FILE_NAME.format(os.urandom(8).hex()))
         if is_special:
             orig_extents = choose_if_bridged(volume_handle,
                                              volume_info.total_clusters,
@@ -1274,6 +1347,10 @@ def file_wipe(file_name):
                                   cluster_size, volume_info.total_clusters,
                                   tmp_file_path)
     finally:
-        # Closes whatever is still open; clean_up() swallows its own
-        # errors, so the original exception still propagates.
-        clean_up(file_handle, volume_handle, tmp_file_path)
+        for handle in (file_handle, volume_handle):
+            if handle:
+                try:
+                    CloseHandle(handle)
+                except pywinerror:
+                    logger.debug('error while cleaning up wipe handles',
+                                 exc_info=True)

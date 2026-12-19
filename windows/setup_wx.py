@@ -23,7 +23,7 @@ import time
 import certifi
 
 import bleachbit
-from bleachbit.CleanerML import CleanerML
+from bleachbit.CleanerML import prune_cleaners
 from bleachbit.SystemInformation import get_version
 from windows.NsisUtilities import write_nsis_expressions_to_files
 
@@ -266,15 +266,22 @@ def build_py2exe():
     console_version_info = version_info.copy()
     console_version_info['internal_name'] = f'{bleachbit.APP_NAME} Console'
 
+    # py2exe drops the template manifest. Use the same Windows version
+    # and long path declarations as the GTK build for both executables.
+    with open('windows/bleachbit.manifest', encoding='utf-8') as f:
+        manifest = f.read()
+    rt_manifest = 24
     gui_target = {
         'script': 'bleachbit-wx.py',
         'icon_resources': [(1, 'windows/bleachbit.ico')],
+        'other_resources': [(rt_manifest, 1, manifest)],
         'version_info': gui_version_info
     }
 
     console_target = {
         'script': 'bleachbit_console_wx.py',
         'icon_resources': [(1, 'windows/bleachbit.ico')],
+        'other_resources': [(rt_manifest, 1, manifest)],
         'version_info': console_version_info
     }
 
@@ -475,15 +482,11 @@ def clean_translations():
 
 
 @count_size_improvement
-def delete_linux_only():
-    """Delete Linux-only cleaners to reduce size"""
-    logger.info('Deleting Linux-only cleaners')
-    files = recursive_glob('dist/share/cleaners/', ['*.xml'])
-    for fn in files:
-        cml = CleanerML(fn)
-        if not cml.get_cleaner().is_usable():
-            logger.info('Deleting cleaner not usable on this OS: %s', fn)
-            os.remove(fn)
+def delete_foreign_cleaners():
+    """Delete the cleaners that have nothing to do on Windows"""
+    logger.info('Deleting cleaners for other operating systems')
+    for fn in prune_cleaners('dist/share/cleaners', 'win32'):
+        logger.info('Deleted cleaner: %s', fn)
 
 
 @count_size_improvement
@@ -525,7 +528,7 @@ def shrink(fast_build):
     delete_unnecessary()
     clean_translations()
     remove_empty_dirs('dist')
-    delete_linux_only()
+    delete_foreign_cleaners()
     repack_library(fast_build)
     logger.info('Final size of the dist folder: %s',
                 f'{get_dir_size("dist"):,}')

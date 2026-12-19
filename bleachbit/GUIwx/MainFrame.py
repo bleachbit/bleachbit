@@ -10,7 +10,6 @@ Main window for the experimental wxPython GUI (MVP).
 
 import logging
 import os
-import subprocess
 import sys
 
 import wx
@@ -18,9 +17,11 @@ import wx.dataview as dv
 
 from bleachbit import APP_NAME, APP_VERSION, Cleaner, FileUtilities
 from bleachbit.Cleaner import backends
+from bleachbit.General import run_external_nowait
 from bleachbit.Language import get_text as _
 from bleachbit.Log import GtkLoggerHandler
 from bleachbit.Options import options
+from bleachbit.SystemInformation import get_outdated_build_notice
 
 from bleachbit.GUIwx.LoaderThread import LoaderThread
 from bleachbit.GUIwx.PreferencesDialog import PreferencesDialog
@@ -84,7 +85,7 @@ def _gtk_mnemonic_to_wx(label):
 
 
 class _VirtualResultsList(wx.ListCtrl):
-    """Virtual ``wx.ListCtrl`` backed by ``MainFrame._visible_rows()``.
+    """Virtual ``wx.ListCtrl`` backed by ``MainFrame.visible_rows()``.
 
     A virtual control renders only the visible items on demand, so
     ``append_row`` becomes O(1) regardless of how many rows we have
@@ -103,7 +104,7 @@ class _VirtualResultsList(wx.ListCtrl):
     # ``OnGetItemText`` is called by wx for every cell it needs to
     # paint.  Keep it trivial.
     def OnGetItemText(self, item, column):  # noqa: N802 - wx naming
-        rows = self._owner._visible
+        rows = self._owner.visible_rows()
         if not 0 <= item < len(rows):
             return ''
         row = rows[item]
@@ -434,6 +435,11 @@ class MainFrame(wx.Frame):
         # main thread because Worker runs on a background thread.
         self._log_handler = GtkLoggerHandler(self._log_from_any_thread)
         logging.getLogger('bleachbit').addHandler(self._log_handler)
+
+        # wx does not run the online update check, so use the offline notice.
+        notice = get_outdated_build_notice()
+        if notice:
+            self.append_text(notice + '\n')
 
         self.Bind(wx.EVT_CLOSE, self._on_close)
 
@@ -792,7 +798,7 @@ class MainFrame(wx.Frame):
                 if warning:
                     # Mark warnings with an exclamation mark; the full
                     # text appears on hover / status.
-                    label = u'\u26a0  ' + option_name
+                    label = '\u26a0  ' + option_name
                 opts.append((option_id, label))
             entries.append((cleaner_id, name, opts))
         self._tree_model.set_data(entries)
@@ -1061,13 +1067,13 @@ class MainFrame(wx.Frame):
             dlg.Destroy()
 
     def _on_about(self, _evt):
-        import wx.adv  # pylint: disable=import-outside-toplevel
-        info = wx.adv.AboutDialogInfo()
+        from wx import adv
+        info = adv.AboutDialogInfo()
         info.SetName(APP_NAME)
         info.SetVersion(APP_VERSION + ' (wx MVP)')
         info.SetDescription(
             _('Program to clean unnecessary files'))
-        wx.adv.AboutBox(info)
+        adv.AboutBox(info)
 
     def _on_close(self, evt):
         if self._worker_thread is not None and self._worker_thread.is_alive():
@@ -1100,7 +1106,8 @@ class MainFrame(wx.Frame):
             APP_NAME, wx.ICON_INFORMATION)
 
     def _start_worker(self, really_delete, operations=None):
-        if self._worker_thread is not None and self._worker_thread.is_alive():
+        # The previous thread may have exited with UI callbacks still pending.
+        if self._worker_thread is not None:
             return
         if operations is None:
             operations = self._collect_operations()
@@ -1113,6 +1120,14 @@ class MainFrame(wx.Frame):
             # until it finishes.  Shredding brings its own ``_gui``
             # cleaner, and the startup shred runs while loading.
             return
+        try:
+            worker_thread = WorkerThread(self, really_delete, operations)
+        except RuntimeError as exc:
+            # Worker refuses to delete files if settings could not be read.
+            wx.MessageBox(str(exc), APP_NAME, wx.OK | wx.ICON_ERROR, self)
+            if self._auto_exit:
+                self.Close()
+            return
         self.log.SetValue('')
         self._log_entries = []
         self._log_display_count = 0
@@ -1124,7 +1139,7 @@ class MainFrame(wx.Frame):
         self.btn_clean.Disable()
         self.btn_abort.Enable()
         self._current_really_delete = really_delete
-        self._worker_thread = WorkerThread(self, really_delete, operations)
+        self._worker_thread = worker_thread
         self._worker_thread.start()
 
     def _clear_results(self):
@@ -1271,12 +1286,23 @@ class MainFrame(wx.Frame):
         display = '%s  \u2014  %s' % (base, human)
         self._tree_model.set_display(op, opid, display)
 
-    def worker_done(self, worker, really_delete):
+    def _finish_worker(self):
+        self._worker_thread = None
         if self._loader_thread is None:
             # Otherwise _on_loader_done enables them.
             self.btn_preview.Enable()
             self.btn_clean.Enable()
         self.btn_abort.Disable()
+
+    def worker_failed(self, message):
+        self._finish_worker()
+        self.gauge.SetValue(0)
+        self.status.SetLabel(message)
+        if self._auto_exit:
+            self.Close()
+
+    def worker_done(self, worker, really_delete):
+        self._finish_worker()
         self.gauge.SetValue(100)
         if worker.is_aborted:
             done_msg = _('Aborted.')
@@ -1290,7 +1316,6 @@ class MainFrame(wx.Frame):
             summary = _('%s\u2003%d items in preview.') % (done_msg, n_rows)
         self.status.SetLabel(summary)
         self.SetStatusText(done_msg)
-        self._worker_thread = None
         if self._auto_exit and not worker.is_aborted:
             # Started from the CLI with ``--gui-wx --exit`` (typically
             # the context-menu shred invocation).  Close the window now
@@ -1312,7 +1337,7 @@ class MainFrame(wx.Frame):
 
     def _selected_rows(self):
         """Return the row dicts behind the selected ListCtrl rows."""
-        visible = self._visible_rows()
+        visible = self.visible_rows()
         return [visible[i] for i in self._selected_indices()
                 if i < len(visible)]
 
@@ -1440,17 +1465,17 @@ class MainFrame(wx.Frame):
             if os.name == 'nt':
                 # Windows Explorer can highlight the file.
                 if os.path.exists(path):
-                    subprocess.Popen(
+                    run_external_nowait(
                         ['explorer', '/select,', os.path.normpath(path)])
                 else:
                     os.startfile(folder)  # pylint: disable=no-member
             elif sys.platform == 'darwin':
                 if os.path.exists(path):
-                    subprocess.Popen(['open', '-R', path])
+                    run_external_nowait(['open', '-R', path])
                 else:
-                    subprocess.Popen(['open', folder])
+                    run_external_nowait(['open', folder])
             else:
-                subprocess.Popen(['xdg-open', folder])
+                run_external_nowait(['xdg-open', folder])
         except OSError:
             logger.exception('Failed to open %s', folder)
 
@@ -1521,7 +1546,7 @@ class MainFrame(wx.Frame):
             return False
         return True
 
-    def _visible_rows(self):
+    def visible_rows(self):
         return self._visible
 
     def _refresh_results(self):
@@ -1613,7 +1638,7 @@ class MainFrame(wx.Frame):
             if self._auto_exit:
                 self.Close()
             return
-        if options.get('delete_confirmation'):
+        if options.get('delete_confirmation') or not options.get('expert_mode'):
             msg = _('Are you sure you want to permanently delete these '
                     'files?')
             dlg = wx.MessageDialog(

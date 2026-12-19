@@ -53,7 +53,7 @@
 %endif
 
 Name:           bleachbit
-Version:        6.0.6
+Version:        6.0.7
 Release:        1%{?dist}
 Summary:        Remove unnecessary files, free space, and maintain privacy
 License:        GPL-3.0-or-later
@@ -64,6 +64,7 @@ BuildArch:      noarch
 %if %{is_redhat_family}
 BuildRequires:  desktop-file-utils
 BuildRequires:  gettext
+BuildRequires:  make
 BuildRequires:  python3-psutil
 BuildRequires:  python3-requests
 BuildRequires:  python3-setuptools
@@ -98,7 +99,6 @@ BuildRequires:  %{pyprefix}-setuptools
 BuildRequires:  %{pyprefix}-sqlite-utils
 %endif
 BuildRequires:  %{pyprefix}-xml
-BuildRequires:  update-desktop-files
 Requires:       gobject-introspection
 Requires:       hicolor-icon-theme
 Requires:       %{pyprefix}
@@ -112,6 +112,8 @@ Requires:       %{pyprefix}-sqlite-utils
 Requires:       %{pyprefix}-xml
 Requires:       typelib(Gtk) = 3.0
 Requires:       typelib(Notify)
+# pkexec is its own package on Tumbleweed
+Requires:       /usr/bin/pkexec
 Requires:       xdg-utils
 Recommends:     libayatana-appindicator3-1
 %endif
@@ -136,39 +138,29 @@ space to prevent data recovery.
 cp org.bleachbit.BleachBit.desktop org.bleachbit.BleachBit-root.desktop
 sed -i -e 's/Name=BleachBit$/Name=BleachBit as Administrator/g' org.bleachbit.BleachBit-root.desktop
 
-make delete_windows_files
+make delete_windows_files PYTHON=%{pyexe}
 
 
 %install
+make check-revision
 make install PYTHON=%{pyexe} DESTDIR=%{buildroot} prefix=%{_prefix}
 
-%if %{is_redhat_family}
-
-sed -i -e 's/^Exec=bleachbit$/Exec=pkexec bleachbit/g' org.bleachbit.BleachBit-root.desktop
+sed -i -e 's/^Exec=bleachbit$/Exec=pkexec \/usr\/bin\/bleachbit/g' org.bleachbit.BleachBit-root.desktop
 
 desktop-file-install \
     --dir=%{buildroot}/%{_datadir}/applications/ \
     --vendor="" org.bleachbit.BleachBit-root.desktop
-
-%endif
-
 
 %if 0%{?is_opensuse}
-sed -i -e 's/^Exec=bleachbit$/Exec=xdg-su -c bleachbit/g' org.bleachbit.BleachBit-root.desktop
-
-desktop-file-install \
-    --dir=%{buildroot}/%{_datadir}/applications/ \
-    --vendor="" org.bleachbit.BleachBit-root.desktop
-
-%suse_update_desktop_file -i org.bleachbit.BleachBit-root Utility Filesystem
-
-%suse_update_desktop_file org.bleachbit.BleachBit Utility Filesystem
+desktop-file-edit --add-category=Filesystem \
+    %{buildroot}/%{_datadir}/applications/org.bleachbit.BleachBit.desktop
+desktop-file-edit --add-category=Filesystem \
+    %{buildroot}/%{_datadir}/applications/org.bleachbit.BleachBit-root.desktop
 %endif
 
 desktop-file-validate %{buildroot}/%{_datadir}/applications/org.bleachbit.BleachBit.desktop
 desktop-file-validate %{buildroot}/%{_datadir}/applications/org.bleachbit.BleachBit-root.desktop
 
-make -C po install DESTDIR=%{buildroot}
 %find_lang %{name}
 
 %if %{has_fdupes}
@@ -212,6 +204,6 @@ update-desktop-database &> /dev/null ||:
 
 %changelog
 
-* Tue Mar 18 2025 Andrew Ziem <andrew@bleachbit.org> - 6.0.6-1
-- Update to 6.0.6
+* Tue Mar 18 2025 Andrew Ziem <andrew@bleachbit.org> - 6.0.7-1
+- Update to 6.0.7
 - See https://www.bleachbit.org/news

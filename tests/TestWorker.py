@@ -274,6 +274,13 @@ class WorkerTestCase(common.BleachbitTestCase):
         self.assertIsNone(process_cache.last_scan_time)
         self.assertEqual(process_cache.processes, ())
 
+    def test_init_clears_path_spellings(self):
+        """A new worker forgets the path spellings of the last run"""
+        with mock.patch(
+                'bleachbit.FileUtilities.clear_path_spellings') as mock_clear:
+            Worker(CLI.CliCallback(), False, {'test': ['option1']})
+        mock_clear.assert_called_once_with()
+
     def test_format_minutes_remaining(self):
         """Test format_minutes_remaining() for issue #2305"""
         # The placeholder is substituted normally.
@@ -295,6 +302,51 @@ class WorkerTestCase(common.BleachbitTestCase):
                 self.assertIn('Access denied: c:\\access\\denied',
                               log_context.output[0])
                 self.assertNotIn('\\\\', log_context.output[0])
+
+    def test_SymlinkRefusedNoTraceback(self):
+        """Worker logs ELOOP and ENOTDIR refusals without a traceback"""
+        path = self.write_file('test_symlink_refused', b'')
+        for err_no in (errno.ELOOP, errno.ENOTDIR):
+            with self.subTest(errno=err_no):
+                def refuse(p, err_no=err_no):
+                    raise OSError(err_no, os.strerror(err_no), p)
+
+                cmd = Command.Function(path, refuse, 'Test')
+                worker = Worker(CLI.CliCallback(), True, {'test': ['option1']})
+                with self.assertLogs('bleachbit.Worker', level='ERROR') as cm:
+                    list(worker.execute(cmd, 'test.option1'))
+                output = '\n'.join(cm.output)
+                self.assertIn(f'Access denied: {path}', output)
+                self.assertNotIn('Traceback', output)
+                self.assertEqual(worker.total_errors, 1)
+
+    @common.skipUnlessWindows
+    def test_directory_link_refusal_explains_why_file_was_skipped(self):
+        """A refused Windows junction is not reported as generic access denied"""
+        import _winapi
+
+        target = self.mkdtemp()
+        subdir = self.mkdir(os.path.join(target, 'subdir'))
+        junction = os.path.join(self.tempdir, 'junction')
+        _winapi.CreateJunction(target, junction)
+        for folder in (target, subdir):
+            with self.subTest(folder=folder):
+                file = self.write_file(os.path.join(folder, 'file'))
+                path = os.path.join(junction, os.path.relpath(file, target))
+                worker = Worker(CLI.CliCallback(), True, {'test': ['option1']})
+                with mock.patch('bleachbit.Windows._delete_parent_lock_needed',
+                                return_value=True), \
+                        self.assertLogs('bleachbit.Worker', 'ERROR') as cm:
+                    list(worker.execute(Command.Delete(path), 'test.option1'))
+                self.assertEqual(1, len(cm.records))
+                message = cm.records[0].getMessage()
+                self.assertIn(f'Skipped deleting {path}', message)
+                self.assertIn(
+                    "use the item's path in the target folder", message)
+                self.assertIsNone(cm.records[0].exc_info)
+                self.assertEqual(worker.total_errors, 1)
+                self.assertEqual(worker.total_deleted, 0)
+                self.assertExists(file)
 
     def test_DoesNotExist(self):
         """Test Worker using Action.DoesNotExistAction"""
@@ -357,7 +409,15 @@ class WorkerTestCase(common.BleachbitTestCase):
     def test_Locked(self):
         """Test Worker using Action.LockedAction"""
         from win32com.shell import shell
-        if shell.IsUserAnAdmin():
+        from bleachbit import Windows
+        if not Windows.reboot_delete_allowed(self.tempdir):
+            # Under LocalLow, as in the low integrity CI job, the first
+            # attempt (locked) truncates and is skipped instead of being
+            # marked for deletion at reboot.
+            errors_expected = 0
+            bytes_expected = 0
+            total_deleted = 1
+        elif shell.IsUserAnAdmin():
             # If an admin, the first attempt, with locking, will mark for
             # delete (3 bytes), and the second attempt will actually delete
             # it (0 bytes, already truncated).
@@ -402,6 +462,14 @@ class WorkerTestCase(common.BleachbitTestCase):
         """Test Worker using Action.TruncateTestAction
         """
         self.action_test_helper('truncate.test', 0, 0, 4096, 2, 3, 2)
+
+    def test_refuses_to_clean_without_settings(self):
+        """A configuration that could not be read stops cleaning, not preview"""
+        from bleachbit.Options import options
+        with mock.patch.object(options, 'read_error', 'refusing to open'):
+            Worker(CLI.CliCallback(), False, {'test': ['option1']})
+            with self.assertRaisesRegex(RuntimeError, 'refusing to open'):
+                Worker(CLI.CliCallback(), True, {'test': ['option1']})
 
     def test_deep_scan(self):
         """Test for deep scan"""
@@ -462,3 +530,78 @@ class WorkerTestCase(common.BleachbitTestCase):
         self.assertEqual(worker.total_special, 0)
         self.assertEqual(worker.total_errors, 0)
         self.assertEqual(worker.total_deleted, 2)
+
+    def test_abort(self):
+        """Abort stops before the next option and skips the deep scan"""
+        filename1 = self.mkstemp(prefix='bleachbit-test-worker')
+        filename2 = self.mkstemp(prefix='bleachbit-test-worker')
+        deep_dir = self.mkdtemp(prefix='bleachbit-test-worker')
+        bak = self.write_file(os.path.join(deep_dir, 'x.bak'))
+        backends['test'] = TestCleaner.actions_to_cleaner([
+            f'<action command="delete" search="deep" regex="\\.bak$" path="{deep_dir}"/>',
+            f'<action command="delete" search="file" path="{filename1}"/>',
+            f'<action command="delete" search="file" path="{filename2}"/>'])
+        self.addCleanup(backends.pop, 'test', None)
+        ui = CLI.CliCallback(quiet=True)
+        worker = Worker(ui, True, {'test': ['option1', 'option2', 'option3']})
+        # Abort as the first file is deleted, after the deep search is queued
+        with mock.patch.object(ui, 'append_text',
+                               side_effect=lambda *_args: worker.abort()):
+            list(worker.run())
+        self.assertTrue(worker.deepscans)
+        self.assertNotExists(filename1)
+        self.assertExists(filename2)
+        self.assertExists(bak)
+        self.assertEqual(worker.total_deleted, 1)
+
+    def test_backends_cleared_mid_run(self):
+        """A cleaner refresh during a run does not stop the worker"""
+        filename1 = self.mkstemp(prefix='bleachbit-test-worker')
+        filename2 = self.mkstemp(prefix='bleachbit-test-worker')
+        backends['test1'] = TestCleaner.action_to_cleaner(
+            f'<action command="delete" search="file" path="{filename1}"/>')
+        backends['test2'] = TestCleaner.action_to_cleaner(
+            f'<action command="delete" search="file" path="{filename2}"/>')
+        self.addCleanup(backends.pop, 'test1', None)
+        self.addCleanup(backends.pop, 'test2', None)
+        worker = Worker(CLI.CliCallback(quiet=True), True,
+                        {'test1': ['option1'], 'test2': ['option1']})
+        run = worker.run()
+        self.assertTrue(next(run))
+        # register_cleaners() starts with backends.clear()
+        del backends['test1']
+        del backends['test2']
+        while next(run):
+            pass
+        self.assertNotExists(filename1)
+        self.assertNotExists(filename2)
+        self.assertEqual(worker.total_errors, 0)
+
+    def test_walk_files_cache_freed_after_run(self):
+        """A finished run does not keep its walk.files listings"""
+        dirname = self.mkdtemp(prefix='bleachbit-test-worker')
+        self.write_file(os.path.join(dirname, 'foo'))
+        backends['test'] = TestCleaner.action_to_cleaner(
+            f'<action command="delete" search="walk.files" path="{dirname}"/>')
+        self.addCleanup(backends.pop, 'test', None)
+        worker = Worker(CLI.CliCallback(quiet=True), False,
+                        {'test': ['option1']})
+        list(worker.run())
+        self.assertEqual(worker.total_deleted, 1)
+        for plugin in ActionProvider.plugins:
+            self.assertFalse(getattr(plugin, 'cache', (None,) * 4)[2], plugin)
+
+    def test_walk_files_cache_per_run(self):
+        """A run does not replay the files an earlier run deleted"""
+        dirname = self.mkdtemp(prefix='bleachbit-test-worker')
+        filename = self.write_file(os.path.join(dirname, 'foo'))
+        backends['test'] = TestCleaner.action_to_cleaner(
+            f'<action command="delete" search="walk.files" path="{dirname}"/>')
+        self.addCleanup(backends.pop, 'test', None)
+        for really_delete in (True, False):
+            worker = Worker(CLI.CliCallback(quiet=True), really_delete,
+                            {'test': ['option1']})
+            list(worker.run())
+        self.assertNotExists(filename)
+        self.assertEqual(worker.total_deleted, 0)
+        self.assertEqual(worker.total_errors, 0)

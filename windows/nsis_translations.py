@@ -20,11 +20,13 @@ or run manually via CLI flags."""
 
 import argparse
 import ast
+import io
 import os
 import re
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PO_DIR = os.path.join(ROOT_DIR, 'po')
@@ -84,6 +86,7 @@ LANGUAGE_MAP = [
 
 TRANSLATION_HINTS = {
     'ALREADY_INSTALLED': 'Dialog shown when an older version is detected. {prodname} is replaced with the product name. Do not translate placeholder.',
+    'BLEACHBIT_RUNNING': 'Dialog shown when upgrading while the old version of BleachBit is still running. Instructs the user to close it and click Retry, or click Cancel to exit.',
     'OLD_WINDOWS_WARNING': 'Dialog shown when the installer detects an old version of Windows. Instructs the user to click OK to download a compatible version or Cancel to exit.',
     'MULTIUSER_ADMIN_CREDENTIALS_REQUIRED': 'Message shown on the installation mode page description when admin rights are needed.',
     'MULTIUSER_ADMIN_UNINSTALL_CREDENTIALS_REQUIRED': 'Message shown on the installation mode page description when admin rights are needed to uninstall.',
@@ -178,10 +181,12 @@ def _parse_po_string(token):
     return ast.literal_eval(token)
 
 
-def _parse_po_file(po_path):
+def _parse_po_file(po_path, expected_msgids=None):
     """Parse a PO file and return a mapping of msgctxt to translated text.
 
     Untranslated and fuzzy entries map to the msgid, as with msgfmt.
+    If expected_msgids is provided, entries whose msgid does not match
+    expected_msgids[msgctxt] are skipped so stale translations are not used.
     """
     entries = {}
     current_ctx = None
@@ -198,8 +203,9 @@ def _parse_po_file(po_path):
                 # A blank line ends the entry, so a following entry without
                 # msgctxt cannot overwrite it
                 if current_ctx and current_id is not None and current_str is not None:
-                    use_str = current_str and not fuzzy
-                    entries[current_ctx] = current_str if use_str else current_id
+                    if expected_msgids is None or expected_msgids.get(current_ctx) == current_id:
+                        use_str = current_str and not fuzzy
+                        entries[current_ctx] = current_str if use_str else current_id
                 current_ctx = current_id = current_str = state = None
                 fuzzy = False
                 continue
@@ -232,6 +238,25 @@ def _parse_po_file(po_path):
                     current_str += text
 
     return entries
+
+
+_PLACEHOLDER_RE = re.compile(r'\$\{[A-Za-z_][A-Za-z0-9_]*\}')
+
+
+def _checked_translation(locale, key, text, english):
+    """Return text, or english when its ${...} placeholders differ.
+
+    A translator can drop or mangle a placeholder (Hungarian once shipped
+    "$" for "${prodname}"), and tests/TestTranslations.py only reports it
+    after the .po is on master. Fall back the way msgfmt does for fuzzy.
+    """
+    expected = sorted(_PLACEHOLDER_RE.findall(english))
+    actual = sorted(_PLACEHOLDER_RE.findall(text))
+    if expected == actual:
+        return text
+    print(f'WARNING: {locale} {key}: placeholders {actual} differ from '
+          f'English {expected}, using the English text', file=sys.stderr)
+    return english
 
 
 def _parse_nsis_lang_strings(nsh_path):
@@ -294,6 +319,38 @@ def _escape_nsis_text(text):
     return text
 
 
+# These become .lnk file names, so a translation must not carry a path
+# separator or an NSIS variable that expands at install time (NSIS strips
+# the other characters Win32 rejects)
+_FILENAME_KEYS = ('SHORTCUT_DEBUGGING_TERMINAL', 'SHORTCUT_NO_UAC')
+_FILENAME_REJECT = re.compile(r'[\\/$\x00-\x1f]')
+
+
+def _check_filename_text(key, text):
+    """Raise if a translation used as a file name could leave its folder"""
+    if key not in _FILENAME_KEYS:
+        return
+    plain = re.sub(r'\$\{[A-Za-z_][A-Za-z0-9_]*\}', '', text)
+    if _FILENAME_REJECT.search(plain):
+        raise RuntimeError(
+            f'{key} translation is not a plain file name: {text!r}')
+
+
+def _plain_filename_text(locale, key, text, english):
+    """Return text, or english when it could not be a plain file name
+
+    Like _checked_translation(): one bad translation must not stop the
+    .nsh for every other language.
+    """
+    try:
+        _check_filename_text(key, text)
+    except RuntimeError as e:
+        print(f'WARNING: {locale} {key}: {e}, using the English text',
+              file=sys.stderr)
+        return english
+    return text
+
+
 def write_nsis_pot():
     """Generate the template POT file using the English NSIS strings."""
     # Validate hints before generating POT
@@ -338,6 +395,7 @@ def write_nsis_langfile():
         raise RuntimeError(
             'No LANG_ENGLISH strings found in NSIS language file.')
     translations = {}
+    expected_msgids = {f'nsis:{k}': v for k, v in english_strings.items()}
 
     for locale, _lang_macro in LANGUAGE_MAP:
         if locale == 'en':
@@ -347,12 +405,13 @@ def write_nsis_langfile():
         if not os.path.exists(po_path):
             translations[locale] = {}
             continue
-        entries = _parse_po_file(po_path)
-        nsis_entries = {
-            key[len('nsis:'):]: value
-            for key, value in entries.items()
-            if key.startswith('nsis:')
-        }
+        entries = _parse_po_file(po_path, expected_msgids)
+        nsis_entries = {}
+        for key, value in entries.items():
+            if key.startswith('nsis:'):
+                key = key[len('nsis:'):]
+                nsis_entries[key] = _checked_translation(
+                    locale, key, value, english_strings[key])
         translations[locale] = nsis_entries
 
     lines = list(header_lines)
@@ -368,16 +427,15 @@ def write_nsis_langfile():
     for locale, lang_macro in LANGUAGE_MAP:
         lines.append(f'!ifdef {lang_macro}\n')
         locale_entries = translations.get(locale, {})
-        existing_entries = lang_strings.get(lang_macro, {})
         for key in sorted(english_strings):
             if locale == 'en':
                 text = english_strings[key]
             else:
-                translated = locale_entries.get(key, '')
-                if translated:
-                    text = translated
-                else:
-                    text = existing_entries.get(key, english_strings[key])
+                text = _plain_filename_text(
+                    locale, key,
+                    locale_entries.get(key) or english_strings[key],
+                    english_strings[key])
+            _check_filename_text(key, text)
             lines.append(
                 f'\tLangString {key} ${{{lang_macro}}} "{_escape_nsis_text(text)}"\n')
         lines.append('!endif\n\n')
@@ -438,6 +496,28 @@ class TestNsisEscaping(unittest.TestCase):
         self.assertEqual(_escape_nsis_text(
             'Text with "quotes"'), 'Text with $\\"quotes$\\"')
 
+    def test_check_filename_text(self):
+        """Shortcut names stay plain file names, other keys are free"""
+        _check_filename_text('SHORTCUT_NO_UAC', '${prodname} (No UAC).')
+        _check_filename_text('SHORTCUT_NO_UAC', '${prodname} (Ei UAC:ta).')
+        _check_filename_text('WELCOME_TEXT', r'..\$INSTDIR')
+        for bad in (r'..\..\Startup\x', 'a/b', '$INSTDIR', 'a\nb',
+                    '${prodname}/x'):
+            with self.assertRaises(RuntimeError):
+                _check_filename_text('SHORTCUT_NO_UAC', bad)
+
+    def test_plain_filename_text(self):
+        """A bad shortcut translation falls back to English"""
+        english = '${prodname} (No UAC)'
+        good = '${prodname} (ohne UAC)'
+        self.assertEqual(
+            _plain_filename_text('de', 'SHORTCUT_NO_UAC', good, english), good)
+        self.assertEqual(
+            _plain_filename_text('de', 'SHORTCUT_NO_UAC', 'a/b', english),
+            english)
+        self.assertEqual(
+            _plain_filename_text('de', 'WELCOME_TEXT', 'a/b', english), 'a/b')
+
     def test_escape_nsis_no_dollar_escaping(self):
         """Regression test: ensure we don't escape literal $ as $$."""
         text = 'Price: $100'
@@ -478,13 +558,13 @@ class TestNsisEscaping(unittest.TestCase):
         self.assertEqual(_parse_po_string(''), '')
         self.assertEqual(_parse_po_string('  '), '')
 
-    def _parse_po_text(self, content):
+    def _parse_po_text(self, content, expected_msgids=None):
         """Write content to a temporary PO file and parse it."""
         with tempfile.NamedTemporaryFile(mode='w', suffix='.po', delete=False, encoding='utf-8') as f:
             f.write(content)
             temp_path = f.name
         try:
-            return _parse_po_file(temp_path)
+            return _parse_po_file(temp_path, expected_msgids)
         finally:
             os.unlink(temp_path)
 
@@ -514,6 +594,36 @@ msgstr "Translated"
         self.assertEqual(self._parse_po_text(content),
                          {'nsis:FUZZY_KEY': 'English',
                           'nsis:GOOD_KEY': 'Translated'})
+
+    def test_parse_po_stale_msgid_skipped(self):
+        """Translations for an outdated msgid are skipped."""
+        content = '''msgctxt "nsis:CHANGED_KEY"
+msgid "Old English"
+msgstr "Old translation"
+
+msgctxt "nsis:CURRENT_KEY"
+msgid "Current English"
+msgstr "Current translation"
+'''
+        expected = {
+            'nsis:CHANGED_KEY': 'New English',
+            'nsis:CURRENT_KEY': 'Current English',
+        }
+        self.assertEqual(self._parse_po_text(content, expected),
+                         {'nsis:CURRENT_KEY': 'Current translation'})
+
+    def test_checked_translation_falls_back_on_placeholder_mismatch(self):
+        """A translation missing or mangling a placeholder yields English"""
+        english = '${prodname} is installed in ${VERSION}.'
+        good = '${VERSION}: ${prodname} ok'
+        self.assertEqual(_checked_translation('de', 'X', good, english), good)
+        for bad in ('A(z) $ el lesz ${VERSION}', '${proname} ${VERSION}',
+                    '${prodname} ${prodname} ${VERSION}', 'no placeholders'):
+            with self.subTest(bad=bad), \
+                    unittest.mock.patch('sys.stderr', new=io.StringIO()) as err:
+                self.assertEqual(
+                    _checked_translation('hu', 'X', bad, english), english)
+                self.assertIn('hu X', err.getvalue())
 
     def test_parse_nsis_stops_at_autogen_marker(self):
         """Regression test: ensure header parsing stops at auto-generated marker."""

@@ -10,9 +10,11 @@ Test cases for GuiUtil module.
 
 
 import os
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests import common
 from tests.common import pytest
@@ -22,13 +24,16 @@ from bleachbit.GtkShim import Gdk, Gtk, is_gtk_available
 
 HAVE_GTK = is_gtk_available()
 if HAVE_GTK:
-    from bleachbit.GuiUtil import (clear_clipboard, flush_gtk_events,
-                                   get_clipboard_paths, get_font_size_from_name)
+    from bleachbit.GuiUtil import (apply_dark_mode, clear_clipboard,
+                                   flush_gtk_events, get_clipboard_paths,
+                                   get_font_size_from_name, notify, threaded)
 
 CLIPBOARD_TIMEOUT_SECONDS = 5
 CLIPBOARD_SLEEP_SECONDS = 0.05
 
 
+# setUp and tearDown use the shared clipboard even for tests with mock data.
+@pytest.mark.no_xdist
 @unittest.skipUnless(HAVE_GTK, 'requires GTK+ module and a display environment')
 class GUIUtilClipboardTestCase(common.BleachbitTestCase):
     """Test case for module GUI Util"""
@@ -77,7 +82,9 @@ class GUIUtilClipboardTestCase(common.BleachbitTestCase):
     def _copy_paths_to_windows_clipboard(self):
         """Copy test paths using the shell clipboard, like Explorer."""
         pattern = os.path.join(self.tempdir, 'clipboard-path-*')
-        args = ('powershell.exe', 'Set-Clipboard', '-Path', pattern)
+        # The user profile only slows down startup
+        args = ('powershell.exe', '-NoProfile', '-NonInteractive',
+                'Set-Clipboard', '-Path', pattern)
         rc, _stdout, stderr = General.run_external(args)
         self.assertEqual(0, rc, stderr)
 
@@ -104,7 +111,6 @@ class GUIUtilClipboardTestCase(common.BleachbitTestCase):
             f'{elapsed:.1f}s: expected {expected}, got {got}, '
             f'targets={target_names}')
 
-    @pytest.mark.xdist_group('gui')
     def test_get_clipboard_paths_text_plain(self):
         """Get text/plain paths from the real clipboard."""
 
@@ -190,6 +196,28 @@ class GUIUtilClipboardTestCase(common.BleachbitTestCase):
                     Clipboard(), [Target(target_name)]))
 
     @common.skipIfWindows
+    def test_get_clipboard_paths_text_skips_relative_paths(self):
+        """Skip plain-text lines that are not absolute paths"""
+        text = '\n'.join(['Downloads', '../..', self.paths[0]])
+
+        class Target:
+            """Stand-in for the text/plain Gdk.Atom"""
+
+            def name(self):
+                """Return the target name"""
+                return 'text/plain'
+
+        class Clipboard:
+            """Mock clipboard for testing"""
+
+            def wait_for_text(self):
+                """Return relative and absolute paths as plain text"""
+                return text
+
+        self.assertEqual([self.paths[0]],
+                         get_clipboard_paths(Clipboard(), [Target()]))
+
+    @common.skipIfWindows
     def test_get_clipboard_paths_unusable_target_name(self):
         """Fall back to a fresh atom when a target's name cannot be decoded.
 
@@ -254,7 +282,6 @@ class GUIUtilClipboardTestCase(common.BleachbitTestCase):
         self.assertEqual(self.paths, result)
 
     @common.skipUnlessWindows
-    @pytest.mark.xdist_group('gui')
     def test_get_clipboard_paths_windows(self):
         """Get file paths from the clipboard on Windows."""
         clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
@@ -297,7 +324,64 @@ class GUIUtilFontTestCase(common.BleachbitTestCase):
             'Sans abc',
             'Sans 0',
             'Sans -1',
+            'Sans 0.5',
+            'Sans 10.5px',
+            'Sans 11 @opsz=10.5',
         )
         for font_name in tests:
             self.assertIsNone(get_font_size_from_name(font_name),
                               f"Font name '{font_name}' should return None")
+
+
+@unittest.skipUnless(HAVE_GTK, 'requires GTK+ module and a display environment')
+class GUIUtilDarkModeTestCase(common.BleachbitTestCase):
+    """Test case for apply_dark_mode()"""
+
+    def test_apply_dark_mode(self):
+        """apply_dark_mode() sets the preference only when it differs"""
+        fake = mock.Mock()
+        fake.get_property.return_value = True
+        with mock.patch.object(Gtk.Settings, 'get_default', return_value=fake):
+            # pylint: disable-next=possibly-used-before-assignment
+            apply_dark_mode(True)
+            fake.set_property.assert_not_called()
+            apply_dark_mode(False)
+        fake.set_property.assert_called_once_with(
+            'gtk-application-prefer-dark-theme', False)
+
+
+@unittest.skipUnless(HAVE_GTK, 'requires GTK+ module and a display environment')
+class GUIUtilNotifyTestCase(common.BleachbitTestCase):
+    """Test case for notify()"""
+
+    def test_notify_plyer_only_on_windows(self):
+        """Outside Windows, notify() does not use an installed plyer"""
+        with mock.patch('bleachbit.GuiUtil.IS_WINDOWS', False), \
+                mock.patch('bleachbit.GuiUtil.IS_MAC', False), \
+                mock.patch('importlib.util.find_spec', return_value=object()), \
+                mock.patch('bleachbit.GuiUtil.notify_plyer') as mock_plyer, \
+                mock.patch('bleachbit.GuiUtil.notify_gi') as mock_gi:
+            # pylint: disable-next=possibly-used-before-assignment
+            notify('test')
+        mock_plyer.assert_not_called()
+        mock_gi.assert_called_once_with('test')
+
+
+@unittest.skipUnless(HAVE_GTK, 'requires GTK+ module and a display environment')
+class GUIUtilThreadedTestCase(common.BleachbitTestCase):
+    """Test case for the threaded decorator"""
+
+    def test_threaded_starts_daemon_thread(self):
+        """A hung background task must not keep the process from exiting"""
+        is_daemon = []
+        done = threading.Event()
+
+        # pylint: disable-next=possibly-used-before-assignment
+        @threaded
+        def task():
+            is_daemon.append(threading.current_thread().daemon)
+            done.set()
+
+        task()
+        self.assertTrue(done.wait(5))
+        self.assertEqual([True], is_daemon)

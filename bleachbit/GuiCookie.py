@@ -19,9 +19,10 @@ import bleachbit
 from bleachbit import General
 from bleachbit.Constant import URL_COOKIE_MGR
 from bleachbit.Cookie import list_unique_cookies, load_keep_list, COOKIE_KEEP_LIST_FILENAME
-from bleachbit.FileUtilities import open_for_overwrite
+from bleachbit.FileUtilities import _open_nofollow_fd
 from bleachbit.GuiBasic import open_url
 from bleachbit.Language import get_text as _, nget_text as _n
+from bleachbit.Options import _check_config_path, _open_config_write
 
 logger = logging.getLogger(__name__)
 
@@ -30,12 +31,46 @@ COOKIE_DISCOVERY_WARN_THRESHOLD = 15.0  # seconds
 COOKIE_DISCOVERY_DEBUG_THRESHOLD = 5.0  # seconds
 
 
+class _CookieFilter:
+    """Visible func for the cookie list, holding no reference to the pane
+
+    GTK keeps the visible func where gc cannot see it, so a pane method
+    there would keep every closed pane alive.
+    """
+
+    def __init__(self):
+        self.search_text = ''
+        self.selected_only = False
+
+    def __call__(self, model, tree_iter, _data):
+        if self.search_text and self.search_text not in model[tree_iter][1].lower():
+            return False
+        if self.selected_only:
+            return bool(model[tree_iter][0])
+        return True
+
+
+def _open_keep_list(path, create):
+    """Open the keep list for writing, exclusively when creating it"""
+    if create:
+        _check_config_path(path)
+        # A hard link raced in is refused, not truncated and given to the user
+        return open(path, 'x', encoding='utf-8', opener=_open_nofollow_fd)
+    return _open_config_write(path, encoding='utf-8', errors=None)
+
+
+def _mark_destroyed(pane):
+    pane._destroyed = True  # pylint: disable=protected-access
+
+
 class CookieManagerPane(Gtk.Box):
     """Widget for managing cookies to keep when cleaning."""
 
     def __init__(self, bottom_widget=None):
         Gtk.Box.__init__(
             self, orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self._destroyed = False
+        self.connect('destroy', _mark_destroyed)
 
         # Instructions label
         instructions = Gtk.Label()
@@ -59,9 +94,7 @@ class CookieManagerPane(Gtk.Box):
                 url=URL_COOKIE_MGR))
         notice_label.set_line_wrap(True)
         notice_label.set_xalign(0)
-        notice_label.connect(
-            "activate-link",
-            lambda _label, url: open_url(url, parent_window=None, prompt=True))
+        notice_label.connect("activate-link", self.on_activate_link)
         notice_box.pack_start(notice_label, False, False, 0)
         self.pack_start(notice_box, False, False, 0)
 
@@ -90,8 +123,6 @@ class CookieManagerPane(Gtk.Box):
         self.selected_toggle.connect("toggled", self.on_selected_toggle)
         search_box.pack_start(self.selected_toggle, False, False, 0)
 
-        self.show_selected_only = False
-
         # Create scrollable window for cookie list
         scrolled = Gtk.ScrolledWindow()
         scrolled.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -100,7 +131,22 @@ class CookieManagerPane(Gtk.Box):
 
         self.keep_list_path = os.path.join(
             bleachbit.options_dir, COOKIE_KEEP_LIST_FILENAME)
-        self.saved_domains = load_keep_list()
+        try:
+            self.saved_domains = load_keep_list()
+        except (OSError, ValueError) as exc:
+            # Start empty, so the next save replaces the unreadable file.
+            logger.error("Failed to load cookie keep list %s: %s",
+                         self.keep_list_path, exc)
+            self.saved_domains = set()
+            error_label = Gtk.Label(label=_(
+                # TRANSLATORS: Warning in the manage cookies dialog when the
+                # saved list is damaged or cannot be opened. Selected cookies
+                # are kept, not deleted. Changing the selection replaces the list.
+                "The list of cookies to keep could not be read, so cookies "
+                "will not be deleted. Change the selection to save a new list."))
+            error_label.set_line_wrap(True)
+            error_label.set_xalign(0)
+            self.pack_start(error_label, False, False, 0)
         self._is_loading = False
 
         # Create cookie list store: checkbox, domain
@@ -108,7 +154,8 @@ class CookieManagerPane(Gtk.Box):
 
         # Create filter for the list store
         self.cookie_filter = self.cookie_store.filter_new()
-        self.cookie_filter.set_visible_func(self.filter_cookies)
+        self._filter = _CookieFilter()
+        self.cookie_filter.set_visible_func(self._filter)
 
         # Create the TreeView
         self.treeview = Gtk.TreeView(model=self.cookie_filter)
@@ -123,7 +170,7 @@ class CookieManagerPane(Gtk.Box):
         # TRANSLATORS: Column header in the manage cookies dialog.
         # 'Host' is a noun meaning the website hostname (domain name) of the cookie.
         column_domain = Gtk.TreeViewColumn(_("Host"), renderer_text, text=1)
-        column_domain.set_sort_column_id(1)
+        # Not sortable: a TreeModelFilter cannot sort, and rows are added sorted.
         column_domain.set_resizable(True)
         column_domain.set_expand(True)
         self.treeview.append_column(column_domain)
@@ -163,16 +210,22 @@ class CookieManagerPane(Gtk.Box):
 
         try:
             mkfile = not os.path.exists(self.keep_list_path)
-            with open_for_overwrite(self.keep_list_path, encoding="utf-8") as f:
+            with _open_keep_list(self.keep_list_path, mkfile) as f:
                 json.dump(keep_list, f, indent=2)
-            if mkfile and General.sudo_mode():
-                General.chownself(self.keep_list_path)
+                if mkfile and General.sudo_mode():
+                    General.chownself(self.keep_list_path, f.fileno())
             self.saved_domains = set(keep_list)
             return True
         except OSError as exc:
             logger.error("Failed to save cookie keep list %s: %s",
                          self.keep_list_path, exc)
             return False
+
+    def on_activate_link(self, _label, url):
+        """Open the documentation link after asking the user"""
+        open_url(url, parent_window=self.get_toplevel(), prompt=True)
+        # Otherwise GTK opens the link too, even after Cancel
+        return True
 
     def update_stat_label(self):
         """Update the stat label: how many selected"""
@@ -237,31 +290,15 @@ class CookieManagerPane(Gtk.Box):
         for path in paths:
             self.cookie_store[path][0] = is_selected
 
-    def filter_cookies(self, model, tree_iter, _data):
-        """Filter function for the cookie list"""
-        search_text = self.search_entry.get_text().lower()
-        if not search_text:
-            matches_search = True
-        else:
-            domain = model[tree_iter][1].lower()
-            matches_search = search_text in domain
-
-        if not matches_search:
-            return False
-
-        if self.show_selected_only:
-            return bool(model[tree_iter][0])
-
-        return True
-
     def on_selected_toggle(self, widget):
         """Toggle whether only selected cookies should be visible."""
-        self.show_selected_only = widget.get_active()
+        self._filter.selected_only = widget.get_active()
         self.cookie_filter.refilter()
         self.update_stat_label()
 
     def on_search_changed(self, _widget):
         """Called when the search text changes"""
+        self._filter.search_text = self.search_entry.get_text().lower()
         self.cookie_filter.refilter()
         self.update_stat_label()
 
@@ -300,7 +337,8 @@ class CookieManagerPane(Gtk.Box):
             discovered = []
             try:
                 discovered = list_unique_cookies()
-            except (OSError, RuntimeError, ValueError) as exc:  # pragma: no cover - defensive logging
+            except Exception as exc:  # pragma: no cover - defensive logging
+                # Anything else would leave the page loading forever.
                 logger.error("Failed to enumerate cookies: %s", exc)
             duration = time.monotonic() - start
             if duration >= COOKIE_DISCOVERY_WARN_THRESHOLD:
@@ -314,6 +352,9 @@ class CookieManagerPane(Gtk.Box):
 
     def _finish_populate(self, discovered):
         """Called on the GTK main thread after cookie discovery finishes."""
+        # Preferences was closed while discovery ran
+        if self._destroyed:
+            return False
         self._is_loading = False
         self._spinner.stop()
         self._spinner_box.destroy()
@@ -321,7 +362,9 @@ class CookieManagerPane(Gtk.Box):
         self.select_all_btn.set_sensitive(True)
         self.deselect_all_btn.set_sensitive(True)
 
-        all_hosts = {h.strip() for h in discovered if h}
+        # Normalize like load_keep_list() so a saved '.example.com' still
+        # matches its row.
+        all_hosts = {h.strip().lstrip('.').lower() for h in discovered if h}
         all_hosts.update(self.saved_domains)
         sorted_hosts = sorted(all_hosts, key=lambda host: host.lower())
 

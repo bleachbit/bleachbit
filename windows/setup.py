@@ -40,8 +40,9 @@ import certifi
 # local import
 import bleachbit
 from setup import supported_languages
-from bleachbit.CleanerML import CleanerML
+from bleachbit.CleanerML import prune_cleaners
 from bleachbit.FileUtilities import children_in_directory
+from bleachbit.Windows import GDK_DLL
 from bleachbit.SystemInformation import get_version
 from windows.NsisUtilities import write_nsis_expressions_to_files
 
@@ -253,7 +254,31 @@ def assert_execute_comms_check():
                    'FIVE BY FIVE')
 
 
-def run_cmd(cmd, check=True, log_cmd=True):
+def assert_execute_windows_version():
+    """Check the exe manifest lets Windows report its real version"""
+    logger.info('Checking bleachbit_console.exe sees the real Windows version')
+    args = [r'dist\bleachbit_console.exe', '--sysinfo', '--no-uac']
+    output = subprocess.check_output(
+        args, stderr=subprocess.STDOUT, timeout=120).decode(SetupEncoding)
+
+    def find(key):
+        match = re.search(rf'^{re.escape(key)} = (\d+\.\d+)', output, re.M)
+        if not match:
+            raise RuntimeError(
+                f'{key} not found in --sysinfo output:\n{output}')
+        return match.group(1)
+
+    # platform asks WMI or "ver", which don't go through the exe manifest
+    real = find('platform.uname().version')
+    for key in ('sys.getwindowsversion()', 'get_windows_version()'):
+        reported = find(key)
+        if reported != real:
+            raise RuntimeError(
+                f'{key} is {reported} in the exe but the real version is '
+                f'{real}. Check the manifest in windows/bleachbit.manifest.')
+
+
+def run_cmd(cmd, check=True, log_cmd=True, env=None):
     """Run a command and log the output
 
     Return the exit code. If check is true, a non-zero exit code aborts.
@@ -266,7 +291,8 @@ def run_cmd(cmd, check=True, log_cmd=True):
         else:
             logger.info(cmd)
     with subprocess.Popen(cmd, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          env=env) as p:
         stdout, stderr = p.communicate()
         if stdout:
             logger.info(stdout.decode(SetupEncoding))
@@ -299,15 +325,8 @@ def sign_files(filenames):
     """
     if os.path.exists('CodeSign.bat'):
         logger.info('Signing code: %s', ' '.join(filenames))
-        cmd = ['CodeSign.bat', *filenames]
-        # Not fatal because signing needs a certificate that may be missing
-        returncode = run_cmd(cmd, check=False)
-        if returncode:
-            logger.error('CodeSign.bat exited with code %d for %s',
-                         returncode, ' '.join(filenames))
-    else:
-        logger.warning('CodeSign.bat not available for %s',
-                       ' '.join(filenames))
+        # A failed signature must not ship unnoticed
+        run_cmd(['CodeSign.bat', *filenames])
 
 
 def get_dir_size(start_path='.'):
@@ -454,7 +473,7 @@ def environment_check():
         NSIS_EXE, 'NSIS executable not found: will try to build portable BleachBit')
 
     logger.info('Checking for 7-Zip')
-    check_exist(SZ_EXE, '7-Zip executable not found')
+    assert_exist(SZ_EXE)
 
 
 def build_py2exe():
@@ -476,10 +495,19 @@ def build_py2exe():
         'copyright': bleachbit.APP_COPYRIGHT,
     }
 
+    # py2exe drops the manifest of its template exe. Without one Windows
+    # reports version 6.2 (Windows 8) to the application.
+    manifest_path = 'windows/bleachbit.manifest'
+    assert_exist(manifest_path)
+    with open(manifest_path, encoding='utf-8') as f:
+        manifest = f.read()
+    rt_manifest = 24
+
     # GUI bleachbit.exe
     gui_target = {
         'script': 'bleachbit.py',
         'icon_resources': [(1, 'windows/bleachbit.ico')],
+        'other_resources': [(rt_manifest, 1, manifest)],
         'version_info': version_info
     }
 
@@ -595,7 +623,7 @@ def build():
     os.makedirs(os.path.join('dist', 'share'), exist_ok=True)
 
     logger.info('Copying GTK helpers')
-    for exe in glob.glob1(GTK_LIBDIR, 'gspawn-win*-helper*.exe'):
+    for exe in glob.glob('gspawn-win*-helper*.exe', root_dir=GTK_LIBDIR):
         copy_file(os.path.join(GTK_LIBDIR, exe), os.path.join('dist', exe))
     for exe in ('fc-cache.exe', 'gdbus.exe'):
         copy_file(os.path.join(GTK_LIBDIR, exe), os.path.join('dist', exe))
@@ -604,6 +632,8 @@ def build():
     for d in ('fonts', 'gtk-3.0'):
         path = os.path.join(GTK_DIR, 'etc', d)
         copy_tree(path, os.path.join('dist', 'etc', d))
+    # GTK then loads the dark theme first, the default dark_mode option
+    copy_file(r'windows\settings.ini', r'dist\etc\gtk-3.0\settings.ini')
     for d in ('gdk-pixbuf-2.0', 'girepository-1.0'):
         path = os.path.join(GTK_DIR, 'lib', d)
         copy_tree(path, os.path.join('dist', 'lib', d))
@@ -613,16 +643,9 @@ def build():
         path = os.path.join(gtk_share, d)
         copy_tree(path, os.path.join('dist', 'share', d))
 
-    logger.info('Fixing paths in loaders.cache file')
-    loaders_fn = os.path.join(
-        'dist', 'lib', 'gdk-pixbuf-2.0', '2.10.0', 'loaders.cache')
-    with open(loaders_fn, 'r+', encoding=SetupEncoding) as f:
-        data = f.read()
-        data = re.sub(r'^".*[/\\](.*\.dll)"$',
-                      r'"\1"', data, flags=re.I | re.M)
-        f.seek(0)
-        f.write(data)
-        f.truncate()
+    # The startup checks before shrink() rebuilds it need working paths
+    fix_loaders_cache_paths(os.path.join(
+        'dist', 'lib', 'gdk-pixbuf-2.0', '2.10.0', 'loaders.cache'))
 
     schemas_dir = 'share\\glib-2.0\\schemas'
     gschemas_compiled_src = os.path.join(
@@ -633,8 +656,13 @@ def build():
     copy_file('bleachbit.png', 'dist\\share\\bleachbit.png')
     # bleachbit.ico is used the for pop-up notification.
     copy_file('windows\\bleachbit.ico', 'dist\\share\\bleachbit.ico')
-    for dll in glob.glob1(GTK_LIBDIR, '*.dll'):
+    for dll in glob.glob('*.dll', root_dir=GTK_LIBDIR):
         copy_file(os.path.join(GTK_LIBDIR, dll), 'dist\\' + dll)
+    # The psutil abi3 wheel links against python3.dll instead of python312.dll.
+    # Check that we bundle it, even if the build environment can load a copy.
+    assert_exist('dist\\python3.dll',
+                 'python3.dll is required by the psutil abi3 wheel')
+    assert_exist(os.path.join('dist', GDK_DLL))
 
     # Copy share files
     copy_file('share\\app-menu.ui', 'dist\\share\\app-menu.ui')
@@ -868,23 +896,15 @@ def upx():
 
 
 @count_size_improvement
-def delete_linux_only():
-    """Delete Linux-only cleaners to reduce size"""
-    logger.info('Deleting Linux-only cleaners')
-    files = recursive_glob('dist/share/cleaners/', ['*.xml'])
-    for fn in files:
-        cml = CleanerML(fn)
-        if not cml.get_cleaner().is_usable():
-            logger.info('Deleting cleaner not usable on this OS: %s', fn)
-            os.remove(fn)
+def delete_foreign_cleaners():
+    """Delete the cleaners that have nothing to do on Windows"""
+    logger.info('Deleting cleaners for other operating systems')
+    for fn in prune_cleaners('dist\\share\\cleaners', 'win32'):
+        logger.info('Deleted cleaner: %s', fn)
 
 
 def repack_library(settings):
     """Prune library.zip and repack it stored, so imports skip inflate"""
-    if not os.path.exists(SZ_EXE):
-        logger.warning('%s does not exist', SZ_EXE)
-        return
-
     logger.info('Repacking library.zip with 7-Zip')
 
     # extract library.zip
@@ -964,10 +984,12 @@ def shrink(settings):
         upx()
     clean_dist_locale()
 
-    delete_linux_only()
+    delete_foreign_cleaners()
 
     if settings['recompress_lib']:
         repack_library(settings)
+
+    rebuild_loaders_cache()
 
     # so calculate the size of the folder, as it is a goal to shrink it.
     logger.info('Final size of the dist folder: %s',
@@ -975,7 +997,56 @@ def shrink(settings):
 
     # After all the shrink changes, check that the app still works.
     assert_execute_console()
+    assert_execute([r'dist\bleachbit_console.exe', '--psutil-check', '--no-uac'],
+                   'psutil imported:')
     assert_execute_comms_check()
+    assert_execute_windows_version()
+
+
+def rebuild_loaders_cache():
+    """Rebuild loaders.cache from what dist ships
+
+    Run after the pruning in shrink() so a DLL the SVG loader needs
+    fails the build when it's missing or was pruned.
+    """
+    logger.info('Rebuilding loaders.cache file')
+    # The GTK bundle's copy can predate the SVG loader and list nothing
+    dist_dir = os.path.abspath('dist')
+    pixbuf_dir = os.path.join(dist_dir, 'lib', 'gdk-pixbuf-2.0', '2.10.0')
+    loaders_fn = os.path.join(pixbuf_dir, 'loaders.cache')
+    query_loaders = os.path.join(
+        GTK_DIR, 'tools', 'gdk-pixbuf', 'gdk-pixbuf-query-loaders.exe')
+    assert_exist(query_loaders)
+    # Windows looks next to the exe first and the bundle keeps its own
+    # glib etc. there, so run a copy that can only find the DLLs in dist
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_exe = shutil.copy(query_loaders, tmp_dir)
+        env = dict(os.environ,
+                   GDK_PIXBUF_MODULEDIR=os.path.join(pixbuf_dir, 'loaders'),
+                   GDK_PIXBUF_MODULE_FILE=loaders_fn,
+                   PATH=dist_dir)
+        run_cmd([tmp_exe, '--update-cache'], env=env)
+    data = fix_loaders_cache_paths(loaders_fn)
+    # query-loaders skips a loader it can't load and still exits 0
+    if '"pixbufloader-svg.dll"' not in data:
+        logger.error('%s has no SVG loader', loaders_fn)
+        sys.exit(1)
+
+
+def fix_loaders_cache_paths(loaders_fn):
+    """Strip the directories from the loader paths in loaders.cache
+
+    GdkPixbuf finds a bare file name in its loaders folder, wherever dist is.
+    Return the new contents.
+    """
+    with open(loaders_fn, 'r+', encoding=SetupEncoding) as f:
+        data = f.read()
+        data = re.sub(r'^".*[/\\](.*\.dll)"$',
+                      r'"\1"', data, flags=re.I | re.M)
+        f.seek(0)
+        f.write(data)
+        f.truncate()
+    return data
 
 
 def keep_font_cache_in_portable(portable_dir):
@@ -1006,16 +1077,16 @@ def keep_font_cache_in_portable(portable_dir):
 
 
 def package_portable(settings):
-    """Package the portable version"""
+    """Package the portable version and return the archive path"""
     logger.info('Building portable')
     copy_tree('dist', 'BleachBit-Portable')
     with open("BleachBit-Portable\\BleachBit.ini", "w", encoding=SetupEncoding) as text_file:
         text_file.write("[Portable]")
     keep_font_cache_in_portable('BleachBit-Portable')
 
-    archive('BleachBit-Portable',
-            f'BleachBit-{get_version()}-portable{settings["upx_tag"]}.zip',
-            settings, use_advzip=True)
+    outfile = f'BleachBit-{get_version()}-portable{settings["upx_tag"]}.zip'
+    archive('BleachBit-Portable', outfile, settings, use_advzip=True)
+    return outfile
 
 
 def nsis(opts, exe_name, nsi_path, settings):
@@ -1042,14 +1113,14 @@ def installer_name(settings, lang='', ext='exe'):
 
 
 def package_installer(settings, nsi_path=r'windows\bleachbit.nsi'):
-    """Package the installer"""
+    """Package the installer and return the paths it built"""
 
     assert isinstance(settings, dict)
     assert isinstance(nsi_path, str)
 
     if not os.path.exists(NSIS_EXE):
         logger.warning('NSIS not found, so not building installer')
-        return
+        return []
 
     logger.info('Building installer')
 
@@ -1071,6 +1142,7 @@ def package_installer(settings, nsi_path=r'windows\bleachbit.nsi'):
     # development builds skip it by default; pass max-effort to enable.
     build_english = settings['build_english']
 
+    outputs = [exe_name_multilang]
     if settings['fast']:
         sign_files((exe_name_multilang,))
     elif build_english:
@@ -1082,18 +1154,18 @@ def package_installer(settings, nsi_path=r'windows\bleachbit.nsi'):
         # version as malware.
         nsis(opts + ' /DNoTranslations', exe_name_en, nsi_path, settings)
         sign_files((exe_name_multilang, exe_name_en))
+        outputs.append(exe_name_en)
     else:
         # English-only installer skipped (e.g., non-tag CI build).
         sign_files((exe_name_multilang,))
 
-    if os.path.exists(SZ_EXE):
-        logger.info('Zipping installer')
-        # The archive does not have the folder name.
-        infile = f'{ROOT_DIR}\\{exe_name_multilang}'
-        outfile = os.path.splitext(infile)[0] + '.zip'
-        archive(infile, outfile, settings)
-    else:
-        logger.warning('%s does not exist', SZ_EXE)
+    logger.info('Zipping installer')
+    # The archive does not have the folder name.
+    infile = f'{ROOT_DIR}\\{exe_name_multilang}'
+    outfile = os.path.splitext(infile)[0] + '.zip'
+    archive(infile, outfile, settings)
+    outputs.append(outfile)
+    return outputs
 
 
 def main():
@@ -1106,13 +1178,13 @@ def main():
                 settings['preset'], settings['upx'], settings['advzip'])
     build()
     shrink(settings)
-    package_portable(settings)
-    package_installer(settings)
+    outputs = [package_portable(settings)]
+    outputs += package_installer(settings)
     # Clearly show the sizes of the files that end users download because the
     # goal is to minimize them.
-    subprocess.run(
-        ['cmd', '/c', 'dir', '*.zip', r'windows\*.exe', r'windows\*.zip'],
-        check=False)
+    for fn in outputs:
+        logger.info('%15s B  %s', f'{os.path.getsize(fn):,}',
+                    os.path.relpath(fn))
     duration = time.time() - start_time
     minutes = int(duration // 60)
     seconds = int(duration % 60)

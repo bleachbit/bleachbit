@@ -16,6 +16,7 @@ import errno
 import itertools
 import json
 import locale
+import mmap
 import os
 import sqlite3
 import stat
@@ -23,7 +24,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import unittest.mock
+
+import urllib.parse
 import warnings
 
 # third-party import
@@ -34,16 +38,24 @@ from tests.common import pytest
 
 # local import
 from bleachbit.FileUtilities import (
+    _file_type,
+    _open_nofollow_fd,
+    _mount_points_below,
+    _posix_keep_list_spelling,
     _remove_windows_readonly,
     _truncate_locked_file,
+    _windir_path,
+    open_for_overwrite,
+    _windows_spelling,
     bytes_to_human,
+    children_below,
     children_in_directory,
+    clear_path_spellings,
     clean_ini,
     clean_json,
     delete_file,
     delete,
     detect_encoding,
-    ego_owner,
     exe_exists,
     execute_sqlite3,
     exists_in_path,
@@ -55,6 +67,13 @@ from bleachbit.FileUtilities import (
     get_filesystem_type,
     getsize,
     getsizedir,
+    check_below,
+    pin_home_top,
+    pin_system_top,
+    pin_top,
+    root_owned_anchor,
+    sandbox_root,
+    WalkTop,
     globex,
     guess_overwrite_paths,
     human_to_bytes,
@@ -62,10 +81,12 @@ from bleachbit.FileUtilities import (
     is_hard_link,
     is_normal_directory,
     listdir,
+    open_files_linux,
     open_files_lsof,
     open_files_psutil,
     open_files_freebsd,
     OpenFiles,
+    _linux_mount,
     same_partition,
     truncate_file,
     uris_to_paths,
@@ -74,12 +95,16 @@ from bleachbit.FileUtilities import (
 )
 from bleachbit.General import gc_collect, run_external
 from bleachbit.Options import init_configuration, options
-from bleachbit import logger, FS_CASE_SENSITIVE, IS_FREEBSD, IS_LINUX, IS_POSIX, IS_WINDOWS
+from bleachbit import logger, FS_CASE_SENSITIVE, IS_FREEBSD, IS_LINUX, IS_MAC, IS_POSIX, IS_WINDOWS
+
+if os.name == 'posix':
+    import fcntl
 
 
 if IS_WINDOWS:
     from bleachbit import Windows
     # pylint: disable=import-error
+    import pywintypes
     import win32api
     import win32com.shell
     import win32con
@@ -442,6 +467,10 @@ class FileUtilitiesTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             def is_symlink(self):
                 return False
 
+            def stat(self, follow_symlinks=True):
+                del follow_symlinks
+                return os.stat_result((0,) * 10)
+
         class _RaisingScandir:
             """Yields one file entry, then raises PermissionError mid-iteration."""
 
@@ -497,6 +526,10 @@ class FileUtilitiesTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
 
             def is_junction(self):
                 return False
+
+            def stat(self, follow_symlinks=True):
+                del follow_symlinks
+                return os.stat_result((0,) * 10)
 
         class _FakeScandir:
             def __init__(self, entries):
@@ -592,6 +625,186 @@ class FileUtilitiesTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         entries_files_only = list(children_in_directory(base_dir, False))
         self.assertEqual(entries_files_only, [real_file])
         self.assertEqual(len(entries_files_only), 1)
+
+    @common.skipIfWindows
+    def test_children_below_path_max(self):
+        """children_below() skips paths as long as PC_PATH_MAX"""
+        top = self.mkdir('children-below-path-max')
+        sub = self.mkdir(os.path.join(top, 'd'))
+        kept = [self.write_file(os.path.join(top, 'f')),
+                self.write_file(os.path.join(sub, 'f'))]
+        long_dir = self.mkdir(os.path.join(top, 'long-dir'))
+        skipped = [self.write_file(os.path.join(sub, 'ff')),
+                   self.write_file(os.path.join(long_dir, 'f'))]
+
+        path_max = len(os.fsencode(os.path.join(sub, 'ff')))
+        with unittest.mock.patch('os.pathconf', return_value=path_max):
+            self.assertCountEqual(dict(children_below(top)), kept)
+        for fallback in ({'return_value': -1}, {'side_effect': OSError}):
+            with unittest.mock.patch('os.pathconf', **fallback):
+                self.assertCountEqual(dict(children_below(top)),
+                                      kept + skipped)
+
+    @common.skipIfWindows
+    def test_children_below(self):
+        """children_below() lists non-directories and never enters a link"""
+        top = self.mkdtemp()
+        real_file = self.write_file(os.path.join(top, 'file'), b'abc')
+        nested = self.mkdir(os.path.join(top, 'sub', 'nested'))
+        nested_file = self.write_file(os.path.join(nested, 'nested-file'))
+        outside = self.mkdtemp()
+        self.write_file(os.path.join(outside, 'outside-file'))
+        dir_link = os.path.join(top, 'dir-link')
+        os.symlink(outside, dir_link)
+        dangling_link = os.path.join(top, 'dangling-link')
+        os.symlink('missing-target', dangling_link)
+
+        found = dict(children_below(top))
+        self.assertCountEqual(found, [real_file, nested_file, dir_link,
+                                      dangling_link])
+        self.assertTrue(stat.S_ISREG(found[real_file].st_mode))
+        self.assertEqual(found[real_file].st_size, 3)
+        self.assertTrue(stat.S_ISLNK(found[dir_link].st_mode))
+        self.assertTrue(stat.S_ISLNK(found[dangling_link].st_mode))
+
+    @common.skipIfWindows
+    def test_children_below_deep(self):
+        """children_below() holds no descriptor per directory level"""
+        top = self.mkdir('children-below-deep')
+        deep = self.mkdir(os.path.join(top, *['d'] * 20))
+        path = self.write_file(os.path.join(deep, 'f'))
+        real_open, real_close = os.open, os.close
+        open_fds = set()
+        peak = 0
+
+        def counting_open(*args, **kwargs):
+            nonlocal peak
+            fd = real_open(*args, **kwargs)
+            open_fds.add(fd)
+            peak = max(peak, len(open_fds))
+            return fd
+
+        def counting_close(fd):
+            open_fds.discard(fd)
+            real_close(fd)
+
+        with unittest.mock.patch('os.open', side_effect=counting_open), \
+                unittest.mock.patch('os.close', side_effect=counting_close):
+            self.assertEqual(list(dict(children_below(top))), [path])
+        self.assertEqual(open_fds, set())
+        self.assertLessEqual(peak, 2)
+
+    @common.skipIfWindows
+    def test_mount_points_below(self):
+        """_mount_points_below() reads mounts below dirname from mountinfo"""
+        top = self.mkdir('mount-points-below')
+        real = os.path.realpath(top)
+        mountinfo = ('22 1 8:1 / / rw - ext4 /dev/sda1 rw\n'
+                     f'30 22 0:40 / {real} rw - tmpfs tmpfs rw\n'
+                     f'31 30 8:1 /srv {real}/bind rw - ext4 /dev/sda1 rw\n'
+                     f'32 30 0:41 / {real}/a\\040b rw - tmpfs tmpfs rw\n'
+                     f'33 22 0:42 / {real}-sibling rw - tmpfs tmpfs rw\n')
+        with unittest.mock.patch('bleachbit.FileUtilities.IS_LINUX', True):
+            with unittest.mock.patch(
+                    'bleachbit.FileUtilities.open', create=True,
+                    new=unittest.mock.mock_open(read_data=mountinfo.encode())):
+                self.assertEqual(_mount_points_below(top),
+                                 {os.path.join(top, 'bind'),
+                                  os.path.join(top, 'a b')})
+            with unittest.mock.patch('bleachbit.FileUtilities.open',
+                                     create=True, side_effect=OSError):
+                self.assertEqual(_mount_points_below(top), set())
+        with unittest.mock.patch('bleachbit.FileUtilities.IS_LINUX', False):
+            self.assertEqual(_mount_points_below(top), set())
+
+    @common.skipIfWindows
+    def test_children_same_device_mount_table(self):
+        """same_device also skips a bind mount, which keeps st_dev"""
+        top = self.mkdir('children-mount-table')
+        top_file = self.write_file(os.path.join(top, 'file'))
+        bind = self.mkdir(os.path.join(top, 'bind'))
+        bind_file = self.write_file(os.path.join(bind, 'file'))
+        # A file can be bind-mounted onto another file
+        file_bind = self.write_file(os.path.join(top, 'file-bind'))
+
+        with unittest.mock.patch('bleachbit.FileUtilities._mount_points_below',
+                                 return_value={bind, file_bind}):
+            self.assertEqual(list(dict(children_below(top, same_device=True))),
+                             [top_file])
+            self.assertEqual(list(dict(children_below(
+                top, list_directories=True, same_device=True))), [top_file])
+            self.assertEqual(
+                list(children_in_directory(top, True, same_device=True)),
+                [top_file])
+            self.assertCountEqual(children_in_directory(top, True),
+                                  [top_file, bind_file, bind, file_bind])
+
+    @common.skipIfWindows
+    def test_children_in_directory_same_device(self):
+        """children_in_directory(same_device=True) skips other filesystems"""
+        top = self.mkdir('children-in-directory-device')
+        top_file = self.write_file(os.path.join(top, 'file'))
+        sub = self.mkdir(os.path.join(top, 'mounted'))
+        sub_file = self.write_file(os.path.join(sub, 'file'))
+
+        self.assertCountEqual(
+            children_in_directory(top, True, same_device=True),
+            [top_file, sub, sub_file])
+        other_dev = unittest.mock.Mock(st_dev=os.stat(top).st_dev + 1)
+        with unittest.mock.patch('os.stat', return_value=other_dev):
+            self.assertEqual(
+                list(children_in_directory(top, True, same_device=True)),
+                [top_file])
+
+    @common.skipIfWindows
+    def test_children_below_same_device(self):
+        """children_below(same_device=True) stays off other filesystems"""
+        top = self.mkdir('children-below-device')
+        top_file = self.write_file(os.path.join(top, 'file'))
+        sub = self.mkdir(os.path.join(top, 'mounted'))
+        sub_file = self.write_file(os.path.join(sub, 'file'))
+
+        self.assertCountEqual(dict(children_below(top, same_device=True)),
+                              [top_file, sub_file])
+        # Mounting needs root, so top reports another device than its subdirs
+        other_dev = unittest.mock.Mock(st_dev=os.stat(top).st_dev + 1)
+        with unittest.mock.patch('os.fstat', return_value=other_dev):
+            self.assertEqual(list(dict(children_below(top, same_device=True))),
+                             [top_file])
+            self.assertCountEqual(dict(children_below(top)),
+                                  [top_file, sub_file])
+
+    @common.skipIfWindows
+    def test_children_below_search_only(self):
+        """children_below() and delete() need only search permission above"""
+        if not hasattr(os, 'O_PATH'):
+            self.skipTest('O_PATH is not available')
+        if os.geteuid() == 0:
+            self.skipTest('root can read any directory')
+        top = self.mkdir('children-below-search-only')
+        middle = self.mkdir(os.path.join(top, 'middle'))
+        sub = self.mkdir(os.path.join(middle, 'dir', 'sub'))
+        path = self.write_file(os.path.join(sub, 'file'))
+        os.chmod(top, 0o100)
+        os.chmod(middle, 0o100)
+        try:
+            found = [p for p, _st in children_below(
+                os.path.dirname(sub), list_directories=True, top=top)]
+            self.assertEqual(found, [path, sub])
+            for p in found:
+                self.assertTrue(delete(p, shred=False, top=top))
+        finally:
+            os.chmod(middle, 0o700)
+            os.chmod(top, 0o700)
+        self.assertNotExists(sub)
+
+    @common.skipIfWindows
+    def test_children_below_log_root(self):
+        """children_below() logs a directory it cannot open"""
+        missing = os.path.join(self.tempdir, 'children-below-missing')
+        with self.assertLogs('bleachbit.FileUtilities', level='DEBUG') as cm:
+            self.assertEqual(list(children_below(missing)), [])
+        self.assertIn(missing, cm.output[0])
 
     @common.skipUnlessWindows
     def test_children_in_directory_windows_links(self):
@@ -711,14 +924,29 @@ State=AAAA/wA...
                 options.set('shred', shred)
                 json_helper(self, clean_json)
 
+    def test_clean_json_wildcard(self):
+        """A '*' segment in the clean_json() target matches every key"""
+        options.set('shred', False)
+        data = {'p': {'a': {'k': 1, 'n': 'A'}, 'b': {'n': 'B'}, 'c': 3},
+                'k': 2}
+        filename = self.write_file('clean_json_wildcard',
+                                   text=json.dumps(data))
+        clean_json(filename, 'p/*/k')
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual({'p': {'a': {'n': 'A'}, 'b': {'n': 'B'}, 'c': 3},
+                              'k': 2}, json.load(f))
+        clean_json(filename, 'p/*')
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual({'p': {}, 'k': 2}, json.load(f))
+
     def test_clean_ini_refuses_symlink(self):
         """clean_ini() must not write through a symlink to another file
 
         With shred disabled, the original file is never deleted, so a
         (simulated) symlink at its path must block the write and leave
         the original content in place. With shred enabled, the original
-        is deleted first as usual, and the guard must then block the
-        symlinked path from being recreated.
+        is deleted first as usual, and a symlink planted after that must
+        still block the path from being recreated.
         """
         content = '[Section]\nkey=value\n'
 
@@ -736,7 +964,7 @@ State=AAAA/wA...
         filename = self.write_file('clean_ini_target_shred', text=content)
         with unittest.mock.patch(
                 'bleachbit.FileUtilities.os.path.islink',
-                side_effect=lambda p: p == filename):
+                side_effect=lambda p: p == filename and not os.path.lexists(p)):
             with self.assertRaises(OSError):
                 clean_ini(filename, 'Section', None)
         self.assertNotExists(filename)
@@ -763,10 +991,33 @@ State=AAAA/wA...
         filename = self.write_file('clean_json_target_shred', text=content)
         with unittest.mock.patch(
                 'bleachbit.FileUtilities.os.path.islink',
-                side_effect=lambda p: p == filename):
+                side_effect=lambda p: p == filename and not os.path.lexists(p)):
             with self.assertRaises(OSError):
                 clean_json(filename, 'deleteme')
         self.assertNotExists(filename)
+
+    @common.skipIfWindows
+    def test_clean_ini_json_symlink_with_shred(self):
+        """A symlinked config is refused with shred as it is without"""
+        cases = (('ini', '[Section]\nkey=value\n',
+                  lambda path: clean_ini(path, 'Section', None)),
+                 ('json', '{"deleteme": 1, "keep": 2}',
+                  lambda path: clean_json(path, 'deleteme')))
+        for shred in (False, True):
+            options.set('shred', shred)
+            for ext, content, clean in cases:
+                with self.subTest(ext=ext, shred=shred):
+                    config_dir = self.mkdtemp()
+                    target = self.write_file(
+                        os.path.join(config_dir, 'target.' + ext),
+                        text=content)
+                    link = os.path.join(config_dir, 'link.' + ext)
+                    os.symlink(target, link)
+                    with self.assertRaises(OSError):
+                        clean(link)
+                    self.assertTrue(os.path.islink(link))
+                    with open(target, encoding='utf-8') as f:
+                        self.assertEqual(f.read(), content)
 
     @pytest.mark.no_xdist
     def test_delete(self):
@@ -787,10 +1038,424 @@ State=AAAA/wA...
         e = PermissionError(13, 'Access is denied', path)
         if IS_WINDOWS:
             e.winerror = 5
-        with unittest.mock.patch('os.remove', side_effect=e):
+            # delete() removes through a checked handle on Windows
+            remove = 'bleachbit.Windows.remove_file'
+        else:
+            remove = 'os.remove'
+        with unittest.mock.patch(remove, side_effect=e):
             with self.assertRaises(PermissionError):
                 delete(path, shred=False)
         self.assertExists(path)
+
+    @common.skipIfWindows
+    def test_delete_top_refuses_link(self):
+        """delete() with top does not go through a symlinked directory"""
+        top = self.mkdtemp()
+        outside = self.mkdtemp()
+        secret = self.write_file(os.path.join(outside, 'secret'), b'secret')
+        # Stands in for a directory swapped for a link after it was listed
+        os.symlink(outside, os.path.join(top, 'link'))
+        for shred in (False, True):
+            with self.subTest(shred=shred):
+                with self.assertRaises(OSError):
+                    delete(os.path.join(top, 'link', 'secret'),
+                           shred=shred, top=top)
+                with open(secret, 'rb') as f:
+                    self.assertEqual(f.read(), b'secret')
+
+                sub = self.mkdir(os.path.join(top, 'sub'))
+                inside = self.write_file(os.path.join(sub, 'inside'), b'abc')
+                self.assertTrue(delete(inside, shred=shred, top=top))
+                self.assertNotExists(inside)
+                self.assertTrue(delete(sub + os.sep, shred=shred, top=top))
+                self.assertNotExists(sub)
+
+    def test_pin_top(self):
+        """pin_top() records a directory and refuses a link unless asked"""
+        base = self.mkdtemp()
+        top = self.mkdir(os.path.join(base, 'top'))
+        pinned = pin_top(top)
+        self.assertIsInstance(pinned, WalkTop)
+        self.assertEqual(pinned, top)
+        self.assertIsNotNone(pinned.ident)
+        self.assertIsNone(pin_top(self.write_file(os.path.join(top, 'file'))))
+        self.assertIsNone(pin_top(os.path.join(top, 'missing')))
+        link = os.path.join(base, 'link')
+        if IS_WINDOWS:
+            self._create_win_junction(top, link)
+        else:
+            os.symlink(top, link)
+        self.assertIsNone(pin_top(link))
+        # A trailing separator must not make the stat follow the link
+        self.assertIsNone(pin_top(link + os.sep))
+        self.assertEqual(pin_top(top + os.sep), top)
+        followed = pin_top(link, follow=True)
+        self.assertEqual(followed, link)
+        self.assertEqual(os.path.normcase(str(followed.ident)),
+                         os.path.normcase(str(pinned.ident)))
+
+    @common.skipIfWindows
+    def test_root_owned_anchor_links(self):
+        """An anchor follows only a root-owned link in a protected parent"""
+        base = self.mkdtemp()
+        drive = self.mkdir(os.path.join(base, 'drive'))
+        outside = self.mkdir(os.path.join(base, 'outside'))
+        victim = self.write_file(os.path.join(outside, 'victim'), b'keep')
+        link = os.path.join(drive, 'link')
+        os.symlink(outside, link)
+        path = os.path.join(link, 'victim')
+        drive_ino = os.stat(drive).st_ino
+        outside_ino = os.stat(outside).st_ino
+
+        def owned(st, uid, mode=None):
+            return os.stat_result((st.st_mode if mode is None else mode,
+                                   st.st_ino, st.st_dev, st.st_nlink, uid, uid,
+                                   st.st_size, 0, 0, 0))
+
+        def anchor_for(nosuid, user_link=False, user_target=False,
+                       group_writable=False):
+            real_stat, real_fstat = os.stat, os.fstat
+
+            def fake_stat(name, *args, **kwargs):
+                st = real_stat(name, *args, **kwargs)
+                user = user_link and name == 'link'
+                return owned(st, 1000 if user else 0)
+
+            def fake_fstat(fd):
+                st = real_fstat(fd)
+                user = user_target and st.st_ino == outside_ino
+                mode = None
+                if st.st_ino == drive_ino:
+                    mode = stat.S_IFDIR | (0o775 if group_writable else 0o755)
+                return owned(st, 1000 if user else 0, mode)
+
+            def fake_statvfs(fd):
+                flag = os.ST_NOSUID if nosuid and \
+                    real_fstat(fd).st_ino == drive_ino else 0
+                return unittest.mock.Mock(f_flag=flag)
+            with unittest.mock.patch('os.geteuid', return_value=0), \
+                    unittest.mock.patch('os.stat', side_effect=fake_stat), \
+                    unittest.mock.patch('os.fstat', side_effect=fake_fstat), \
+                    unittest.mock.patch('os.statvfs',
+                                        side_effect=fake_statvfs):
+                return root_owned_anchor(path)
+
+        self.assertEqual(anchor_for(False), link)
+        self.assertEqual(anchor_for(False, user_link=True), drive)
+        self.assertEqual(anchor_for(False, group_writable=True), drive)
+        anchor = anchor_for(True)
+        self.assertEqual(anchor, drive)
+        with self.assertRaises(OSError):
+            delete(path, shred=True, top=anchor)
+        with open(victim, 'rb') as f:
+            self.assertEqual(f.read(), b'keep')
+        # Root's link into a user's directory anchors at the link
+        anchor = anchor_for(False, user_target=True)
+        self.assertEqual(anchor, link)
+        self.assertEqual(anchor.ident, pin_top(outside).ident)
+        delete(path, top=anchor)
+        self.assertNotExists(victim)
+
+    @common.skipIfWindows
+    def test_delete_top_replaced(self):
+        """delete() refuses a pinned top swapped for a link during the walk"""
+        base = self.mkdir('delete-top-replaced')
+        top = self.mkdir(os.path.join(base, 'top'))
+        sub = self.mkdir(os.path.join(top, 'sub'))
+        inside = self.write_file(os.path.join(sub, 'file'))
+        outside = self.mkdir('delete-top-replaced-outside')
+        self.mkdir(os.path.join(outside, 'sub'))
+        secret = self.write_file(
+            os.path.join(outside, 'sub', 'file'), b'secret')
+        pinned = pin_top(top)
+        found = [p for p, _st in children_below(
+            top, list_directories=True, top=pinned)]
+        self.assertEqual(found, [inside, sub])
+        os.rename(top, os.path.join(base, 'moved'))
+        os.symlink(outside, top)
+        for shred in (False, True):
+            with self.subTest(shred=shred):
+                with self.assertRaises(OSError) as cm:
+                    delete(inside, shred=shred, top=pinned)
+                self.assertEqual(cm.exception.errno, errno.EACCES)
+        self.assertEqual([], list(children_below(top, top=pinned)))
+        with open(secret, 'rb') as f:
+            self.assertEqual(f.read(), b'secret')
+
+    def test_sandbox_root(self):
+        """sandbox_root() names the per-app directory, not what is above"""
+        home = self.mkdtemp(prefix='bleachbit-sandbox-root')
+        app = os.path.join(home, '.var', 'app', 'org.example.App')
+
+        def expand(path):
+            return path.replace('~', home, 1)
+        with unittest.mock.patch('os.path.expanduser', side_effect=expand):
+            self.assertEqual(sandbox_root(os.path.join(app, 'cache', 'x')),
+                             app)
+            self.assertIsNone(sandbox_root(app))
+            self.assertIsNone(sandbox_root(os.path.join(home, '.var', 'app')))
+            snap = os.path.join(home, 'snap', 'foo')
+            self.assertEqual(sandbox_root(os.path.join(snap, 'common', 'x')),
+                             snap)
+            self.assertIsNone(
+                sandbox_root(os.path.join(home, 'Documents', 'x')))
+
+    def test_check_below(self):
+        """check_below() refuses a link between top and the path"""
+        top = self.mkdir('check-below')
+        sub = self.mkdir(os.path.join(top, 'sub'))
+        inside = self.write_file(os.path.join(sub, 'file'))
+        check_below(top, inside)
+        check_below(top, os.path.join(sub, 'missing'))
+        outside = self.mkdir('check-below-outside')
+        target = self.write_file(os.path.join(outside, 'file'))
+        link = os.path.join(top, 'link')
+        if IS_WINDOWS:
+            self._create_win_junction(outside, link)
+        else:
+            os.symlink(outside, link)
+        with self.assertRaises(OSError) as cm:
+            check_below(top, os.path.join(link, 'file'))
+        self.assertEqual(cm.exception.errno, errno.EACCES)
+        with self.assertRaises(ValueError):
+            check_below(top, outside)
+        self.assertExists(target)
+        pinned = pin_top(top)
+        check_below(pinned, inside)
+        # A name that starts with two dots is below top
+        dots = self.mkdir(os.path.join(top, '..dots'))
+        check_below(top, os.path.join(dots, 'file'))
+
+    @common.skipIfWindows
+    def test_truncate_file_top(self):
+        """truncate_file() with top does not go through a link below it"""
+        top = self.mkdir('truncate-top')
+        outside = self.mkdir('truncate-top-outside')
+        secret = self.write_file(os.path.join(outside, 'secret'), b'secret')
+        os.symlink(outside, os.path.join(top, 'link'))
+        with self.assertRaises(OSError):
+            truncate_file(os.path.join(top, 'link', 'secret'), top=top)
+        with open(secret, 'rb') as f:
+            self.assertEqual(f.read(), b'secret')
+        inside = self.write_file(os.path.join(top, 'inside'), b'abc')
+        truncate_file(inside, top=top)
+        self.assertEqual(os.path.getsize(inside), 0)
+
+    @common.skipIfWindows
+    def test_pin_home_and_system_top(self):
+        """Users follow home links and only trusted system links"""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        with unittest.mock.patch('os.geteuid', return_value=0):
+            self.assertIsNone(pin_home_top(link))
+            self.assertIsNone(pin_home_top(link + os.sep))
+        link_stat = unittest.mock.Mock(st_mode=os.lstat(link).st_mode,
+                                       st_uid=1000)
+        mount = unittest.mock.Mock(f_flag=0)
+        with unittest.mock.patch('os.geteuid', return_value=1000), \
+                unittest.mock.patch('os.lstat', return_value=link_stat), \
+                unittest.mock.patch('os.statvfs', return_value=mount):
+            self.assertIsNotNone(pin_home_top(link))
+            self.assertIsNone(pin_system_top(link))
+            self.assertIsNone(pin_system_top(link + os.sep))
+
+            link_stat.st_uid = 0
+            pinned = pin_system_top(link)
+            self.assertEqual(pinned, link)
+            self.assertEqual(pinned.ident, pin_top(target).ident)
+
+            mount.f_flag = os.ST_NOSUID
+            self.assertIsNone(pin_system_top(link))
+
+    @common.skipIfWindows
+    def test_pin_system_top_root_leaf_link(self):
+        """Root checks the open parent's ownership, mode, and mount flags"""
+        base = os.path.realpath(self.mkdtemp())
+        target = self.mkdir(os.path.join(base, 'target'))
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        parent_ident = pin_top(base).ident
+        target_ident = pin_top(target).ident
+        link_stat = unittest.mock.Mock(st_mode=os.lstat(link).st_mode)
+        mount = unittest.mock.Mock()
+        parent_stat = unittest.mock.Mock(st_dev=parent_ident[0],
+                                         st_ino=parent_ident[1],
+                                         st_uid=0,
+                                         st_mode=stat.S_IFDIR | 0o755)
+        real_stat, real_fstat = os.stat, os.fstat
+
+        def stat_at(name, *args, **kwargs):
+            if name == 'link' and kwargs.get('dir_fd') is not None and \
+                    kwargs.get('follow_symlinks') is False:
+                return link_stat
+            return real_stat(name, *args, **kwargs)
+
+        def fstat(fd):
+            st = real_fstat(fd)
+            return parent_stat if (st.st_dev, st.st_ino) == parent_ident else st
+
+        def statvfs(fd):
+            parent = real_fstat(fd)
+            self.assertEqual((parent.st_dev, parent.st_ino), parent_ident)
+            return mount
+
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.stat', side_effect=stat_at), \
+                unittest.mock.patch('os.fstat', side_effect=fstat), \
+                unittest.mock.patch('os.statvfs', side_effect=statvfs):
+            link_stat.st_uid = 0
+            mount.f_flag = 0
+            pinned = pin_system_top(link + os.sep)
+            self.assertEqual(pinned, link)
+            self.assertEqual(pinned.ident, target_ident)
+
+            mount.f_flag = os.ST_NOSUID
+            self.assertIsNone(pin_system_top(link))
+            mount.f_flag = 0
+            link_stat.st_uid = 1000
+            self.assertIsNone(pin_system_top(link))
+
+            link_stat.st_uid = 0
+            for uid, mode in ((1000, 0o755), (0, 0o775), (0, 0o757)):
+                with self.subTest(uid=uid, mode=oct(mode)):
+                    parent_stat.st_uid = uid
+                    parent_stat.st_mode = stat.S_IFDIR | mode
+                    self.assertIsNone(pin_system_top(link))
+
+    @common.skipIfWindows
+    def test_open_nofollow_fd_fifo(self):
+        """A FIFO at the path neither blocks the open nor gets written"""
+        fifo = os.path.join(self.mkdtemp(), 'fifo')
+        os.mkfifo(fifo)
+        fd = _open_nofollow_fd(fifo, os.O_RDONLY)
+        try:
+            self.assertTrue(stat.S_ISFIFO(os.fstat(fd).st_mode))
+            # pylint: disable-next=possibly-used-before-assignment
+            self.assertFalse(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_NONBLOCK)
+        finally:
+            os.close(fd)
+        # No reader, so the write open fails instead of blocking
+        with self.assertRaises(OSError):
+            open_for_overwrite(fifo)
+        regular = self.write_file(os.path.join(self.mkdtemp(), 'regular'))
+        fd = _open_nofollow_fd(regular, os.O_RDONLY)
+        try:
+            self.assertFalse(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_NONBLOCK)
+        finally:
+            os.close(fd)
+
+    @common.skipIfWindows
+    @common.also_with_sudo
+    def test_pin_root_link_above(self):
+        """A link above the pinned directory is allowed for users but not root"""
+        base = self.mkdtemp()
+        real = self.mkdir(os.path.join(base, 'real', 'share'))
+        os.symlink(os.path.join(base, 'real'), os.path.join(base, 'link'))
+        linked = os.path.join(base, 'link', 'share')
+        with unittest.mock.patch('os.geteuid', return_value=1000):
+            self.assertIsNotNone(pin_home_top(linked))
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch(
+                    'bleachbit.FileUtilities.root_owned_anchor',
+                    return_value=base):
+            self.assertIsNone(pin_home_top(linked))
+            self.assertIsNone(pin_system_top(linked + os.sep))
+            self.assertEqual(pin_system_top(real), real)
+            # The anchor itself is a directory root trusts
+            self.assertEqual(pin_system_top(base), base)
+
+    @common.skipIfWindows
+    def test_pin_home_top_root_identity(self):
+        """The root home pin does not take its identity from a by-name stat"""
+        top = self.mkdir(os.path.join(self.mkdtemp(), 'home', 'cache'))
+        expected = pin_top(top).ident
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.stat', wraps=os.stat) as mock_stat:
+            pinned = pin_home_top(top + os.sep)
+        self.assertEqual(pinned, top)
+        self.assertEqual(pinned.ident, expected)
+        stat_paths = [call.args[0] for call in mock_stat.call_args_list]
+        self.assertNotIn(top, stat_paths)
+
+    @common.skipIfWindows
+    def test_pin_system_top_root_identity(self):
+        """The root system pin records its identity without a by-name stat"""
+        top = self.mkdir(os.path.join(self.mkdtemp(), 'system', 'cache'))
+        expected = pin_top(top).ident
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.stat', wraps=os.stat) as mock_stat, \
+                unittest.mock.patch('os.lstat', wraps=os.lstat) as mock_lstat:
+            pinned = pin_system_top(top + os.sep)
+        self.assertEqual(pinned, top)
+        self.assertEqual(pinned.ident, expected)
+        stat_paths = [call.args[0] for call in
+                      mock_stat.call_args_list + mock_lstat.call_args_list
+                      if call.kwargs.get('dir_fd') is None]
+        self.assertNotIn(top, stat_paths)
+        self.assertNotIn(top + os.sep, stat_paths)
+
+    @common.skipIfWindows
+    def test_delete_top_error_filename(self):
+        """An error from delete() with top names the whole path"""
+        top = self.mkdir('delete-top-error')
+        path = self.write_file(os.path.join(top, 'file'))
+
+        for err_filename in (os.path.basename(path), None, 3):
+            with self.subTest(err_filename=err_filename):
+                err = PermissionError(
+                    errno.EACCES, 'Permission denied', err_filename)
+                with unittest.mock.patch('os.remove', side_effect=err):
+                    with self.assertRaises(PermissionError) as cm:
+                        delete(path, shred=False, top=top)
+                self.assertEqual(cm.exception.errno, errno.EACCES)
+                self.assertEqual(cm.exception.filename, path)
+        self.assertExists(path)
+
+        for bad_path in (os.path.join(self.tempdir, 'outside'), 'relative',
+                         os.sep):
+            with self.subTest(bad_path=bad_path):
+                with self.assertRaises(OSError) as cm:
+                    delete(bad_path, top=top)
+                self.assertEqual(cm.exception.errno, errno.EINVAL)
+                self.assertEqual(cm.exception.filename, bad_path)
+        self.assertEqual(list(children_below(self.tempdir, top=top)), [])
+
+    def test_delete_shred_overwrite_fails(self):
+        """delete() warns when shredding cannot overwrite the contents"""
+        path = self.write_file('test_delete_shred_overwrite_fails', b'secret')
+        e = PermissionError(errno.EPERM, 'Operation not permitted', path)
+        with unittest.mock.patch('bleachbit.FileUtilities.wipe_contents', side_effect=e):
+            with self.assertLogs('bleachbit.FileUtilities', level='WARNING') as cm:
+                self.assertTrue(delete(path, shred=True))
+        self.assertIn('Could not overwrite', cm.output[0])
+        # Without the \\?\ prefix on Windows
+        self.assertIn(f'of {path}:', cm.output[0])
+        self.assertNotExists(path)
+
+        # When the removal also fails (e.g. a locked file), do not emit a
+        # duplicate overwrite warning before raising the removal error.
+        path2 = self.write_file('test_delete_shred_both_fail', b'secret')
+        remove = 'bleachbit.Windows.remove_file' if IS_WINDOWS else 'os.remove'
+        with unittest.mock.patch('bleachbit.FileUtilities.wipe_contents', side_effect=e), \
+                unittest.mock.patch(remove, side_effect=e), \
+                unittest.mock.patch('bleachbit.FileUtilities.logger.warning') as mock_warn:
+            with self.assertRaises(PermissionError):
+                delete(path2, shred=True)
+            mock_warn.assert_not_called()
+
+    def test_delete_shred_overwrite_fails_below_top(self):
+        """The overwrite warning names the whole path of a file under top"""
+        top = self.mkdtemp()
+        sub = self.mkdir(os.path.join(top, 'sub'))
+        path = self.write_file(os.path.join(sub, 'secret'), b'secret')
+        e = PermissionError(errno.EPERM, 'Operation not permitted', path)
+        with unittest.mock.patch('bleachbit.FileUtilities.wipe_contents', side_effect=e), \
+                self.assertLogs('bleachbit.FileUtilities', level='WARNING') as cm:
+            self.assertTrue(delete(path, shred=True, top=top))
+        self.assertIn(f'of {path}:', cm.output[0])
+        self.assertNotExists(path)
 
     def test_delete_windows_lstat_denied(self):
         """delete() on Windows still works where os.lstat() is denied
@@ -819,6 +1484,70 @@ State=AAAA/wA...
                 else:
                     mock_delete_file.assert_called_once()
                     mock_delete_path.assert_not_called()
+
+    def test_delete_windows_non_link_reparse_point(self):
+        """delete() treats only links and unopenable reparse points as links"""
+        cloud_tag = 0x9000601A
+        junction_tag = 0xA0000003
+        symlink_tag = 0xA000000C
+        af_unix_tag = 0x80000023
+        app_exec_link_tag = 0x8000001B
+        # (reparse tag, isdir, _delete_path func, or None for delete_file)
+        cases = ((0, True, os.rmdir),
+                 (cloud_tag, True, os.rmdir),
+                 (0, False, None),
+                 (cloud_tag, False, None),
+                 (junction_tag, True, os.remove),
+                 (symlink_tag, False, os.remove),
+                 (af_unix_tag, False, os.remove),
+                 (app_exec_link_tag, False, os.remove))
+        for tag, isdir, expected in cases:
+            with self.subTest(tag=hex(tag), isdir=isdir):
+                st = unittest.mock.Mock(
+                    st_reparse_tag=tag,
+                    st_mode=stat.S_IFDIR if isdir else stat.S_IFREG,
+                    st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                mock_delete_file = unittest.mock.Mock()
+                mock_delete_path = unittest.mock.Mock()
+                with unittest.mock.patch.multiple(
+                        'bleachbit.FileUtilities', IS_POSIX=False,
+                        IS_WINDOWS=True, delete_file=mock_delete_file,
+                        _delete_path=mock_delete_path), \
+                        unittest.mock.patch('os.lstat', return_value=st), \
+                        unittest.mock.patch('os.path.lexists', return_value=True), \
+                        unittest.mock.patch('os.path.isdir', return_value=isdir), \
+                        unittest.mock.patch('os.path.isfile', return_value=not isdir):
+                    self.assertTrue(delete('C:\\placeholder', shred=not isdir))
+                if expected is None:
+                    mock_delete_file.assert_called_once()
+                    self.assertTrue(mock_delete_file.call_args.args[1])
+                    mock_delete_path.assert_not_called()
+                else:
+                    mock_delete_file.assert_not_called()
+                    self.assertIs(mock_delete_path.call_args.args[1], expected)
+
+    def test_file_type_windows_no_reparse_point(self):
+        """_file_type() on Windows trusts lstat() for a plain file or dir"""
+        for mode, expected in ((stat.S_IFREG, stat.S_IFREG),
+                               (stat.S_IFDIR, stat.S_IFDIR),
+                               (stat.S_IFCHR, 0)):
+            with self.subTest(mode=oct(mode)):
+                st = unittest.mock.Mock(st_reparse_tag=0, st_mode=mode)
+                # Only a type lstat() cannot settle asks the os.path checks
+                if expected:
+                    ask = {'side_effect': AssertionError}
+                else:
+                    ask = {'return_value': False}
+                with unittest.mock.patch.multiple(
+                        'bleachbit.FileUtilities', IS_POSIX=False,
+                        IS_WINDOWS=True), \
+                        unittest.mock.patch('os.lstat', return_value=st), \
+                        unittest.mock.patch('os.path.lexists',
+                                            side_effect=AssertionError), \
+                        unittest.mock.patch('os.path.isdir', **ask), \
+                        unittest.mock.patch('os.path.isfile', **ask), \
+                        unittest.mock.patch('os.path.islink', **ask):
+                    self.assertEqual(_file_type('C:\\plain'), expected)
 
     def delete_helper(self, delete_func, shred):
         """Called by test_delete() with shred = False and = True"""
@@ -1073,12 +1802,66 @@ State=AAAA/wA...
 
         # Make sure shredding does not leave a renamed directory like
         # in https://github.com/bleachbit/bleachbit/issues/783
-        for allow_shred in (False, True):
-            self.assertFalse(delete(dirname, allow_shred=allow_shred))
-            self.assertExists(fn)
-            self.assertExists(dirname)
+        for top in (None, self.tempdir):
+            for allow_shred in (False, True):
+                with self.subTest(top=top, allow_shred=allow_shred):
+                    self.assertFalse(delete(
+                        dirname, shred=True, allow_shred=allow_shred, top=top))
+                    self.assertExists(fn)
+                    self.assertExists(dirname)
         os.remove(fn)
         self.assertTrue(is_dir_empty(dirname))
+
+    def test_delete_shred_dir_filled_after_check(self):
+        """A shredded directory that gains an entry keeps its name"""
+        dirname = self.mkdir('filled_dir')
+        fn = self.write_file(os.path.join(dirname, 'a_file'), b'content')
+        # As if the entry was created after the emptiness check
+        with unittest.mock.patch('bleachbit.FileUtilities.is_dir_empty',
+                                 return_value=True), contextlib.ExitStack() as stack:
+            if IS_WINDOWS:
+                stack.enter_context(unittest.mock.patch(
+                    'bleachbit.Windows._delete_parent_lock_needed',
+                    return_value=True))
+            self.assertFalse(delete(dirname, shred=True, top=self.tempdir))
+        self.assertExists(fn)
+
+    def test_delete_shred_dir_left_renamed(self):
+        """If rollback is refused, report where the directory was left"""
+        rename_target = 'bleachbit.Windows.rename_in_place' if IS_WINDOWS \
+            else 'os.rename'
+        real_rename = Windows.rename_in_place if IS_WINDOWS else os.rename
+
+        def rename(src, dst, **kwargs):
+            if os.path.basename(dst) == 'renamed_dir':
+                if IS_WINDOWS:
+                    # The failed removal released the lock. The rollback
+                    # must reacquire it before opening the renamed leaf.
+                    # pylint: disable-next=protected-access
+                    self.assertIsNotNone(Windows._delete_parent_lock_final)
+                raise PermissionError(errno.EACCES, 'Permission denied', src)
+            return real_rename(src, dst, **kwargs)
+
+        for top in (None, self.tempdir):
+            with self.subTest(top=top), contextlib.ExitStack() as stack:
+                dirname = self.mkdir('renamed_dir')
+                self.write_file(os.path.join(dirname, 'a_file'), b'content')
+                if IS_WINDOWS:
+                    stack.enter_context(unittest.mock.patch(
+                        'bleachbit.Windows._delete_parent_lock_needed',
+                        return_value=True))
+                with unittest.mock.patch(
+                        'bleachbit.FileUtilities.is_dir_empty',
+                        return_value=True), \
+                        unittest.mock.patch(rename_target, side_effect=rename):
+                    with self.assertRaises(OSError) as cm:
+                        delete(dirname, shred=True, top=top)
+                left = cm.exception.filename
+                self.assertEqual(cm.exception.filename2, dirname)
+                self.assertEqual(os.path.dirname(left), self.tempdir)
+                self.assertNotEqual(os.path.basename(left), 'renamed_dir')
+                self.assertExists(os.path.join(left, 'a_file'))
+                self.assertNotExists(dirname)
 
     def test_delete_read_only_file(self):
         """Unit test for delete() with read-only file"""
@@ -1135,6 +1918,18 @@ State=AAAA/wA...
                 self.assertDirectoryCount(tmp_dir, 2)
                 self.assertTrue(is_hard_link(link))
                 self.assertTrue(is_hard_link(target))
+                if IS_POSIX:
+                    symlink = os.path.join(tmp_dir, f'symlink-{shred}')
+                    os.symlink(link, symlink)
+                    dir_fd = os.open(tmp_dir, os.O_RDONLY | os.O_DIRECTORY)
+                    try:
+                        self.assertTrue(
+                            is_hard_link(os.path.basename(link), dir_fd))
+                        self.assertFalse(
+                            is_hard_link(os.path.basename(symlink), dir_fd))
+                    finally:
+                        os.close(dir_fd)
+                    os.unlink(symlink)
 
                 self.assertTrue(delete(link, shred=shred))
                 self.assertNotExists(link)
@@ -1174,6 +1969,16 @@ State=AAAA/wA...
         os.symlink(target, link)
         self.assertFalse(_truncate_locked_file(link))
         self.assertEqual(os.path.getsize(target), len(b'keepme'))
+
+    @common.skipUnlessWindows
+    def test_truncate_locked_file_refuses_hard_link(self):
+        """The locked-file fallback leaves files with multiple names intact."""
+        target = self.write_file('locked_truncate_target', b'keepme')
+        link = os.path.join(self.tempdir, 'locked_truncate_link')
+        os.link(target, link)
+        self.assertFalse(_truncate_locked_file(link))
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme')
 
     @common.skipUnlessWindows
     def test_delete_junction(self):
@@ -1242,7 +2047,7 @@ State=AAAA/wA...
         """Unit test for delete() with read-only directory on Windows
 
         - Expects directory to be removed.
-        - Tets both shred=True and False.
+        - Tests both shred=True and False under the parent lock.
         """
         kernel32 = ctypes.windll.kernel32
         FILE_ATTRIBUTE_READONLY = 0x1
@@ -1259,7 +2064,10 @@ State=AAAA/wA...
                 self.assertDirectoryCount(container, 1)
 
                 try:
-                    delete(ro_dir, shred=shred)
+                    with unittest.mock.patch(
+                            'bleachbit.Windows._delete_parent_lock_needed',
+                            return_value=True):
+                        delete(ro_dir, shred=shred, top=container)
 
                     self.assertNotExists(ro_dir)
                     self.assertDirectoryCount(container, 0)
@@ -1365,21 +2173,6 @@ State=AAAA/wA...
                 'charset_normalizer module is not available', cm.output[0])
             os.unlink(temp.name)
 
-    @common.skipIfWindows
-    def test_ego_owner(self):
-        """Unit test for ego_owner()"""
-        # pylint: disable=no-member
-        self.assertEqual(ego_owner('/bin/ls'), os.getuid() == 0)
-
-        own_fn = self.mkstemp()
-        self.assertTrue(ego_owner(own_fn))
-
-        # A path that vanished must not raise
-        os.unlink(own_fn)
-        self.assertFalse(ego_owner(own_fn))
-        self.assertFalse(
-            ego_owner(os.path.join(self.tempdir, 'does_not_exist')))
-
     def test_execute_sqlite3(self):
         """Unit test for execute_sqlite3()"""
         db_path = self.mkstemp(suffix='.sqlite')
@@ -1401,6 +2194,43 @@ State=AAAA/wA...
         gc_collect()
         os.unlink(db_path)
         self.assertNotExists(db_path)
+
+    def test_execute_sqlite3_semicolon_in_literal(self):
+        """execute_sqlite3() keeps a ';' inside a literal, such as a path"""
+        db_path = self.mkstemp(suffix='.sqlite')
+        attach_path = os.path.join(self.mkdtemp(), 'a;b.sqlite')
+
+        execute_sqlite3(
+            db_path,
+            "CREATE TABLE test (name TEXT);"
+            "INSERT INTO test (name) VALUES ('x;y');"
+            f"ATTACH DATABASE '{attach_path}' AS other;"
+            "CREATE TABLE other.test (name TEXT)")
+
+        with contextlib.closing(sqlite3.connect(db_path)) as conn:
+            rows = conn.execute('SELECT name FROM test').fetchall()
+        self.assertEqual(rows, [('x;y',)])
+        self.assertExists(attach_path)
+
+        with self.assertRaises(sqlite3.OperationalError):
+            execute_sqlite3(db_path, "INSERT INTO test (name) VALUES ('x")
+
+    def test_execute_sqlite3_locked(self):
+        """execute_sqlite3() fails fast on a locked database"""
+        db_path = os.path.join(self.mkdtemp(), 'locked.sqlite')
+        execute_sqlite3(db_path, 'CREATE TABLE test (id int)')
+        holder = sqlite3.connect(db_path, isolation_level=None)
+        try:
+            holder.execute('PRAGMA locking_mode=EXCLUSIVE')
+            holder.execute('BEGIN EXCLUSIVE')
+            for cmd in ('DELETE FROM test', 'vacuum'):
+                start = time.monotonic()
+                with self.assertRaisesRegex(sqlite3.OperationalError,
+                                            'database is locked'):
+                    execute_sqlite3(db_path, cmd)
+                self.assertLess(time.monotonic() - start, 3)
+        finally:
+            holder.close()
 
     def test_execute_sqlite3_open_error_translation(self):
         """Unit test for execute_sqlite3() open-error translation
@@ -1532,6 +2362,57 @@ State=AAAA/wA...
             self.assertEqual(extended_path_undo(extended), short)
             # unextended paths shouldn't be shortened any more
             self.assertEqual(extended_path_undo(short), short)
+
+    @common.skipUnlessWindows
+    def test_extended_path_undo_unc_case(self):
+        """Extended UNC prefixes are case insensitive."""
+        path = r'\\server\share\folder\file.txt'
+        for prefix in ('unc', 'UNC', 'Unc'):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(
+                    path, extended_path_undo(fr'\\?\{prefix}\{path[2:]}'))
+
+    @common.skipUnlessWindows
+    def test_extended_path_sysnative(self):
+        """Only %windir%\\Sysnative stays without \\\\?\\, not any folder so named"""
+        windir = Windows.get_system_windows_directory()
+        for path in (os.path.join(windir, 'Sysnative'),
+                     os.path.join(windir.upper(), 'SYSNATIVE', 'x.dll')):
+            with self.subTest(path=path):
+                self.assertEqual(path, extended_path(path))
+        for path in (os.path.join(self.tempdir, 'Sysnative', 'a.', 'b'),
+                     os.path.join(windir, 'Temp', 'Sysnative', 'x'),
+                     os.path.join(windir, 'SysnativeX', 'x')):
+            with self.subTest(path=path):
+                self.assertEqual('\\\\?\\' + path, extended_path(path))
+
+    @common.skipUnlessWindows
+    def test_delete_folder_named_sysnative(self):
+        """delete() under a folder named Sysnative does not follow a junction"""
+        # Win32 drops the dot of a. in a plain path, reaching the junction a
+        import _winapi  # pylint: disable=import-outside-toplevel
+        target = self.mkdtemp(prefix='bleachbit-sysnative-target')
+        victim = os.path.join(target, 'sub', 'victim.txt')
+        os.mkdir(os.path.dirname(victim))
+        self.write_file(victim, b'keep')
+        sysnative = os.path.join(self.mkdtemp(prefix='bleachbit-sysnative'),
+                                 'Sysnative')
+        os.mkdir(sysnative)
+        junction = os.path.join(sysnative, 'a')
+        _winapi.CreateJunction(target, junction)
+        self.addCleanup(os.rmdir, junction)
+        dotted = '\\\\?\\' + os.path.join(sysnative, 'a.')
+        os.makedirs(os.path.join(dotted, 'sub'))
+        self.addCleanup(os.rmdir, dotted)
+        self.addCleanup(os.rmdir, os.path.join(dotted, 'sub'))
+
+        # As in the profile, where no parent lock checks the final path
+        with unittest.mock.patch(
+                'bleachbit.Windows._delete_parent_lock_needed',
+                return_value=False), contextlib.suppress(OSError):
+            delete(os.path.join(sysnative, 'a.', 'sub', 'victim.txt'),
+                   ignore_missing=True)
+        self.assertExists(victim)
 
     def test_free_space(self):
         """Unit test for free_space()"""
@@ -1690,6 +2571,7 @@ State=AAAA/wA...
                 counter = 0
                 for child in children_in_directory(dirname, False):
                     self.assertEqual(getsize(child), 10 * 12345)
+                    self.assertEqual(child.scan_size, 10 * 12345)
                     counter += 1
                 self.assertEqual(counter, 1)
             if IS_POSIX:
@@ -1767,13 +2649,17 @@ State=AAAA/wA...
         dirname = self.mkdtemp(prefix='bleachbit-test-getsizedir-vanished')
         real_fn = os.path.join(dirname, 'real')
         self.write_file(real_fn, contents=b'0123456789')
-        expected = getsize(real_fn)
-        self.assertGreater(expected, 0)
+
+        # Some file systems, such as wslfs, report no allocated blocks
+        def getsize_real_10(path):
+            return 10 if path == real_fn else getsize(path)
 
         ghost_fn = os.path.join(dirname, 'ghost')
-        with unittest.mock.patch('bleachbit.FileUtilities.children_in_directory',
-                                 return_value=iter([real_fn, ghost_fn])):
-            self.assertEqual(getsizedir(dirname), expected)
+        with unittest.mock.patch('bleachbit.FileUtilities.getsize',
+                                 side_effect=getsize_real_10), \
+                unittest.mock.patch('bleachbit.FileUtilities.children_in_directory',
+                                    return_value=iter([real_fn, ghost_fn])):
+            self.assertEqual(getsizedir(dirname), 10)
 
         # Other errors must still propagate
         with unittest.mock.patch('bleachbit.FileUtilities.getsize',
@@ -1804,6 +2690,8 @@ State=AAAA/wA...
                  '12B': 12,
                  '1.0M': 1000 * 1000,
                  '1TB': 1000**4,
+                 '1PB': 1000**5,
+                 '1EB': 1000**6,
                  '1000': 1000}
         for test, result in valid.items():
             self.assertEqual(human_to_bytes(test), result)
@@ -1886,13 +2774,28 @@ State=AAAA/wA...
         fake_file = unittest.mock.Mock(path='/tmp/opened')
         proc = unittest.mock.Mock()
         proc.open_files.return_value = [fake_file]
+        proc.memory_maps.return_value = []
         denied = unittest.mock.Mock()
         denied.open_files.side_effect = OSError('denied')
         empty = unittest.mock.Mock(path='')
         proc_empty = unittest.mock.Mock()
         proc_empty.open_files.return_value = [empty]
+        proc_empty.memory_maps.return_value = []
         with unittest.mock.patch('psutil.process_iter', return_value=[proc, denied, proc_empty]):
             self.assertEqual(list(open_files_psutil()), ['/tmp/opened'])
+
+    def test_open_files_psutil_mapped(self):
+        """open_files_psutil() yields a file that is mapped but not open"""
+        proc = unittest.mock.Mock()
+        proc.open_files.return_value = []
+        proc.memory_maps.return_value = [
+            unittest.mock.Mock(path='/tmp/mapped'),
+            unittest.mock.Mock(path='[anon]')]
+        no_maps = unittest.mock.Mock()
+        no_maps.open_files.return_value = []
+        no_maps.memory_maps.side_effect = psutil.AccessDenied()
+        with unittest.mock.patch('psutil.process_iter', return_value=[proc, no_maps]):
+            self.assertEqual(list(open_files_psutil()), ['/tmp/mapped'])
 
     def test_open_files_freebsd_without_psutil(self):
         """open_files_freebsd() falls back to lsof when psutil is missing"""
@@ -1928,19 +2831,143 @@ State=AAAA/wA...
         openfiles.scan()
         self.assertFalse(openfiles.is_open(filename))
 
+    def test_open_files_linux_maps_unescape(self):
+        """/proc/*/maps escapes only a newline, so only that is decoded"""
+        maps_data = (
+            b'7f0000-7f1000 r--s 00000000 08:01 123 /tmp/a\\040b\\012c\n'
+            b'7f1000-7f2000 rw-p 00000000 00:00 0 [heap]\n'
+        )
+        with unittest.mock.patch(
+                'bleachbit.FileUtilities.glob.iglob',
+                side_effect=[iter(['/proc/1/fd/3']), iter(['/proc/1/maps'])]), \
+                unittest.mock.patch(
+                    'bleachbit.FileUtilities.open', create=True,
+                    new=unittest.mock.mock_open(read_data=maps_data)):
+            self.assertEqual(list(open_files_linux()),
+                             ['/proc/1/fd/3', '/tmp/a\\040b\nc'])
+
+    @common.skipUnlessLinux
+    def test_open_files_mapped(self):
+        """OpenFiles counts a file that is mapped but no longer open"""
+        if sys.version_info < (3, 13):
+            self.skipTest('mmap needs trackfd=False to not keep a descriptor')
+        # The kernel escapes a newline in /proc/*/maps as \012
+        filename = self.write_file(
+            'bleachbit-test-open-files-mapped a\nb', b'x' * 4096)
+        with open(filename, 'rb') as f:
+            mapped = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ,
+                               trackfd=False)
+        try:
+            self.assertTrue(OpenFiles().is_open(filename))
+        finally:
+            mapped.close()
+        self.assertFalse(OpenFiles().is_open(filename))
+
     def test_same_partition(self):
         """Unit test for same_partition()"""
         home = os.path.expanduser('~')
         self.assertTrue(same_partition(home, home))
         if IS_POSIX:
             self.assertFalse(same_partition(home, '/dev'))
+            if os.path.isdir('/proc') and os.path.isdir('/sys'):
+                self.assertFalse(same_partition('/proc', '/sys'))
         elif IS_WINDOWS:
             home_drive = os.path.splitdrive(home)[0]
             from bleachbit.Windows import get_fixed_drives
             for drive in get_fixed_drives():
                 this_drive = os.path.splitdrive(drive)[0]
+                self.assertTrue(same_partition(drive, drive))
                 self.assertEqual(same_partition(home, drive),
                                  home_drive == this_drive)
+
+    def test_same_partition_device(self):
+        """same_partition() compares devices, not only sizes or free space"""
+        devices = {'/a': 1, '/b': 2, '/c': 3, '/d': 4, '/proc': 5, '/sys': 6}
+        blocks = {'/a': (1000, 500), '/b': (1000, 400), '/c': (1000, 500),
+                  '/d': (1000, 499), '/proc': (0, 0), '/sys': (0, 0)}
+
+        def fake_stat(path):
+            return unittest.mock.Mock(st_dev=devices[path])
+
+        def fake_statvfs(path):
+            f_blocks, f_bfree = blocks[path]
+            return unittest.mock.Mock(f_blocks=f_blocks, f_bfree=f_bfree)
+
+        with unittest.mock.patch('bleachbit.FileUtilities.IS_WINDOWS', False), \
+                unittest.mock.patch('bleachbit.FileUtilities._linux_mount',
+                                    return_value=None), \
+                unittest.mock.patch('os.stat', side_effect=fake_stat), \
+                unittest.mock.patch('os.statvfs', side_effect=fake_statvfs, create=True):
+            self.assertTrue(same_partition('/a', '/a'))
+            # different file systems of the same size
+            self.assertFalse(same_partition('/a', '/b'))
+            # btrfs subvolumes of one file system
+            self.assertTrue(same_partition('/a', '/c'))
+            # and one whose free space changed between the calls
+            self.assertTrue(same_partition('/a', '/d'))
+            # pseudo-filesystems with f_blocks == 0
+            self.assertTrue(same_partition('/proc', '/proc'))
+            self.assertFalse(same_partition('/proc', '/sys'))
+
+        # Free space on C: changes between the two lookups
+        changing_free_space = unittest.mock.Mock(side_effect=[1000, 996])
+        with unittest.mock.patch('bleachbit.FileUtilities.IS_WINDOWS', True), \
+                unittest.mock.patch('bleachbit.FileUtilities.free_space', changing_free_space), \
+                unittest.mock.patch('os.stat', return_value=unittest.mock.Mock(st_dev=7)):
+            self.assertTrue(same_partition('C:\\Temp', 'C:\\'))
+
+        # Volumes with st_dev == 0 (such as zero-serial RAM disks) fall back
+        # to comparing drive roots instead of colliding at 0 == 0.
+        with unittest.mock.patch('bleachbit.FileUtilities.IS_WINDOWS', True), \
+                unittest.mock.patch('os.stat', return_value=unittest.mock.Mock(st_dev=0)):
+            self.assertTrue(same_partition('Z:\\Temp', 'z:\\'))
+            self.assertFalse(same_partition('Y:\\Temp', 'Z:\\'))
+
+    @common.skipUnlessLinux
+    def test_linux_mount(self):
+        """_linux_mount() finds the mount of a path in mountinfo"""
+        mountinfo = self.write_file(
+            os.path.join(self.mkdtemp(), 'mountinfo'), text=(
+                '22 1 0:21 / / rw shared:1 - btrfs /dev/sda2 rw,subvol=/@\n'
+                '30 22 0:21 /@home /home rw - btrfs /dev/sda2 rw,subvol=/@h\n'
+                '31 22 0:30 / /tmp rw - tmpfs tmpfs rw\n'
+                '32 22 8:17 / /mnt/my\\040disk rw - ext4 /dev/sdb1 rw\n'
+                'garbage line\n'))
+        for path, expected in (
+                ('/home/user', ('btrfs', '/dev/sda2')),
+                ('/', ('btrfs', '/dev/sda2')),
+                ('/homework', ('btrfs', '/dev/sda2')),
+                ('/tmp/x', ('tmpfs', 'tmpfs')),
+                ('/mnt/my disk/f', ('ext4', '/dev/sdb1'))):
+            with self.subTest(path=path):
+                self.assertEqual(_linux_mount(path, mountinfo), expected)
+        self.assertIsNone(_linux_mount('/x', mountinfo + '.missing'))
+
+    def test_same_partition_linux_mounts(self):
+        """same_partition() tells btrfs subvolumes from other file systems"""
+        mounts = {'/a': ('btrfs', '/dev/sda2'), '/b': ('btrfs', '/dev/sda2'),
+                  '/c': ('ext4', '/dev/sdb1'), '/d': ('tmpfs', 'tmpfs'),
+                  '/e': ('tmpfs', 'tmpfs'), '/f': ('zfs', 'pool/home'),
+                  '/g': ('zfs', 'pool/tmp'), '/h': ('zfs', 'other/tmp')}
+        devices = {path: i for i, path in enumerate(sorted(mounts))}
+
+        def fake_stat(path):
+            return unittest.mock.Mock(st_dev=devices[path])
+
+        patch = unittest.mock.patch
+        with patch('bleachbit.FileUtilities.IS_WINDOWS', False), \
+                patch('bleachbit.FileUtilities.IS_LINUX', True), \
+                patch('bleachbit.FileUtilities._linux_mount',
+                      side_effect=mounts.get), \
+                patch('os.stat', side_effect=fake_stat):
+            # subvolumes of one btrfs file system
+            self.assertTrue(same_partition('/a', '/b'))
+            self.assertFalse(same_partition('/a', '/c'))
+            # two tmpfs mounts
+            self.assertFalse(same_partition('/d', '/e'))
+            # datasets of one zfs pool
+            self.assertTrue(same_partition('/f', '/g'))
+            self.assertFalse(same_partition('/f', '/h'))
 
     def test_uris_to_paths(self):
         """Unit test for uris_to_paths()"""
@@ -1969,9 +2996,18 @@ State=AAAA/wA...
         self.assertEqual(uris_to_paths(['file://']), [])
         self.assertEqual(uris_to_paths(['file:///']), [os.path.normpath('/')])
 
+    @common.skipIfWindows
+    def test_uris_to_paths_undecodable(self):
+        """A file URI for a name that is not valid UTF-8 gives the name on disk"""
+        path = os.path.join(os.fsencode(self.tempdir), b'caf\xe9.txt')
+        uri = 'file://' + urllib.parse.quote(path)
+        # url2pathname() before Python 3.14
+        with unittest.mock.patch('urllib.request.url2pathname', urllib.parse.unquote):
+            self.assertEqual(uris_to_paths([uri]), [os.fsdecode(path)])
+
     def test_vacuum_sqlite3(self):
         """Unit test for method vacuum_sqlite3()"""
-        path = os.path.join(self.tempdir, 'bleachbit_test_vacuum.sqlite3')
+        path = os.path.join(self.mkdtemp(), 'bleachbit_test_vacuum.sqlite3')
         conn = sqlite3.connect(path)
         # Use in-memory journal to avoid creating a transient
         # file that could trigger TOCTOU error in parallel tests.
@@ -1980,7 +3016,8 @@ State=AAAA/wA...
         conn.execute('PRAGMA journal_mode=memory')
         conn.execute('create table numbers (number)')
         conn.commit()
-        empty_size = getsize(path)
+        # Allocated blocks may stay after VACUUM, as on wslfs
+        empty_size = os.path.getsize(path)
 
         def number_generator():
             for x in range(1, 10000):
@@ -1988,13 +3025,13 @@ State=AAAA/wA...
         conn.executemany(
             'insert into numbers (number) values ( ? ) ', number_generator())
         conn.commit()
-        self.assertLess(empty_size, getsize(path))
+        self.assertLess(empty_size, os.path.getsize(path))
         conn.execute('delete from numbers')
         conn.commit()
         conn.close()
 
         vacuum_sqlite3(path)
-        self.assertEqual(empty_size, getsize(path))
+        self.assertEqual(empty_size, os.path.getsize(path))
 
         gc_collect()
         delete(path)
@@ -2030,13 +3067,18 @@ State=AAAA/wA...
         """Unit test for whitelisted()"""
         # FIXME: finish renaming whitelist to keep list
         # setup
-        keep_list = [('file', '/home/foo'), ('folder', '/home/folder')]
+        # With a drive on Windows, where /home alone is not absolute
+        home = os.path.join(os.path.abspath(os.sep), 'home')
+        keep_file = os.path.join(home, 'foo')
+        keep_folder = os.path.join(home, 'folder')
+        keep_folder_file = os.path.join(keep_folder, 'file')
+        keep_list = [('file', keep_file), ('folder', keep_folder)]
         options.set_whitelist_paths(keep_list)
         self.assertEqual(set(keep_list), set(options.get_whitelist_paths()))
 
         # test
         # '/' is system-critical and always kept, so it is excluded here
-        tests = ('', '/home/foo2', '/home/fo', '/home/', '/home')
+        tests = ('', keep_file + '2', keep_file[:-1], home + os.sep, home)
         for path in tests:
             self.assertFalse(whitelisted(
                 path), f"{path} should not be whitelisted")
@@ -2045,29 +3087,29 @@ State=AAAA/wA...
             whitelisted(None)
 
         # Verbatim of whitelisted.
-        self.assert_is_whitelisted('/home/foo')
-        self.assert_is_whitelisted('/home/folder')
+        self.assert_is_whitelisted(keep_file)
+        self.assert_is_whitelisted(keep_folder)
         if IS_POSIX:
             # Whitelisted + path separator.
-            self.assert_is_whitelisted('/home/folder/')
+            self.assert_is_whitelisted(keep_folder + os.sep)
             # File under whitelisted directory.
-            self.assert_is_whitelisted('/home/folder/file')
+            self.assert_is_whitelisted(keep_folder_file)
         # Same as explicit whitelisted, minus one character.
-        self.assertFalse(whitelisted('/home/folde'))
+        self.assertFalse(whitelisted(keep_folder[:-1]))
         # Same as explicit whitelisted, plus one character.
-        self.assertFalse(whitelisted('/home/folder2'))
+        self.assertFalse(whitelisted(keep_folder + '2'))
 
         # Test a blank whitelist.
         options.set_whitelist_paths([])
-        self.assertFalse(whitelisted('/home/foo'))
-        self.assertFalse(whitelisted('/home/folder'))
-        self.assertFalse(whitelisted('/home/folder/file'))
+        self.assertFalse(whitelisted(keep_file))
+        self.assertFalse(whitelisted(keep_folder))
+        self.assertFalse(whitelisted(keep_folder_file))
 
         # Remove the whitelist section from  the configuration.
         options.config.remove_section('whitelist/paths')
-        self.assertFalse(whitelisted('/home/foo'))
-        self.assertFalse(whitelisted('/home/folder'))
-        self.assertFalse(whitelisted('/home/folder/file'))
+        self.assertFalse(whitelisted(keep_file))
+        self.assertFalse(whitelisted(keep_folder))
+        self.assertFalse(whitelisted(keep_folder_file))
 
     def test_whitelisted_posix_system_critical(self):
         """System-critical POSIX paths are kept even with an empty keep list."""
@@ -2075,15 +3117,201 @@ State=AAAA/wA...
             self.skipTest('POSIX only')
         options.set_whitelist_paths([])
         for path in ('/', '//', '/proc', '/proc/cpuinfo', '/sys/',
-                     '/sys/kernel', '/run', '/run/user/0'):
+                     '/sys/kernel', '/run', '/run/systemd/x', '/run/lock',
+                     '/run/media', '/run/media/', '/run/user',
+                     '/run/user/1000/bus', '/run/media/../systemd',
+                     '/run/mediax/x'):
             self.assertTrue(whitelisted(path),
                             f"{path} should be protected")
-        # Real cleaners legitimately act under /var, /dev/shm, /etc
+        # Real cleaners legitimately act under /var, /dev/shm, /etc, and
+        # udisks2 mounts removable drives under /run/media (#2485)
         for path in ('/home/user/file', '/tmp/scratch', '/opt/data/x',
                      '/etc/passwd', '/var/log/syslog', '/dev/shm/x',
-                     '/procfile', '/sysfs2/x', ''):
+                     '/procfile', '/sysfs2/x', '',
+                     '/run/media/user/exthdd/604-shred-test',
+                     '/run/media/user'):
             self.assertFalse(whitelisted(path),
                              f"{path} should not be protected")
+
+    @common.skipIfWindows
+    def test_whitelisted_posix_root_folder(self):
+        """Keeping the filesystem root also keeps its descendants."""
+        base = self.mkdtemp()
+        path = self.write_file(os.path.join(base, 'root_keep_test'))
+        link = os.path.join(base, 'root_keep_link')
+        os.symlink(path, link)
+        for root in ('/', '/./', '///'):
+            with self.subTest(root=root):
+                options.set_whitelist_paths([('folder', root)])
+                self.assertTrue(whitelisted(base))
+                self.assertTrue(whitelisted(path))
+                self.assertTrue(whitelisted(link))
+                self.assertFalse(whitelisted('relative/path'))
+        options.set_whitelist_paths([('file', '/')])
+        self.assertFalse(whitelisted(path))
+
+    @common.skipIfWindows
+    def test_whitelisted_posix_spelling_cache(self):
+        """Normalize keep entries once, and refresh after edits or a new run."""
+        clear_path_spellings()
+        self.addCleanup(clear_path_spellings)
+        keep = '/home/keep//folder/'
+        options.set_whitelist_paths([('folder', keep)])
+        with unittest.mock.patch(
+                'bleachbit.FileUtilities._posix_keep_list_spelling',
+                wraps=_posix_keep_list_spelling) as spelling:
+            for _ in range(3):
+                self.assertTrue(whitelisted('/home/keep/folder/child'))
+            self.assertEqual(
+                1, spelling.call_args_list.count(unittest.mock.call(keep)))
+            options.set_whitelist_paths([('file', keep)])
+            self.assertFalse(whitelisted('/home/keep/folder/child'))
+            self.assertEqual(
+                2, spelling.call_args_list.count(unittest.mock.call(keep)))
+            options.set_whitelist_paths([('folder', '/home/elsewhere')])
+            self.assertTrue(whitelisted('/home/elsewhere'))
+            self.assertFalse(whitelisted('relative/path'))
+            options.set_whitelist_paths([])
+            self.assertFalse(whitelisted('/home/keep/folder'))
+            options.set_whitelist_paths([('folder', '/home/other/')])
+            self.assertFalse(whitelisted('/home/keep/folder/child'))
+            self.assertTrue(whitelisted('/home/other/child'))
+            clear_path_spellings()
+            self.assertTrue(whitelisted('/home/other/child'))
+            self.assertEqual(
+                2, spelling.call_args_list.count(unittest.mock.call('/home/other/')))
+
+    @common.skipIfWindows
+    def test_whitelisted_posix_symlink_retarget(self):
+        """Cached keep spellings must not freeze symlink targets."""
+        base = self.mkdtemp()
+        first = self.write_file(os.path.join(base, 'first'))
+        second = self.write_file(os.path.join(base, 'second'))
+        kept_link = os.path.join(base, 'kept_link')
+        other_link = os.path.join(base, 'other_link')
+        os.symlink(first, kept_link)
+        os.symlink(first, other_link)
+        options.set_whitelist_paths([('file', kept_link)])
+        self.assertTrue(whitelisted(other_link))
+        os.unlink(kept_link)
+        os.symlink(second, kept_link)
+        self.assertFalse(whitelisted(other_link))
+        self.assertTrue(whitelisted(kept_link))
+
+    @unittest.skipUnless(IS_MAC, 'Requires native macOS Unicode path handling')
+    def test_whitelisted_macos_decomposed_symlink(self):
+        """Normalize resolved file and folder keeps, including descendants."""
+        self.addCleanup(clear_path_spellings)
+        root = self.mkdtemp()
+        for kind in ('file', 'folder'):
+            target = os.path.join(root, unicodedata.normalize(
+                'NFD', kind + '-r\u00e9sum\u00e9'))
+            if kind == 'folder':
+                self.mkdir(target)
+                child = self.write_file(os.path.join(
+                    target, unicodedata.normalize('NFD', 'caf\u00e9')))
+            else:
+                self.write_file(target)
+                child = target
+            kept = os.path.join(root, unicodedata.normalize(
+                'NFD', kind + '-gard\u00e9'))
+            candidate = os.path.join(root, kind + '-candidate')
+            descendant = os.path.join(root, kind + '-descendant')
+            outside = os.path.join(root, kind + '-outside')
+            os.symlink(target, kept)
+            os.symlink(target, candidate)
+            os.symlink(child, descendant)
+            os.symlink(self.write_file(target + '2'), outside)
+            self.assertTrue(os.path.samefile(
+                target, unicodedata.normalize('NFC', target)))
+            self.assertNotEqual(os.path.realpath(kept), unicodedata.normalize(
+                'NFC', os.path.realpath(kept)))
+            for keep_path in (target, kept):
+                for form in ('NFD', 'NFC'):
+                    with self.subTest(kind=kind, keep=keep_path, form=form):
+                        options.set_whitelist_paths([
+                            (kind, unicodedata.normalize(form, keep_path))])
+                        for path in (keep_path, candidate, descendant):
+                            with self.subTest(path=path):
+                                self.assertTrue(whitelisted(path), path)
+                        self.assertFalse(whitelisted(root))
+                        self.assertFalse(whitelisted(target + '2'))
+                        self.assertFalse(whitelisted(outside))
+
+    @unittest.skipUnless(IS_MAC, 'Requires native macOS Unicode path handling')
+    def test_whitelisted_macos_decomposed_symlink_retarget(self):
+        """Neither keep-link nor candidate-link targets are cached in a run."""
+        self.addCleanup(clear_path_spellings)
+        root = self.mkdtemp()
+        for kind in ('file', 'folder'):
+            with self.subTest(kind=kind):
+                targets = []
+                candidates = []
+                for index in range(2):
+                    target = os.path.join(root, unicodedata.normalize(
+                        'NFD', f'{kind}-{index}-r\u00e9sum\u00e9'))
+                    if kind == 'folder':
+                        self.mkdir(target)
+                        child = self.write_file(os.path.join(
+                            target, unicodedata.normalize('NFD', 'caf\u00e9')))
+                    else:
+                        self.write_file(target)
+                        child = target
+                    candidate = os.path.join(root, f'{kind}-candidate-{index}')
+                    os.symlink(child, candidate)
+                    targets.append(target)
+                    candidates.append(candidate)
+                kept = os.path.join(root, kind + '-kept')
+                os.symlink(targets[0], kept)
+                options.set_whitelist_paths([(kind, kept)])
+                self.assertTrue(whitelisted(candidates[0]))
+                self.assertFalse(whitelisted(candidates[1]))
+                os.unlink(kept)
+                os.symlink(targets[1], kept)
+                self.assertFalse(whitelisted(candidates[0]))
+                self.assertTrue(whitelisted(candidates[1]))
+                os.unlink(candidates[0])
+                os.symlink(os.readlink(candidates[1]), candidates[0])
+                self.assertTrue(whitelisted(candidates[0]))
+                os.unlink(candidates[1])
+                os.symlink(targets[0], candidates[1])
+                self.assertFalse(whitelisted(candidates[1]))
+
+    @unittest.skipUnless(IS_MAC, 'Requires native macOS Unicode path handling')
+    def test_whitelisted_macos_decomposed_spelling_cache(self):
+        """Cached NFD keep spellings match both native NFD and NFC paths."""
+        clear_path_spellings()
+        self.addCleanup(clear_path_spellings)
+        keep = self.mkdir(unicodedata.normalize('NFD', 'gard\u00e9'))
+        child = self.write_file(os.path.join(keep, 'child'))
+        options.set_whitelist_paths([('folder', keep)])
+        with unittest.mock.patch(
+                'bleachbit.FileUtilities._posix_keep_list_spelling',
+                wraps=_posix_keep_list_spelling) as spelling:
+            for _ in range(3):
+                for form in ('NFD', 'NFC'):
+                    self.assertTrue(whitelisted(
+                        unicodedata.normalize(form, child)))
+            self.assertEqual(
+                1, spelling.call_args_list.count(unittest.mock.call(keep)))
+            options.set_whitelist_paths([('file', keep)])
+            self.assertFalse(whitelisted(child))
+            self.assertEqual(
+                2, spelling.call_args_list.count(unittest.mock.call(keep)))
+            clear_path_spellings()
+            self.assertTrue(whitelisted(unicodedata.normalize('NFC', keep)))
+            self.assertEqual(
+                3, spelling.call_args_list.count(unittest.mock.call(keep)))
+
+    @common.skipIfWindows
+    def test_whitelisted_posix_normpath(self):
+        """Keep list matches paths spelled with '//' or a trailing '/'"""
+        options.set_whitelist_paths(
+            [('file', '/home/foo/cookies.sqlite'), ('folder', '/home/folder/')])
+        self.assert_is_whitelisted('/home/foo//cookies.sqlite')
+        self.assert_is_whitelisted('/home/folder')
+        self.assert_is_whitelisted('/home//folder/model.bin')
+        self.assertFalse(whitelisted('/home//folder2/model.bin'))
 
     @common.skipUnlessWindows
     def test_whitelisted_windows(self):
@@ -2141,6 +3369,163 @@ State=AAAA/wA...
                 self.assertFalse(whitelisted(temp_root + r'\bleachbit.tmp'))
                 self.assertFalse(whitelisted(temp_root + r'\subdir'))
 
+    @common.skipUnlessWindows
+    def test_whitelisted_windows_aliases(self):
+        """Keep list matches the Sysnative and 8.3 spellings of a kept path"""
+        windir = os.path.expandvars('%windir%')
+        options.set_whitelist_paths(
+            [('folder', os.path.join(windir, 'System32', 'LogFiles'))])
+        self.assert_is_whitelisted(
+            os.path.join(windir, 'Sysnative', 'LogFiles', 'foo.log'))
+        self.assertFalse(whitelisted(
+            os.path.join(windir, 'SysWOW64', 'LogFiles', 'foo.log')))
+
+        # pylint: disable=c-extension-no-member
+        long_dir = win32api.GetLongPathName(
+            self.mkdir(os.path.join(self.mkdtemp(), 'long directory name')))
+        short_dir = win32api.GetShortPathName(long_dir)
+        if short_dir == long_dir:
+            self.skipTest('8.3 names are disabled on this volume')
+        short_file = self.write_file(os.path.join(short_dir, 'foo.log'))
+        options.set_whitelist_paths([('folder', long_dir)])
+        self.assert_is_whitelisted(short_dir)
+        self.assert_is_whitelisted(short_file)
+        self.assert_is_whitelisted(extended_path(short_file))
+
+    @common.skipUnlessWindows
+    def test_whitelisted_windows_extended_paths(self):
+        """Extended and ordinary paths honor the same keep entries."""
+        folder = self.mkdir('extended keep folder')
+        kept_file = self.write_file(os.path.join(folder, 'kept.txt'))
+        other_file = self.write_file('not kept.txt')
+        for kind, keep_path, candidate in (
+                ('file', kept_file, kept_file),
+                ('folder', folder, kept_file),
+                ('folder', os.path.splitdrive(folder)[0] + os.sep, kept_file),
+                ('file', r'\\server\share\kept.txt', r'\\server\share\kept.txt'),
+                ('folder', r'\\server\share\kept', r'\\server\share\kept\file.txt')):
+            spellings = [candidate, extended_path(candidate)]
+            keep_spellings = [keep_path, extended_path(keep_path)]
+            if candidate.startswith('\\\\'):
+                spellings.append(extended_path(candidate).replace(
+                    '\\unc\\', '\\UNC\\', 1))
+                keep_spellings.append(extended_path(keep_path).replace(
+                    '\\unc\\', '\\UNC\\', 1))
+            for entry, path in itertools.product(keep_spellings, spellings):
+                with self.subTest(kind=kind, entry=entry, path=path):
+                    options.set_whitelist_paths([(kind, entry)])
+                    self.assert_is_whitelisted(path)
+                    if kind == 'file':
+                        self.assertFalse(whitelisted(
+                            extended_path(other_file)))
+                    elif keep_path == folder:
+                        self.assertFalse(whitelisted(
+                            extended_path(folder + '2\\file.txt')))
+
+    @common.skipUnlessWindows
+    def test_whitelisted_windows_directory_cache_case(self):
+        """Case variants share the native long-directory lookup."""
+        # pylint: disable=c-extension-no-member
+        long_dir = win32api.GetLongPathName(
+            self.mkdir('long directory cache name'))
+        short_dir = win32api.GetShortPathName(long_dir)
+        if short_dir == long_dir:
+            self.skipTest('8.3 names are disabled on this volume')
+        short_file = self.write_file(os.path.join(short_dir, 'kept.txt'))
+        options.set_whitelist_paths([('folder', long_dir)])
+        with unittest.mock.patch.dict(
+                'bleachbit.FileUtilities._long_dir_names', clear=True), \
+                unittest.mock.patch(
+                    'bleachbit.FileUtilities.win32file.GetLongPathName',
+                    wraps=win32file.GetLongPathName) as native_long:
+            self.assert_is_whitelisted(short_file)
+            self.assertEqual(1, native_long.call_count)
+
+    @common.skipUnlessWindows
+    def test_whitelisted_windows_unsettled_entry_appears(self):
+        """A missing 8.3 entry is retried when its directory reappears."""
+        # pylint: disable=c-extension-no-member
+        long_dir = win32api.GetLongPathName(self.mkdir(
+            os.path.join(self.mkdtemp(), 'future keep directory')))
+        short_dir = win32api.GetShortPathName(long_dir)
+        if short_dir == long_dir:
+            self.skipTest('8.3 names are disabled on this volume')
+        os.rmdir(long_dir)
+        clear_path_spellings()
+        self.addCleanup(clear_path_spellings)
+        options.set_whitelist_paths([('folder', short_dir)])
+        candidate = os.path.join(long_dir, 'kept.txt')
+        self.assertFalse(whitelisted(candidate))
+        os.mkdir(long_dir)
+        self.assertEqual(short_dir, win32api.GetShortPathName(long_dir))
+        self.write_file(candidate)
+        self.assert_is_whitelisted(candidate)
+
+    @common.skipUnlessWindows
+    def test_windir_from_api(self):
+        """A WINDIR variable set before startup does not steer the
+        Windows directory the keep list and spelling use"""
+        api = Windows.get_system_windows_directory().lower()
+        with unittest.mock.patch.dict(os.environ, {'WINDIR': r'C:\fakewin'}):
+            self.assertEqual(_windir_path('temp'), os.path.join(api, 'temp'))
+            self.assertEqual(_windows_spelling(api + r'\Sysnative\x.dll'),
+                             (api + r'\system32\x.dll', True))
+
+    @common.skipUnlessWindows
+    def test_windir_api_failure_propagates(self):
+        """A failed Windows lookup must not fall back to a literal path."""
+        with unittest.mock.patch.object(
+                Windows, 'get_system_windows_directory',
+                side_effect=OSError('system directory lookup failed')):
+            with self.assertRaisesRegex(OSError, 'system directory lookup failed'):
+                _windir_path('temp')
+
+    @common.skipUnlessWindows
+    def test_whitelisted_windows_spelling_cache(self):
+        """Windows is asked for a long name once per directory and entry"""
+        temp = r'C:\Users\JOHNSM~1\AppData\Local\Temp'
+        keep_file = r'C:\Users\JOHNSM~1\Desktop\NEWFOL~1\keep.txt'
+        created = []
+
+        def long_name(path):
+            if 'newfol~1' in path.lower() and not created:
+                # pylint: disable-next=c-extension-no-member,possibly-used-before-assignment
+                raise pywintypes.error(2, 'GetLongPathName', 'not found')
+            return path.replace('JOHNSM~1', 'John Smith').replace(
+                'NEWFOL~1', 'New folder')
+
+        caches = (
+            unittest.mock.patch.dict(
+                'bleachbit.FileUtilities._long_dir_names', clear=True),
+            unittest.mock.patch.dict(
+                'bleachbit.FileUtilities._keep_list_cache',
+                {'entries': (), 'spellings': {}}, clear=True))
+        for cache in caches:
+            cache.start()
+            self.addCleanup(cache.stop)
+        options.set_whitelist_paths(
+            [('folder', temp + r'\keep'), ('file', keep_file)])
+        with unittest.mock.patch(
+                'bleachbit.FileUtilities.win32file.GetLongPathName',
+                side_effect=long_name) as mock_long:
+            for i in range(50):
+                self.assertTrue(whitelisted(fr'{temp}\keep\file{i}.txt'))
+                self.assertFalse(whitelisted(fr'{temp}\other\file{i}.txt'))
+            temp_calls = [call.args[0] for call in mock_long.call_args_list
+                          if 'appdata' in call.args[0].lower()]
+            self.assertEqual(3, len(temp_calls), temp_calls)
+            # the entry for a folder not created yet is spelled again later
+            long_keep_file = r'C:\Users\John Smith\Desktop\New folder\keep.txt'
+            self.assertFalse(whitelisted(long_keep_file))
+            created.append(True)
+            self.assertTrue(whitelisted(long_keep_file))
+            # the next run asks again, for the entry and the directory
+            clear_path_spellings()
+            self.assertTrue(whitelisted(fr'{temp}\keep\file0.txt'))
+            temp_calls = [call.args[0] for call in mock_long.call_args_list
+                          if 'appdata' in call.args[0].lower()]
+            self.assertEqual(5, len(temp_calls), temp_calls)
+
     @common.skipIfWindows
     def test_whitelisted_posix_symlink(self):
         """Symlink test for whitelisted_posix()"""
@@ -2184,7 +3569,10 @@ State=AAAA/wA...
 
         It is called frequently, so the speed is important."""
         d = '/usr/bin'
-        keep_list = [('file', '/home/foo'), ('folder', '/home/folder')]
+        # Not under /home: macOS automounts it, which makes realpath() of
+        # the keep list slow
+        keep_list = [('file', os.path.join(self.tempdir, 'foo')),
+                     ('folder', os.path.join(self.tempdir, 'folder'))]
         if IS_WINDOWS:
             d = os.path.expandvars(r'%windir%\system32')
             keep_list = [('file', r'c:\filename'), ('folder', r'c:\\folder')]

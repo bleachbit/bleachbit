@@ -14,8 +14,11 @@ Test case for module Options
 
 import errno
 import os
+import stat
+import subprocess
 import sys
 import threading
+from contextlib import nullcontext
 from unittest import mock
 
 from tests.common import pytest
@@ -24,7 +27,8 @@ from tests import common
 import bleachbit.Options
 from bleachbit import IS_WINDOWS
 from bleachbit.Options import (
-    _option_index, _option_sort_key, _section_sort_key)
+    _option_index, _option_sort_key, _section_sort_key,
+    protected_path_warning_key)
 from bleachbit.Log import is_debugging_enabled_via_cli
 
 
@@ -103,6 +107,136 @@ check_online_updates=True
             elif in_section and '=' in line:
                 keys.append(line.split('=')[0].strip())
         return keys
+
+    @common.skipIfWindows
+    def test_config_path_root_link(self):
+        """As root a link on the way to the configuration is refused"""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        linked = os.path.join(link, 'bleachbit.ini')
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Options.root_owned_anchor',
+                           return_value=base):
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_write(linked)
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_read(linked)
+            with bleachbit.Options._open_config_write(
+                    os.path.join(target, 'bleachbit.ini')) as f:
+                f.write('[bleachbit]\n')
+        self.assertEqual(os.listdir(target), ['bleachbit.ini'])
+
+    @common.skipIfWindows
+    def test_init_configuration_root_link(self):
+        """As root init_configuration() removes nothing through a link"""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        kept = self.write_file(os.path.join(target, 'bleachbit.ini'),
+                               b'[bleachbit]\n')
+        link = os.path.join(base, 'link')
+        os.symlink(target, link)
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Options.root_owned_anchor',
+                           return_value=base), \
+                mock.patch.object(bleachbit, 'options_dir', link), \
+                mock.patch.object(bleachbit, 'options_file',
+                                  os.path.join(link, 'bleachbit.ini')):
+            with self.assertRaises(OSError):
+                bleachbit.Options.init_configuration(log=False)
+        self.assertExists(kept)
+
+    @common.skipIfWindows
+    def test_config_fifo_as_root(self):
+        """As root a FIFO at the configuration file is refused, not read"""
+        fifo = os.path.join(self.mkdtemp(), 'bleachbit.ini')
+        os.mkfifo(fifo)
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Options.root_owned_anchor',
+                           return_value=None):
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_read(fifo)
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_write(fifo)
+
+    @common.skipIfWindows
+    def test_config_hard_link_as_root(self):
+        """As root a hard link at the configuration file is refused"""
+        target = self.write_file('options-hard-link-target', b'secret\n')
+        linked = os.path.join(self.mkdtemp(), 'bleachbit.ini')
+        os.link(target, linked)
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Options.root_owned_anchor',
+                           return_value=None):
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_write(linked)
+            with self.assertRaises(OSError):
+                bleachbit.Options._open_config_read(linked)
+            with open(target, encoding='utf-8') as f:
+                self.assertEqual(f.read(), 'secret\n')
+            os.unlink(linked)
+            with bleachbit.Options._open_config_write(linked) as f:
+                f.write('[bleachbit]\n')
+            with bleachbit.Options._open_config_read(linked) as f:
+                self.assertEqual(f.read(), '[bleachbit]\n')
+
+    @common.skipIfWindows
+    def test_config_read_refuses_special_file_as_user(self):
+        """Non-root readers also require a regular file."""
+        with mock.patch('os.geteuid', return_value=1000):
+            with self.assertRaises(PermissionError):
+                bleachbit.Options._open_config_read(os.devnull)
+
+    def test_set_rejects_invalid_key(self):
+        """A key that would read back as another line or option is refused"""
+        options = bleachbit.Options.options
+        for key in ('a\nb', 'a=b', '[x]', 'a\rb', ' a', 'a ', ';a', '#a', ''):
+            with self.subTest(key=key):
+                with self.assertRaises(ValueError):
+                    options.set(key, 'v')
+                with self.assertRaises(ValueError):
+                    options.set_tree(key, None, True)
+                # A locale name comes from the system, so it is skipped
+                options.set_language(key, True)
+                self.assertFalse(options.get_language(key))
+                # A warning key may carry a path, so it is encoded instead
+                options.remember_warning_preference(key)
+                self.assertTrue(options.get_warning_preference(key))
+        options.set_tree('ok.key', 'child', True)
+        options.set_tree('ok.key', 'child', False)
+
+    def test_warning_key_survives_a_save(self):
+        """An encoded warning key reads back as itself after a flush"""
+        keys = (' a', 'a ', ';a', '#a', '[x]', 'a=b', '', 'cleaner:x.y:z')
+        filename = self._write_private_options_file('[bleachbit]\n')
+        o = bleachbit.Options.Options()
+        try:
+            for key in keys:
+                o.remember_warning_preference(key)
+            o.commit()
+        finally:
+            o.close()
+        with open(filename, 'r', encoding='utf-8-sig') as handle:
+            contents = handle.read()
+        self.assertNotIn('\n ', contents)
+        o2 = bleachbit.Options.Options()
+        try:
+            for key in keys:
+                self.assertTrue(o2.get_warning_preference(key), key)
+        finally:
+            o2.close()
+
+    def test_set_hashpath_skips_invalid_key(self):
+        """A path that cannot be a key is logged and skipped, not raised"""
+        options = bleachbit.Options.options
+        bad = os.path.join(self.tempdir, 'a=b.xml')
+        with self.assertLogs('bleachbit.Options', level='WARNING'):
+            options.set_hashpath(bad, 'abc')
+        self.assertIsNone(options.get_hashpath(bad))
+        good = os.path.join(self.tempdir, 'ok.xml')
+        options.set_hashpath(good, 'abc')
+        self.assertEqual(options.get_hashpath(good), 'abc')
 
     def test_option_sort_key(self):
         """Unit test for _option_sort_key"""
@@ -224,8 +358,10 @@ auto_hide = True
         o = bleachbit.Options.options
         # FIXME: finish renaming whitelist to keep list
         self.assertIsInstance(o.get_whitelist_paths(), list)
-        keep_list = [('file', '/home/foo'), ('folder', '/home'),
-                     ('file', '/home/unicode/кодирование')]
+        # abspath() adds the drive that Windows needs
+        keep_list = [('file', os.path.abspath('/home/foo')),
+                     ('folder', os.path.abspath('/home')),
+                     ('file', os.path.abspath('/home/unicode/кодирование'))]
         old_keep_list = o.get_whitelist_paths()
         o.config.remove_section('whitelist/paths')
         self.assertIsInstance(o.get_whitelist_paths(), list)
@@ -237,6 +373,50 @@ auto_hide = True
         o.close()
         self.assertEqual(set(old_keep_list), set(o.get_whitelist_paths()))
 
+    def test_paths_keep_surrounding_whitespace(self):
+        """Keep list and custom paths come back unchanged after a restart"""
+        self._write_private_options_file('[bleachbit]\n')
+        data = os.path.abspath('/data')
+        keep_list = [('folder', data + '/Photos '), ('file', data + '/b.txt\t'),
+                     ('folder', data + '/plain'), ('file', data + '/cr\rpath'),
+                     ('folder', data + '/nl\n  path')]
+        custom = [('folder', data + '/old\u00a0')]
+        drives = [data + '/drive ', data + '/cr\rdrive', data + '/plain']
+        o = bleachbit.Options.Options()
+        try:
+            o.set_whitelist_paths(keep_list)
+            o.set_custom_paths(custom)
+            o.set_list('shred_drives', drives)
+            o.commit()
+        finally:
+            o.close()
+        o2 = bleachbit.Options.Options()
+        try:
+            self.assertEqual(o2.get_whitelist_paths(), keep_list)
+            self.assertEqual(o2.get_custom_paths(), custom)
+            self.assertEqual(o2.get_list('shred_drives'), drives)
+        finally:
+            o2.close()
+
+    def test_paths_ignore_relative(self):
+        """A relative path, quoted or not, is ignored: the GUI never
+        writes one, and a legacy value starting with a quote is one"""
+        data = os.path.abspath('/data')
+        self._write_private_options_file(
+            '[bleachbit]\n[whitelist/paths]\n'
+            '0_type = file\n0_path = " foo"\n'
+            '1_type = file\n1_path = "foo"\n'
+            '2_type = file\n2_path = "\\tfoo"\n'
+            '3_type = file\n3_path = foo\n'
+            f'4_type = folder\n4_path = {data}\n')
+        o = bleachbit.Options.Options()
+        try:
+            with self.assertLogs('bleachbit.Options', level='WARNING') as logs:
+                self.assertEqual(o.get_whitelist_paths(), [('folder', data)])
+        finally:
+            o.close()
+        self.assertEqual(len(logs.output), 4)
+
     def test_init_configuration(self):
         """Test for init_configuration()"""
         if os.path.exists(bleachbit.options_file):
@@ -244,6 +424,36 @@ auto_hide = True
         self.assertNotExists(bleachbit.options_file)
         bleachbit.Options.init_configuration()
         self.assertExists(bleachbit.options_file)
+
+    def test_init_configuration_chown_under_sudo(self):
+        """init_configuration() must give the new file back to the sudo user"""
+        with mock.patch('bleachbit.General.sudo_mode', return_value=True), \
+                mock.patch('bleachbit.General.chownself') as mock_chownself:
+            bleachbit.Options.init_configuration()
+        mock_chownself.assert_any_call(bleachbit.options_file, mock.ANY)
+
+    def test_init_configuration_refuses_raced_in_file(self):
+        """A file that takes the name after the remove is left alone"""
+        filename = self._write_private_options_file('[bleachbit]\n')
+        victim = os.path.join(self.mkdtemp(), 'victim')
+        with open(victim, 'w', encoding='utf-8') as handle:
+            handle.write('victim\n')
+        real_remove = os.remove
+
+        def remove_then_link(path):
+            real_remove(path)
+            if path == filename:
+                os.link(victim, path)
+
+        with mock.patch('bleachbit.Options.os.remove',
+                        side_effect=remove_then_link), \
+                mock.patch('bleachbit.General.sudo_mode', return_value=True), \
+                mock.patch('bleachbit.General.chownself') as mock_chownself:
+            with self.assertRaises(FileExistsError):
+                bleachbit.Options.init_configuration()
+        mock_chownself.assert_not_called()
+        with open(victim, 'r', encoding='utf-8') as handle:
+            self.assertEqual(handle.read(), 'victim\n')
 
     def test_open_config_write_refuses_symlink(self):
         """The config write must not follow a symlink to another file"""
@@ -258,29 +468,240 @@ auto_hide = True
         with open(filename, 'rb') as f:
             self.assertEqual(f.read(), b'keepme')
 
-    def test_is_corrupt(self):
-        """Test is_corrupt()"""
-        def _test_is_corrupt(contents, expect_is_corrupt):
+    def test_remove_invalid_values(self):
+        """Test remove_invalid_values()"""
+        def _test_remove_invalid(contents, expected):
             with open(bleachbit.options_file, 'w', encoding='utf-8-sig') as f:
                 f.write(contents)
             o = bleachbit.Options.Options()
             try:
-                self.assertEqual(o.is_corrupt(), expect_is_corrupt)
+                self.assertEqual(o.remove_invalid_values(), expected)
+                self.assertEqual(o.remove_invalid_values(), [])
+                return o
             finally:
                 # cancel any real flush timer restore() may have scheduled
                 o.cancel_pending_flush()
 
         # test blank
-        _test_is_corrupt('', False)
-        _test_is_corrupt('[bleachbit]\n', False)
+        _test_remove_invalid('', [])
+        _test_remove_invalid('[bleachbit]\n', [])
 
         # test valid but non-standard boolean
-        _test_is_corrupt('[bleachbit]\nshred=f\n', False)
+        _test_remove_invalid('[bleachbit]\nshred=f\n', [])
 
         # test invalid boolean
         # https://github.com/bleachbit/bleachbit/issues/560#issuecomment-497361700
-        _test_is_corrupt("[bleachbit]\nshred=['True']\n", True)
+        # https://github.com/bleachbit/bleachbit/issues/1305
+        o = _test_remove_invalid(
+            "[bleachbit]\nshred=['True']\ndebug=['False']\n"
+            "window_x=left\nauto_hide=False\n"
+            "[tree]\nsystem.cache=True\n",
+            ['debug', 'shred', 'window_x'])
+        # the rest of the file is kept
+        self.assertFalse(o.get('auto_hide'))
+        self.assertTrue(o.get_tree('system', 'cache'))
+
+        # an invalid value inherited from [DEFAULT]
+        o = _test_remove_invalid(
+            '[DEFAULT]\nwindow_font_size=left\n[bleachbit]\n',
+            ['window_font_size'])
+        self.assertFalse(o.has_option('window_font_size'))
+
+        # a valid [DEFAULT] value under an invalid one is kept
+        o = _test_remove_invalid(
+            "[DEFAULT]\nshred=True\nwindow_x=10\n"
+            "[bleachbit]\nshred=['False']\nwindow_x=left\n",
+            ['shred', 'window_x'])
+        self.assertTrue(o.get('shred'))
+        self.assertEqual(o.get('window_x'), 10)
         os.remove(bleachbit.options_file)
+
+    def test_get_invalid_value(self):
+        """A corrupt value must not raise before the GUI can remove it"""
+        self._write_private_options_file(
+            '[bleachbit]\ndark_mode = Tru\nwindow_x = left\n')
+        o = bleachbit.Options.Options()
+        try:
+            with self.assertLogs('bleachbit.Options',
+                                 level='WARNING') as log_context:
+                self.assertTrue(o.get('dark_mode'))
+                self.assertIsNone(o.get('window_x'))
+                # some options are read once per file, so warn only once
+                self.assertTrue(o.get('dark_mode'))
+            self.assertEqual(len(log_context.output), 2)
+            self.assertEqual(o.remove_invalid_values(),
+                             ['dark_mode', 'window_x'])
+        finally:
+            o.cancel_pending_flush()
+
+    def test_get_language_invalid_value(self):
+        """An invalid language value must match what get_languages() keeps"""
+        self._write_private_options_file(
+            "[preserve_languages]\nen = True\nzz = ['False']\n")
+        o = bleachbit.Options.Options()
+        try:
+            with self.assertLogs('bleachbit.Options', level='WARNING'):
+                self.assertTrue(o.get_language('zz'))
+            self.assertIn('zz', o.get_languages())
+        finally:
+            o.cancel_pending_flush()
+
+    def test_duplicate_key_keeps_later_sections(self):
+        """A duplicate key must not stop the read before the keep list"""
+        keep_path = os.path.abspath('/home/keep')
+        self._write_private_options_file(f'''[bleachbit]
+expert_mode = False
+expert_mode = True
+[whitelist/paths]
+0_type = folder
+0_path = {keep_path}
+''')
+        o = bleachbit.Options.Options()
+        try:
+            self.assertTrue(o.get('expert_mode'))
+            self.assertEqual(o.get_whitelist_paths(),
+                             [('folder', keep_path)])
+        finally:
+            o.cancel_pending_flush()
+
+    def test_unreadable_file_stays_in_place(self):
+        """A malformed file is neither moved aside nor overwritten"""
+        filename = self._write_private_options_file('')
+        contents = '[bleachbit]\nshred = True\n'.encode('utf-16')
+        with open(filename, 'wb') as handle:
+            handle.write(contents)
+        with self.assertLogs('bleachbit.Options', level='ERROR'):
+            o = bleachbit.Options.Options()
+        try:
+            self.assertIsNotNone(o.read_error)
+            o.set('test_key', 'lost')
+            o.commit()
+            self.assertTrue(o._dirty)
+        finally:
+            o.close()
+        with open(filename, 'rb') as handle:
+            self.assertEqual(handle.read(), contents)
+        self.assertFalse(os.path.exists(filename + '.bad'))
+
+    @common.also_with_sudo
+    def test_reset_moves_file_aside_and_restores_defaults(self):
+        """reset() renames the unreadable file and unblocks writing"""
+        filename = self._write_private_options_file('no header\n')
+        with self.assertLogs('bleachbit.Options', level='ERROR'):
+            o = bleachbit.Options.Options()
+        try:
+            self.assertIsNotNone(o.read_error)
+            o.reset()
+            self.assertIsNone(o.read_error)
+            self.assertFalse(os.path.lexists(filename))
+            with open(filename + '.bad', 'r', encoding='utf-8-sig') as handle:
+                self.assertEqual(handle.read(), 'no header\n')
+            o.set('test_key', 'saved')
+            o.commit()
+            self.assertFalse(o._dirty)
+        finally:
+            o.close()
+        with open(filename, encoding='utf-8-sig') as handle:
+            self.assertIn('test_key = saved', handle.read())
+
+    @common.skipIfWindows
+    @common.also_with_sudo
+    def test_reset_refuses_linked_config_dir_as_root(self):
+        """Root cannot reset settings through a user-owned directory link."""
+        base = self.mkdtemp()
+        target = self.mkdir(os.path.join(base, 'target'))
+        contents = b'[bleachbit]\nshred = True\n'
+        filename = self.write_file(os.path.join(target, 'bleachbit.ini'),
+                                   contents)
+        link = os.path.join(base, 'bleachbit')
+        os.symlink(target, link)
+        if common.have_root():
+            # Root trusts its own links, so make this one user-owned.
+            os.chown(link, bleachbit.General.get_real_uid() or 1, -1,
+                     follow_symlinks=False)
+            root_context = nullcontext()
+        else:
+            root_context = mock.patch('os.geteuid', return_value=0)
+
+        with root_context, mock.patch.object(
+                bleachbit, 'options_file', os.path.join(link, 'bleachbit.ini')):
+            with self.assertLogs('bleachbit.Options', level='ERROR'):
+                o = bleachbit.Options.Options()
+            try:
+                read_error = o.read_error
+                self.assertIn('refusing to go through a link', read_error)
+                with self.assertRaises(PermissionError):
+                    o.reset()
+                self.assertEqual(o.read_error, read_error)
+            finally:
+                o.close()
+
+        self.assertEqual(os.listdir(target), ['bleachbit.ini'])
+        with open(filename, 'rb') as handle:
+            self.assertEqual(handle.read(), contents)
+
+    def test_reset_keeps_older_bad_files(self):
+        """Moving an unreadable file aside keeps older .bad files"""
+        filename = self._write_private_options_file('no header\n')
+        for suffix in ('.bad', '.bad.1'):
+            with open(filename + suffix, 'w', encoding='utf-8') as handle:
+                handle.write(suffix)
+        with self.assertLogs('bleachbit.Options', level='ERROR'):
+            o = bleachbit.Options.Options()
+        try:
+            o.reset()
+        finally:
+            o.close()
+        for suffix, contents in (('.bad', '.bad'), ('.bad.1', '.bad.1'),
+                                 ('.bad.2', 'no header\n')):
+            with open(filename + suffix, 'r', encoding='utf-8-sig') as handle:
+                self.assertEqual(handle.read(), contents)
+
+    def test_reset_fails_when_move_fails(self):
+        """reset() raises and stays blocked when the file cannot move"""
+        filename = self._write_private_options_file('no header\n')
+        denied = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+        with self.assertLogs('bleachbit.Options', level='ERROR'):
+            o = bleachbit.Options.Options()
+        try:
+            with mock.patch('os.replace', side_effect=denied):
+                with self.assertRaises(PermissionError):
+                    o.reset()
+            self.assertIsNotNone(o.read_error)
+        finally:
+            o.close()
+        with open(filename, 'r', encoding='utf-8-sig') as handle:
+            self.assertEqual(handle.read(), 'no header\n')
+
+    def test_reset_with_missing_file(self):
+        """reset() needs no move when the file is already missing"""
+        filename = self._write_private_options_file('no header\n')
+        with self.assertLogs('bleachbit.Options', level='ERROR'):
+            o = bleachbit.Options.Options()
+        try:
+            os.unlink(filename)
+            o.reset()
+            self.assertIsNone(o.read_error)
+        finally:
+            o.close()
+        self.assertFalse(os.path.exists(filename + '.bad'))
+
+    def test_failed_read_does_not_overwrite_options(self):
+        """Neither a forced save nor close replaces unread settings."""
+        contents = '[bleachbit]\nshred = True\n'
+        filename = self._write_private_options_file(contents)
+        with mock.patch('bleachbit.Options._open_config_read',
+                        side_effect=PermissionError('cannot read settings')), \
+                self.assertLogs('bleachbit.Options', level='ERROR'):
+            o = bleachbit.Options.Options()
+        try:
+            self.assertEqual(o.read_error, 'cannot read settings')
+            o.commit()
+            o.set('test_key', 'value')
+        finally:
+            o.close()
+        with open(filename, encoding='utf-8-sig') as handle:
+            self.assertEqual(handle.read(), contents)
 
     def test_purge(self):
         """Test purging"""
@@ -364,6 +785,186 @@ auto_hide = True
             # forced commit() failure above never clears dirty/cancels the timer
             o.cancel_pending_flush()
 
+    def test_error_other_write_errors(self):
+        """Test that other write errors are logged instead of raised"""
+        o = bleachbit.Options.Options()
+        try:
+            for err in (errno.EROFS, errno.EPERM, errno.EDQUOT, errno.EIO):
+                with self.subTest(errno=errno.errorcode[err]):
+                    with mock.patch('builtins.open',
+                                    side_effect=OSError(err, os.strerror(err))):
+                        with self.assertLogs(level='ERROR') as log_context:
+                            o.set('test_key', str(err))
+                            o.commit()
+                    self.assertIn(bleachbit.options_file,
+                                  log_context.output[0])
+                    self.assertTrue(o._dirty)
+        finally:
+            o.cancel_pending_flush()
+
+    def test_failed_write_keeps_old_file(self):
+        """A write that fails part way must leave the old file whole"""
+        filename = self._write_private_options_file('''[bleachbit]
+[whitelist/paths]
+0_type = folder
+0_path = /home/keep
+''')
+        with open(filename, 'r', encoding='utf-8-sig') as handle:
+            old_contents = handle.read()
+
+        def write_then_fail(fileobj, *_args, **_kwargs):
+            fileobj.write('[bleachbit]\n')
+            raise OSError(errno.ENOSPC, 'No space left on device')
+
+        o = bleachbit.Options.Options()
+        try:
+            with mock.patch.object(o.config, 'write', side_effect=write_then_fail):
+                with self.assertLogs(level='ERROR'):
+                    o.commit()
+        finally:
+            o.cancel_pending_flush()
+        with open(filename, 'r', encoding='utf-8-sig') as handle:
+            self.assertEqual(handle.read(), old_contents)
+        self.assertEqual(
+            [name for name in os.listdir(self.tempdir) if name.endswith('.tmp')], [])
+
+    @common.skipIfWindows
+    def test_new_file_not_published_when_chown_fails(self):
+        """Under sudo a new file that cannot be given to the user is not
+        moved into place, since the user could not read it afterwards"""
+        filename = os.path.join(self.mkdtemp(), 'bleachbit.ini')
+        config = bleachbit.Options.configparser.RawConfigParser()
+        config.add_section('bleachbit')
+        with mock.patch('bleachbit.General.sudo_mode', return_value=True), \
+                mock.patch('bleachbit.General.chownself',
+                           return_value=False) as mock_chownself:
+            with self.assertRaises(OSError):
+                bleachbit.Options._write_config_file(config, filename)
+        self.assertNotExists(filename)
+        self.assertEqual(os.listdir(os.path.dirname(filename)), [])
+        mock_chownself.assert_called_once()
+        self.assertIsInstance(mock_chownself.call_args[0][1], int)
+        with mock.patch('bleachbit.General.sudo_mode', return_value=True), \
+                mock.patch('bleachbit.General.chownself', return_value=True):
+            bleachbit.Options._write_config_file(config, filename)
+        self.assertExists(filename)
+
+    @common.skipIfWindows
+    def test_swapped_temp_file_keeps_link_target(self):
+        """Swapping the temporary file for a link leaves its target alone"""
+        filename = self._write_private_options_file('')
+        victim = os.path.join(self.mkdtemp(), 'victim')
+        real_mkstemp = bleachbit.Options.tempfile.mkstemp
+
+        def swap_for_link(temp_path):
+            os.remove(temp_path)
+            os.symlink(victim, temp_path)
+            swapped.append(temp_path)
+
+        def mkstemp_then_swap(*args, **kwargs):
+            fd, temp_path = real_mkstemp(*args, **kwargs)
+            swap_for_link(temp_path)
+            return fd, temp_path
+
+        # before the file is opened, and before its mode and owner are set
+        for when in ('mkstemp', 'write'):
+            with self.subTest(when=when):
+                swapped = []
+                with open(filename, 'w', encoding='utf-8') as handle:
+                    handle.write('[bleachbit]\n')
+                os.chmod(filename, 0o600)
+                with open(victim, 'w', encoding='utf-8') as handle:
+                    handle.write('victim\n')
+                os.chmod(victim, 0o700)
+                o = bleachbit.Options.Options()
+                def write_then_swap(fileobj, *args,
+                                    _real_write=o.config.write, **kwargs):
+                    _real_write(fileobj, *args, **kwargs)
+                    prefix = os.path.basename(filename) + '.'
+                    for name in os.listdir(self.tempdir):
+                        if name.startswith(prefix) and name.endswith('.tmp'):
+                            swap_for_link(os.path.join(self.tempdir, name))
+
+                if when == 'mkstemp':
+                    patcher = mock.patch('bleachbit.Options.tempfile.mkstemp',
+                                         side_effect=mkstemp_then_swap)
+                else:
+                    patcher = mock.patch.object(o.config, 'write',
+                                                side_effect=write_then_swap)
+                try:
+                    with patcher:
+                        o.commit()
+                finally:
+                    o.close()
+                    if os.path.islink(filename):
+                        os.remove(filename)
+                self.assertEqual(len(swapped), 1)
+                self.assertEqual(stat.S_IMODE(os.stat(victim).st_mode), 0o700)
+                with open(victim, 'r', encoding='utf-8') as handle:
+                    self.assertEqual(handle.read(), 'victim\n')
+
+    @common.skipIfWindows
+    def test_replace_drops_setuid(self):
+        """The new file keeps the old permissions without the setuid bit"""
+        filename = self._write_private_options_file('[bleachbit]\n')
+        os.chmod(filename, 0o4700)
+        if not os.stat(filename).st_mode & stat.S_ISUID:
+            self.skipTest('the file system drops the setuid bit')
+        o = bleachbit.Options.Options()
+        try:
+            o.commit()
+        finally:
+            o.close()
+        self.assertEqual(stat.S_IMODE(os.stat(filename).st_mode), 0o700)
+
+    def test_write_in_place_when_move_is_denied(self):
+        """A writable file is saved in place when it cannot be replaced"""
+        filename = self._write_private_options_file('[bleachbit]\n')
+        denied = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+        busy = OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+        for target, error in (('tempfile.mkstemp', denied),
+                              ('os.replace', denied), ('os.replace', busy)):
+            value = f'{target} {error.errno}'
+            with self.subTest(value=value):
+                o = bleachbit.Options.Options()
+                try:
+                    o.set('test_key', value)
+                    with mock.patch(target, side_effect=error):
+                        o.commit()
+                    self.assertFalse(o._dirty)
+                finally:
+                    o.close()
+                with open(filename, 'r', encoding='utf-8-sig') as handle:
+                    self.assertIn(f'test_key = {value}', handle.read())
+        self.assertEqual(
+            [name for name in os.listdir(self.tempdir) if name.endswith('.tmp')], [])
+
+    @common.skipUnlessWindows
+    def test_unopenable_file_is_kept_on_windows(self):
+        """A file the user cannot open is left alone instead of replaced"""
+        filename = self._write_private_options_file('[bleachbit]\nkept = 1\n')
+        with open(filename, 'rb') as handle:
+            original = handle.read()
+        user = os.environ['USERNAME']
+        subprocess.run(['icacls', filename, '/deny', f'{user}:(RD)'],
+                       check=True, capture_output=True)
+        try:
+            with self.assertLogs('bleachbit.Options', level='ERROR'):
+                o = bleachbit.Options.Options()
+            with mock.patch('bleachbit.Options._write_config_file') as write_config:
+                try:
+                    self.assertIn(os.strerror(errno.EACCES), o.read_error)
+                    o.set('test_key', 'lost')
+                    o.commit()
+                finally:
+                    o.close()
+                write_config.assert_not_called()
+        finally:
+            subprocess.run(['icacls', filename, '/remove:d', user],
+                           check=True, capture_output=True)
+        with open(filename, 'rb') as handle:
+            self.assertEqual(handle.read(), original)
+
     def test_error_permission(self):
         """Test graceful degradation with permission errors"""
         permission_error = PermissionError('Permission denied')
@@ -423,7 +1024,8 @@ protected_path = /tmp = True
         try:
             self.assertTrue(o.get_warning_preference(
                 'cleaner:google_chrome:passwords'))
-            self.assertTrue(o.get_warning_preference('protected_path:/tmp'))
+            self.assertTrue(o.get_warning_preference(
+                protected_path_warning_key('/tmp')))
             self.assertFalse(o.config.has_option('warnings', 'cleaner'))
             self.assertFalse(o.config.has_option('warnings', 'protected_path'))
             o.commit()
@@ -432,9 +1034,66 @@ protected_path = /tmp = True
         with open(bleachbit.options_file, 'r', encoding='utf-8-sig') as handle:
             contents = handle.read()
         self.assertIn('cleaner:google_chrome:passwords = True', contents)
-        self.assertIn('protected_path:/tmp = True', contents)
+        self.assertIn(f'{protected_path_warning_key("/tmp")} = True', contents)
         self.assertNotIn('cleaner = google_chrome:passwords = True', contents)
         self.assertNotIn('protected_path = /tmp = True', contents)
+
+    def test_protected_path_warning_keys(self):
+        """Test paths that cannot be INI keys and raw keys from older files"""
+        keep_path = os.path.abspath('/home/keep')
+        filename = self._write_private_options_file(f'''[bleachbit]
+[warnings]
+protected_path = /srv/old=1 = True
+protected_path:/srv/raw = True
+protected_path:/srv/other=2 = True
+[whitelist/paths]
+0_type = folder
+0_path = {keep_path}
+''')
+        cleaner_xml = self.write_file('a=b.xml')
+        o = bleachbit.Options.Options()
+        try:
+            o.remember_warning_preference(
+                protected_path_warning_key('/srv/year=2023'))
+            o.set_hashpath(cleaner_xml, '0ABCD')
+            o.commit()
+        finally:
+            o.close()
+        with open(filename, 'r', encoding='utf-8-sig') as handle:
+            contents = handle.read()
+        self.assertNotIn('protected_path:/', contents)
+
+        o2 = bleachbit.Options.Options()
+        try:
+            for path in ('/srv/year=2023', '/srv/old=1', '/srv/raw',
+                         '/srv/other=2'):
+                self.assertTrue(o2.get_warning_preference(
+                    protected_path_warning_key(path)), path)
+            self.assertEqual(o2.get_whitelist_paths(),
+                             [('folder', keep_path)])
+        finally:
+            o2.close()
+
+    @common.skipIfWindows
+    def test_hashpath_skips_keys_that_do_not_read_back(self):
+        """Paths with a line break or edge whitespace get no hashpath key"""
+        filename = self._write_private_options_file('[bleachbit]\n')
+        dirname = self.mkdtemp()
+        paths = [os.path.join(dirname, name)
+                 for name in ('a\nb.xml', 'c.xml ')]
+        for path in paths:
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write('<cleaner/>')
+        o = bleachbit.Options.Options()
+        try:
+            with self.assertLogs('bleachbit.Options', level='WARNING'):
+                for path in paths:
+                    o.set_hashpath(path, 'HASH')
+            o.commit()
+        finally:
+            o.close()
+        with open(filename, 'r', encoding='utf-8-sig') as handle:
+            self.assertNotIn('HASH', handle.read())
 
     def test_overrides(self):
         """Test CLI override functionality"""
@@ -524,6 +1183,8 @@ protected_path = /tmp = True
 
     def test_flush_mechanisms_timer_and_close(self):
         """Test that changes flush correctly via timer fire or explicit close()."""
+        keep_path = os.path.abspath('/tmp/a')
+        custom_path = os.path.abspath('/tmp/b')
         with mock.patch('bleachbit.Options.threading.Timer', FakeTimer):
             for commit_method in ['timer', 'close']:
                 with self.subTest(commit=commit_method):
@@ -547,8 +1208,8 @@ protected_path = /tmp = True
                     with mock.patch('builtins.open', side_effect=AssertionError('unexpected flush')):
                         o.set('shred', True)
                         o.set_list('list_test', ['a', 'b'])
-                        o.set_whitelist_paths([('file', '/tmp/a')])
-                        o.set_custom_paths([('folder', '/tmp/b')])
+                        o.set_whitelist_paths([('file', keep_path)])
+                        o.set_custom_paths([('folder', custom_path)])
                         o.set_language('zz', True)
                         o.set_tree('system', 'cache', True)
                         o.remember_warning_preference('warn_key')
@@ -571,9 +1232,9 @@ protected_path = /tmp = True
                     o3 = bleachbit.Options.Options()
                     self.assertTrue(o3.get('shred'))
                     self.assertEqual(['a', 'b'], o3.get_list('list_test'))
-                    self.assertEqual([('file', '/tmp/a')],
+                    self.assertEqual([('file', keep_path)],
                                      o3.get_whitelist_paths())
-                    self.assertEqual([('folder', '/tmp/b')],
+                    self.assertEqual([('folder', custom_path)],
                                      o3.get_custom_paths())
                     self.assertTrue(o3.get_language('zz'))
                     self.assertTrue(o3.get_tree('system', 'cache'))
@@ -639,6 +1300,28 @@ protected_path = /tmp = True
                         'restore() gets a chance to discard it')
                     # cancel_pending_flush(), not close(): probe values must never hit disk
                     o.cancel_pending_flush()
+
+    @common.skipIfWindows
+    def test_restore_link_as_root(self):
+        """restore() follows no link at the configuration file as root"""
+        target = self.write_file('options-link-target',
+                                 b'[bleachbit]\nshred = True\n')
+        if os.path.exists(bleachbit.options_file):
+            os.unlink(bleachbit.options_file)
+        os.symlink(target, bleachbit.options_file)
+        try:
+            o = bleachbit.Options.Options()
+            self.assertTrue(o.get('shred'))
+            with mock.patch('os.geteuid', return_value=0):
+                o.restore()
+            self.assertFalse(o.get('shred'))
+            # The callers that clean must know the keep list is missing
+            self.assertIn('link', o.read_error)
+            o.restore()
+            self.assertIsNone(o.read_error)
+            o.close()
+        finally:
+            os.unlink(bleachbit.options_file)
 
     def test_restore_does_not_expose_partial_configuration(self):
         """Test restore() keeps setters out until all sections are rebuilt."""
@@ -721,14 +1404,16 @@ protected_path = /tmp = True
         # when ConfigParser writes the .ini file.
         # https://github.com/bleachbit/bleachbit/issues/2082
 
+        # A drive on Windows, where /tmp alone is not absolute
+        tmp = os.path.join(os.path.abspath(os.sep), 'tmp')
         test_cases = [
-            ('surrogate', '/tmp/invalid_unicode_surrogate_\udce9'),
-            ('cjk', '/tmp/中文日本語한국어'),
-            ('european', '/tmp/àéïöüñçß'),
-            ('cyrillic', '/tmp/кодирование'),
-            ('arabic', '/tmp/العربية'),
-            ('emoji', '/tmp/🎉🚀💻'),
-            ('mixed', '/tmp/mixed_中文_àéï_\udce9'),
+            ('surrogate', os.path.join(tmp, 'invalid_unicode_surrogate_\udce9')),
+            ('cjk', os.path.join(tmp, '中文日本語한국어')),
+            ('european', os.path.join(tmp, 'àéïöüñçß')),
+            ('cyrillic', os.path.join(tmp, 'кодирование')),
+            ('arabic', os.path.join(tmp, 'العربية')),
+            ('emoji', os.path.join(tmp, '🎉🚀💻')),
+            ('mixed', os.path.join(tmp, 'mixed_中文_àéï_\udce9')),
         ]
 
         def verify_paths(o, keep_list, custom_list):

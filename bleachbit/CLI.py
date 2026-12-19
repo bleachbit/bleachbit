@@ -8,20 +8,24 @@
 Command line interface
 """
 
+import contextlib
 import errno
 import logging
 import optparse
+import os
+import signal
 import sys
 
 from bleachbit.Cleaner import backends, create_simple_cleaner, register_cleaners
 from bleachbit.General import sanitize_surrogates
-from bleachbit import APP_VERSION, stdout_encoding, IS_WINDOWS
+from bleachbit import APP_VERSION, stdout_encoding, IS_WINDOWS, log_startup_time
 from bleachbit import SystemInformation, Options, Worker
 from bleachbit.Bootstrap import bootstrap
 from bleachbit.Language import get_text as _
 from bleachbit.Log import set_root_log_level
 
 logger = logging.getLogger(__name__)
+log_startup_time('CLI imported')
 
 _OUTPUT_CLOSED_ERRNOS = {errno.EINVAL, errno.EPIPE}
 
@@ -34,6 +38,24 @@ def _write_update_output(value):
 def _noop():
     """Do nothing"""
     return None
+
+
+@contextlib.contextmanager
+def _interrupt_on_termination():
+    """Treat SIGTERM and SIGHUP as Ctrl+C so finally blocks and atexit run"""
+    def raise_interrupt(_signum, _frame):
+        raise KeyboardInterrupt
+    # Leave ignored signals alone, e.g. SIGHUP under nohup
+    names = [name for name in ('SIGTERM', 'SIGHUP', 'SIGBREAK')
+             if hasattr(signal, name)
+             and signal.getsignal(getattr(signal, name)) is not signal.SIG_IGN]
+    old_handlers = {name: signal.signal(getattr(signal, name), raise_interrupt)
+                    for name in names}
+    try:
+        yield
+    finally:
+        for name, handler in old_handlers.items():
+            signal.signal(getattr(signal, name), handler)
 
 
 class CliCallback:
@@ -88,19 +110,22 @@ def list_cleaners():
 
 
 def preview_or_clean(operations, really_clean, quiet=False):
-    """Preview deletes and other changes"""
+    """Preview deletes and other changes, and return False on failure"""
     cb = CliCallback(quiet)
-    worker = Worker.Worker(cb, really_clean, operations).run()
     try:
-        for ret in worker:
-            if not ret:
-                break
+        worker = Worker.Worker(cb, really_clean, operations).run()
+        with _interrupt_on_termination():
+            for ret in worker:
+                if not ret:
+                    break
     except BrokenPipeError:
         # Propagate to the top-level handler (e.g., when the downstream
         # pipe consumer like `less` or `head` closes early).
         raise
     except Exception:
         logger.exception('Failed to clean')
+        return False
+    return True
 
 
 def args_to_operations_list(preset, all_but_warning):
@@ -177,6 +202,9 @@ def args_to_operations(args, preset, all_but_warning, excludes=None):
             continue
         # backwards compatibility
         option_id = fix_deprecated(cleaner_id, option_id)
+        if cleaner_id not in backends or option_id not in backends[cleaner_id].options:
+            logger.warning(not_valid_cleaner_msg, arg)
+            continue
         # add the specified option
         if cleaner_id not in operations:
             # initialize list of options for this cleaner
@@ -200,6 +228,22 @@ def args_to_operations(args, preset, all_but_warning, excludes=None):
             sys.exit(1)
         (cleaner_id, option_id) = parts
         option_id = fix_deprecated(cleaner_id, option_id)
+        if cleaner_id not in backends:
+            logger.error(not_valid_cleaner_msg, arg)
+            # Exit to avoid over-cleaning.
+            sys.exit(1)
+        if option_id not in backends[cleaner_id].options:
+            logger.warning(not_valid_cleaner_msg, arg)
+            if cleaner_id in operations:
+                # Fail closed: drop the cleaner rather than clean what
+                # the user tried to protect.
+                logger.warning(
+                    # TRANSLATORS: Command-line warning. %s is a cleaner ID,
+                    # such as firefox. All options for this cleaner are skipped.
+                    # Do not translate variables.
+                    _("Skipping cleaner %s"), cleaner_id)
+                del operations[cleaner_id]
+            continue
         if cleaner_id in operations and option_id in operations[cleaner_id]:
             operations[cleaner_id].remove(option_id)
             if not operations[cleaner_id]:
@@ -316,6 +360,9 @@ def parse_cmd_line(argv=None):
         parser.add_option("--update-winapp2", action="store_true",
                           # TRANSLATORS: Help for --update-winapp2 command on the CLI.
                           help=_("update winapp2.ini, if a new version is available"))
+        # Build-time smoke test for the bundled native extension.
+        parser.add_option('--psutil-check', action='store_true',
+                          help=optparse.SUPPRESS_HELP)
 
     # added for testing py2exe build
     # https://github.com/bleachbit/bleachbit/commit/befe244efee9b2d4859c6b6c31f8bedfd4d85aad#diff-b578cd35e15095f69822ebe497bf8691da1b587d6cc5f5ec252ff4f186dbed56
@@ -347,6 +394,7 @@ def process_cmd_line():
     """Parse the command line and execute given commands."""
 
     parser, options, args, excludes = parse_cmd_line()
+    log_startup_time('command line parsed')
 
     for opt in ('delete_confirmation', 'load_cleaners',
                 'check_online_updates', 'first_start'):
@@ -393,19 +441,37 @@ There is NO WARRANTY, to the extent permitted by law.
     if options.comms_check:
         from bleachbit import Network
         sys.exit(Network.comms_check())
+    if IS_WINDOWS and options.psutil_check:
+        import psutil
+        print(f"psutil imported: {psutil.__version__}")
+        sys.exit(0)
+    update_check_succeeded = False
     if IS_WINDOWS and options.update_winapp2:
         from bleachbit import Update
         # TRANSLATORS: Log message on the CLI.
         logger.info(_("Checking online for updates to winapp2.ini"))
-        Update.check_updates(False, True, _write_update_output, _noop)
+        update_check_succeeded = Update.check_updates(
+            False, True, _write_update_output, _noop) is not None
         # updates can be combined with --list-cleaners, --preview, --clean
         did_something = True
+    gui_requested = options.gui or options.gui_gtk or options.gui_wx
+    if not gui_requested and not update_check_succeeded:
+        # The CLI does not run the online update check (except for
+        # --update-winapp2 above), so fall back to the offline
+        # outdated-build notice. With --gui, the GUI shows it instead.
+        notice = SystemInformation.get_outdated_build_notice()
+        if notice:
+            logger.warning(notice)
     if options.list_cleaners:
         list_cleaners()
         sys.exit(0)
     if options.pot:
         from bleachbit.CleanerML import create_pot
-        create_pot()
+        try:
+            create_pot()
+        except RuntimeError as e:
+            logger.error(str(e))
+            sys.exit(1)
         sys.exit(0)
     if options.wipe_empty_space:
         if len(args) < 1:
@@ -418,10 +484,18 @@ There is NO WARRANTY, to the extent permitted by law.
         for wipe_path in args:
             # TRANSLATORS: Shows activity in the CLI, and %s is the path to the directory.
             logger.info(_("Wipe empty space in %s"), wipe_path)
+            # wipe_path() only logs this, so check here to set the exit status
+            if not os.path.isdir(wipe_path):
+                logger.error(
+                    # TRANSLATORS: Error message on the CLI. %s is the path to wipe.
+                    _("Path to wipe must be an existing directory: %s"), wipe_path)
+                had_error = True
+                continue
             import bleachbit.Wipe
             try:
-                for _ret in bleachbit.Wipe.wipe_path(wipe_path):
-                    pass
+                with _interrupt_on_termination():
+                    for _ret in bleachbit.Wipe.wipe_path(wipe_path):
+                        pass
             except OSError as e:
                 # Do not let one bad path abort the remaining ones.
                 logger.error('%s: %s', wipe_path, e)
@@ -442,9 +516,8 @@ There is NO WARRANTY, to the extent permitted by law.
                 _("--overwrite is intended only for use with --clean"))
         Options.options.set_override('shred', True)
     if options.clean or options.preview:
-        preview_or_clean(operations, options.clean)
-        sys.exit(0)
-    if options.gui or options.gui_gtk or options.gui_wx:
+        sys.exit(0 if preview_or_clean(operations, options.clean) else 1)
+    if gui_requested:
         from bleachbit.Bootstrap import check_wayland_and_root
         if check_wayland_and_root():
             sys.exit(1)
@@ -472,8 +545,7 @@ There is NO WARRANTY, to the extent permitted by law.
         # create a temporary cleaner object
         backends['_gui'] = create_simple_cleaner(args)
         operations = {'_gui': ['files']}
-        preview_or_clean(operations, True)
-        sys.exit(0)
+        sys.exit(0 if preview_or_clean(operations, True) else 1)
     if options.sysinfo:
         print(SystemInformation.get_system_information())
         sys.exit(0)

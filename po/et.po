@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-17 17:59-0600\n"
-"PO-Revision-Date: 2026-10-02 20:54+0000\n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
+"POT-Creation-Date: 2026-11-15 11:40-0700\n"
+"PO-Revision-Date: 2026-11-17 18:51+0000\n"
 "Last-Translator: Priit Jõerüüt <jrthwlate@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Estonian <https://hosted.weblate.org/projects/bleachbit/main/"
 "et/>\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.10\n"
+"X-Generator: Weblate 2026.12.dev0\n"
 "X-Launchpad-Export-Date: 2021-10-29 20:32+0000\n"
 
 #. Cleaner description: the category of application.
@@ -258,6 +258,7 @@ msgid "Crash reports"
 msgstr "Veaaruanded"
 
 #. Description of a cleaning option that deletes files on disk.
+#. Description of a cleaning option that deletes files on disk.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/beagle.xml
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/waterfox.xml ../cleaners/geary.xml ../cleaners/zen.xml
@@ -444,8 +445,17 @@ msgid ""
 "Delete the database, which contains information such as play count and last "
 "played"
 msgstr ""
-"Kustuta andmebaas, mis sisaldab informatsiooni näiteks esitamiste arv ja "
-"viimati esitamise aeg"
+"Kustuta andmebaas, mis sisaldab teavet esitamiste arvu ja viimati esitamise "
+"aegade kohta"
+
+#. Warning shown when the user selects the Database cleaning option in Rhythmbox. 'Song ratings' are star ratings given to music tracks by the user.
+#: ../cleaners/rhythmbox.xml
+msgid ""
+"This option will delete song ratings, internet radio stations, and podcast "
+"subscriptions."
+msgstr ""
+"Selle valikuga kustutad lugude hinnangud, veebiraadiojaamde teabe ja "
+"taskuhäälingute tellimused."
 
 #: ../cleaners/microsoft_office.xml ../cleaners/beagle.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/x11.xml ../cleaners/gl-117.xml
@@ -520,19 +530,26 @@ msgid ""
 msgstr ""
 "Kustuta ajalugu, mis sisaldab külastatud saite, allalaadimisi ja pisipilte"
 
+#. Name of a cleaning option for usage statistics collected by the browser.
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/transmission.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml
+msgid "Statistics"
+msgstr "Statistika"
+
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
 msgid "Sync"
 msgstr "Sünkroonimine"
 
+#. Description of the Sync cleaning option. Sync means synchronization of browser data between devices. Sign out means disconnect the browser from the account used for synchronization, not sign out of websites.
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
-msgid "Delete the sync data (including web apps) and sign out of the browser"
-msgstr ""
-"Kustuta sünkroonitud andmed (sh. veebirakendused) ja logi välja "
-"veebibrauserist"
+msgid "Delete the sync data and sign out of the browser"
+msgstr "Kustuta sünkroonitud andmed ja logi välja veebibrauserist"
 
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
@@ -795,6 +812,26 @@ msgstr "Failide ajalugu"
 msgid "Delete the file history used for /restore"
 msgstr "Kustuta failide ajalugu, mis on kasutusel /restore jaoks"
 
+#. Claude Code's automatically saved notes, reused in later sessions. Memory refers to saved information, not RAM.
+#: ../cleaners/claude.xml
+msgid "Auto memory"
+msgstr "Automaatsed salvestused"
+
+#: ../cleaners/claude.xml
+msgid ""
+"Delete the notes Claude Code automatically saves about you and your projects"
+msgstr ""
+"Kustuta märkmed, mida Claude Code on sinu ja sinu projektide kohta "
+"automaatselt salvestanud"
+
+#: ../cleaners/claude.xml
+msgid ""
+"Claude Code would forget the information it automatically saved about you "
+"and your projects"
+msgstr ""
+"Claude Code unustab teabe, mille ta on sinu ja sinu projektide kohta "
+"automaatselt salvestanud"
+
 #: ../cleaners/claude.xml
 msgid "You would lose resume, continue, and rewind for past sessions"
 msgstr "Sa kaotad võimaluse varasemaid sessioone jätkata ja tagasi kerida"
@@ -827,10 +864,6 @@ msgstr ""
 #: ../cleaners/deepscan.xml
 msgid "VIM swap files under user profile"
 msgstr "VIM-i saaleala kasutajaprofiili all"
-
-#: ../cleaners/deepscan.xml
-msgid "VIM swap files across system"
-msgstr "VIM-i saaleala üle süsteemi"
 
 #: ../cleaners/zoom.xml
 msgid "Recordings"
@@ -900,10 +933,6 @@ msgstr "Torrentid"
 #: ../cleaners/transmission.xml
 msgid "Delete the torrents (just the metadata but not the files described)"
 msgstr "Kustuta torrentid (ainult metaandmed, aga mitte failid)"
-
-#: ../cleaners/transmission.xml ../cleaners/vuze.xml
-msgid "Statistics"
-msgstr "Statistika"
 
 #. TRANSLATORS: Description of the Memory dump cleaning option.
 #: ../cleaners/transmission.xml ../cleaners/vlc.xml ../bleachbit/Cleaner.py
@@ -1004,6 +1033,18 @@ msgstr ""
 msgctxt "nsis:BLEACHBIT_MUI_FINISHPAGE_LINK"
 msgid "Visit the ${prodname} website"
 msgstr "Vaata veebisaiti - ${prodname}"
+
+#. TRANSLATORS: Dialog shown when upgrading while the old version of BleachBit is still running. Instructs the user to close it and click Retry, or click Cancel to exit.
+#: windows/NsisInclude/NsisMultiUserLang.nsh
+msgctxt "nsis:BLEACHBIT_RUNNING"
+msgid ""
+"${prodname} is running.\n"
+"Close it and click 'Retry' to continue, or click 'Cancel' to abort the "
+"installation."
+msgstr ""
+"${prodname} töös.\n"
+"Sulge ta ja jätkamiseks klõpsa „Proovi uuesti“ või paigalduse katkestamiseks "
+"klõpsa „Katkesta“."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:INSTALLER_CAPTION"
@@ -1316,15 +1357,12 @@ msgctxt "nsis:UNINSTALL_TEXT"
 msgid ""
 "${prodname} will be uninstalled from the following folder.\n"
 "Click Uninstall to start the uninstallation.\n"
-"WARNING: The uninstaller completely removes the installation directory, "
-"including any files (such as custom cleaners) that you may have added or "
-"changed."
+"Files you added to this folder, such as custom cleaners, are kept."
 msgstr ""
 "${prodname} eemaldatakse järgnevast kaustast.\n"
 "Protsessi käivitamiseks klõpsa „Eemalda“.\n"
-"HOIATUS: Eemaldusprogramm eemaldab kausta tervikuna, sealhulgas kõik sinu "
-"poolt sinna lisatud või muudetud failid (näiteks omaloodud skriptid ja "
-"lisamoodulid)."
+"Sinu poolt siia kausta lisatud failid, nagu näiteks sinu koostatud "
+"kustutajad, jäävad alles."
 
 #. TRANSLATORS: Multi-value variables are explained
 #. in the online documentation. Basically, they are like
@@ -1365,6 +1403,14 @@ msgstr "Eemalda küpsised"
 #, python-format
 msgid "Run external command: %s"
 msgstr "Käivita väline käsk: %s"
+
+#. TRANSLATORS: Label in the log for an action that stops a running
+#. process. 'Terminate' is a verb. {name} is the executable name
+#. (for example, explorer.exe). Do not translate {name}.
+#: ../bleachbit/Action.py
+#, python-brace-format
+msgid "Terminate process: {name}"
+msgstr "Lõpeta protsessi töö: {name}"
 
 #. TRANSLATORS: This is the name of an action. 'Refresh' is a verb.
 #: ../bleachbit/Action.py
@@ -1616,6 +1662,14 @@ msgstr "pole ehtne puhastaja: %s"
 msgid "Wildcard characters are not allowed in --except: %s"
 msgstr "Metamärgid pole lubatud, ainus erand on „--except: %s“"
 
+#. TRANSLATORS: Command-line warning. %s is a cleaner ID,
+#. such as firefox. All options for this cleaner are skipped.
+#. Do not translate variables.
+#: ../bleachbit/CLI.py
+#, python-format
+msgid "Skipping cleaner %s"
+msgstr "Puhastaja jääb vahele: %s"
+
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
 #. Don't translate and add "usage:" - it gets added by Python.
@@ -1742,6 +1796,13 @@ msgstr "Ükski kaust pole --wipe-empty-space jaoks määratud"
 msgid "Wiping empty space can take a long time."
 msgstr "Jaotamata ruumi tühjendamine võib võtta kaua aega."
 
+#. TRANSLATORS: Error message on the CLI. %s is the path to wipe.
+#. TRANSLATORS: Error message in the log. %s is the path to wipe.
+#: ../bleachbit/CLI.py ../bleachbit/Wipe.py
+#, python-format
+msgid "Path to wipe must be an existing directory: %s"
+msgstr "Kustutamise teeks peab olema olemasolev kaust: %s"
+
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
 msgid "No operations selected. Specify cleaner options."
@@ -1791,7 +1852,7 @@ msgstr "Kustuta registrivõti"
 
 #. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
 #. 'Abort' is a verb.
-#: ../bleachbit/Constant.py
+#: ../bleachbit/Constant.py ../bleachbit/GuiWindow.py
 msgid "Abort"
 msgstr "Katkesta"
 
@@ -1830,6 +1891,14 @@ msgstr ""
 "Selle eelistuse kasutamine eeldab asjatundjatele mõeldud režiimi pruukimist. "
 "Saad ta eelistustest sisse lülitada."
 
+#. TRANSLATORS: Warning in the log when shredding a file could not
+#. overwrite its contents. %(path)s is the file path; %(error)s is
+#. the reason, such as 'Permission denied'.
+#: ../bleachbit/FileUtilities.py
+#, python-format
+msgid "Could not overwrite the contents of %(path)s: %(error)s"
+msgstr "„%(path)s“ asukoha sisu ülekirjutamine ei õnnestunud: %(error)s"
+
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
 #, python-format
@@ -1847,6 +1916,12 @@ msgstr "Ühenduspunkti vahelejätmine: %s"
 #, python-format
 msgid "Device or resource is busy: %s"
 msgstr "Seade või ressurss on hõivatud: %s"
+
+#. TRANSLATORS: Log message where %s is the pathname.
+#: ../bleachbit/FileUtilities.py
+#, python-format
+msgid "Directory was left renamed to: %s"
+msgstr "Kaust jäi uue nimega: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2249,6 +2324,17 @@ msgstr "Näita valituid"
 #: ../bleachbit/GuiCookie.py
 msgid "Only show cookies that are currently selected"
 msgstr "Näita vaid hetkel valitud küpsiseid"
+
+#. TRANSLATORS: Warning in the manage cookies dialog when the
+#. saved list is damaged or cannot be opened. Selected cookies
+#. are kept, not deleted. Changing the selection replaces the list.
+#: ../bleachbit/GuiCookie.py
+msgid ""
+"The list of cookies to keep could not be read, so cookies will not be "
+"deleted. Change the selection to save a new list."
+msgstr ""
+"Küpsiste loendi lugemine ei õnnestunud, seega küpsised jäävad kustutamata. "
+"Uue loendi salvestamiseks muuda valikut."
 
 #. TRANSLATORS: Column header in the manage cookies dialog.
 #. 'Host' is a noun meaning the website hostname (domain name) of the cookie.
@@ -2763,33 +2849,21 @@ msgstr ""
 msgid "%(cleaner)s - %(option)s"
 msgstr "%(cleaner)s - %(option)s"
 
-#. TRANSLATORS: Button label on the headerbar and context menu item
-#. in the treeview.
-#. 'Preview' is a verb.
-#: ../bleachbit/GuiWindow.py
-msgid "Preview"
-msgstr "Eelvaade"
-
-#. TRANSLATORS: Button label on the headerbar and context menu item
-#. in the treeview.
-#. 'Clean' is a verb.
-#: ../bleachbit/GuiWindow.py
-msgid "Clean"
-msgstr "Puhasta"
-
-#. TRANSLATORS: Button in tree view's context menu to open the cookie
-#. manager.
-#. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
-#: ../bleachbit/GuiWindow.py
-msgid "Manage cookies to keep…"
-msgstr "Halda säilitatavaid küpsiseid…"
-
 #. TRANSLATORS: Error message shown in the log on the main window.
-#. %s is the file path.
+#. %(file)s is the configuration file path. %(options)s is a
+#. comma-separated list of setting names, not their invalid values.
+#. Do not translate variables.
 #: ../bleachbit/GuiWindow.py
 #, python-format
-msgid "Resetting the configuration file because it is corrupt: %s"
-msgstr "Lähtestame konfiguratsioonifaili, kuna see on rikutud: %s"
+msgid ""
+"Removed invalid values from the configuration file %(file)s: %(options)s"
+msgstr "„%(file)s“ seadistusfaili vigased väärtused on eemaldatud: %(options)s"
+
+#. TRANSLATORS: Error message shown in the infobar when the user
+#. starts an operation while another one is running.
+#: ../bleachbit/GuiWindow.py
+msgid "Wait for the current operation to finish."
+msgstr "Palun oota, kuni praegune toiming lõppeb."
 
 #. TRANSLATORS: Error message shown when a cleaner option
 #. cannot be used because expert mode is disabled.
@@ -2813,6 +2887,27 @@ msgstr "Pead valima tegevuse"
 #: ../bleachbit/GuiWindow.py
 msgid "Done."
 msgstr "Valmis."
+
+#. TRANSLATORS: Button label on the headerbar and context menu item
+#. in the treeview.
+#. 'Preview' is a verb.
+#: ../bleachbit/GuiWindow.py
+msgid "Preview"
+msgstr "Eelvaade"
+
+#. TRANSLATORS: Button label on the headerbar and context menu item
+#. in the treeview.
+#. 'Clean' is a verb.
+#: ../bleachbit/GuiWindow.py
+msgid "Clean"
+msgstr "Puhasta"
+
+#. TRANSLATORS: Button in tree view's context menu to open the cookie
+#. manager.
+#. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
+#: ../bleachbit/GuiWindow.py
+msgid "Manage cookies to keep…"
+msgstr "Halda säilitatavaid küpsiseid…"
 
 #. TRANSLATORS: Context menu item in the tree view that opens the preferences dialog.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
@@ -2878,13 +2973,15 @@ msgid ""
 "BleachBit detected a permissions issue with its configuration folder (%s). "
 "Would you like to repair it?"
 msgstr ""
+"BleachBit tuvastas oma seadistuste kaustas (%s) õigustega seotud vea. Kas "
+"tahaksid selle parandada?"
 
 #. TRANSLATORS: Message shown in the log after repairing
 #. folder permissions. %s is the folder path.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Repaired permissions for %s."
-msgstr ""
+msgstr "%s kausta õigused on parandatud."
 
 #. TRANSLATORS: Message shown in the log when repairing
 #. folder permissions did not fully succeed. %s is the
@@ -2892,7 +2989,7 @@ msgstr ""
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not fully repair permissions for %s."
-msgstr ""
+msgstr "%s kausta õiguste parandamine ei õnnestunud."
 
 #. TRANSLATORS: Error message shown when checking for updates fails.
 #. %s is the error details.
@@ -3082,6 +3179,20 @@ msgctxt "column_label"
 msgid "Filename"
 msgstr "Failinimi"
 
+#. TRANSLATORS: Notice shown when the installed version is more than
+#. a year old and a newer version may exist. The application still
+#. works; this only suggests checking for a newer version. Keep the
+#. URL unchanged.
+#: ../bleachbit/SystemInformation.py
+msgid ""
+"This version of BleachBit is more than a year old. We regularly release "
+"improvements and bug fixes. You can check for a newer version at https://"
+"www.bleachbit.org."
+msgstr ""
+"See BleachBiti versioon on üle aasta vana. Me oleme vahepeal andnud välja "
+"uusi versioone täiendustega ja veaparandustega. Uuema versiooni kohta leiad "
+"teavet meie saidist: https://www.bleachbit.org."
+
 #: ../bleachbit/Unix.py
 #, python-format
 msgid "Executable not found: %s"
@@ -3096,6 +3207,14 @@ msgid ""
 msgstr ""
 "Rakendust %s ei saa hetkel puhastada, sest see hetkel töötab. Sulge see ja "
 "proovi uuesti."
+
+#. TRANSLATORS: %s is the package manager, such as Yum or Dnf.
+#. Root privileges are system administrator permissions.
+#. Do not translate variables.
+#: ../bleachbit/Unix.py
+#, python-format
+msgid "%s cannot be cleaned without root privileges."
+msgstr "„%s“ andmete eemaldamine ei õnnestu ilma juurkasutaja õigusteta."
 
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
@@ -3194,11 +3313,6 @@ msgid "Wiping path %(pathname)s with file system type %(fstype)s"
 msgstr ""
 "Kustutame andmeid asukohas „%(pathname)s“, kus failisüsteemiks on "
 "„%(fstype)s“"
-
-#: ../bleachbit/Wipe.py
-#, python-format
-msgid "Path to wipe must be an existing directory: %s"
-msgstr "Kustutamise teeks peab olema olemasolev kaust: %s"
 
 #. TRANSLATORS: Warning in the log. BleachBit wipes free space by
 #. creating temporary files in the chosen folder. This folder can be
@@ -3464,6 +3578,13 @@ msgstr "_Abiteave"
 #: ../share/app-menu.ui
 msgid "_About BleachBit"
 msgstr "BleachBiti _teave"
+
+#~ msgid "VIM swap files across system"
+#~ msgstr "VIM-i saaleala üle süsteemi"
+
+#, python-format
+#~ msgid "Resetting the configuration file because it is corrupt: %s"
+#~ msgstr "Lähtestame konfiguratsioonifaili, kuna see on rikutud: %s"
 
 #~ msgid "A history of forms entered in websites and in the Search bar"
 #~ msgstr "Tekstiribadesse ja otsinguribasse sisestatud teksti ajalugu"

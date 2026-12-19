@@ -32,6 +32,7 @@ class DesktopMenuOptionsTestCase(common.BleachbitTestCase):
         service_file = self._service_file_path(home)
         os.makedirs(os.path.dirname(service_file))
         with mock.patch.dict(os.environ, {'HOME': home}, clear=False), \
+                mock.patch('os.geteuid', return_value=1000), \
                 mock.patch.object(options, 'get', return_value=True), \
                 mock.patch('bleachbit.FileUtilities.os.path.islink',
                            side_effect=lambda p: p == service_file):
@@ -40,11 +41,31 @@ class DesktopMenuOptionsTestCase(common.BleachbitTestCase):
         self.assertNotExists(service_file)
 
     @common.skipIfWindows
+    def test_install_kde_service_menu_file_skips_root(self):
+        """Root neither creates nor removes a service menu entry."""
+        home = self.mkdtemp(prefix='bb-kde-home')
+        service_file = self._service_file_path(home)
+        with mock.patch.dict(os.environ, {'HOME': home}, clear=False), \
+                mock.patch('os.geteuid', return_value=0), \
+                self.assertLogs('bleachbit.DesktopMenuOptions', level='WARNING'):
+            os.environ.pop('XDG_DATA_HOME', None)
+            with mock.patch.object(options, 'get', return_value=True):
+                install_kde_service_menu_file()
+            self.assertNotExists(os.path.dirname(service_file))
+
+            os.makedirs(os.path.dirname(service_file))
+            self.write_file(service_file, b'placeholder')
+            with mock.patch.object(options, 'get', return_value=False):
+                install_kde_service_menu_file()
+            self.assertExists(service_file)
+
+    @common.skipIfWindows
     def test_install_kde_service_menu_file_creates_file(self):
         """The service file is created with mode 0o755 when the option is enabled"""
         home = self.mkdtemp(prefix='bb-kde-home')
         service_file = self._service_file_path(home)
         with mock.patch.dict(os.environ, {'HOME': home}, clear=False), \
+                mock.patch('os.geteuid', return_value=1000), \
                 mock.patch.object(options, 'get', return_value=True):
             os.environ.pop('XDG_DATA_HOME', None)
             install_kde_service_menu_file()
@@ -63,6 +84,7 @@ class DesktopMenuOptionsTestCase(common.BleachbitTestCase):
         with open(service_file, 'w', encoding='utf-8') as f:
             f.write('placeholder')
         with mock.patch.dict(os.environ, {'HOME': home}, clear=False), \
+                mock.patch('os.geteuid', return_value=1000), \
                 mock.patch.object(options, 'get', return_value=False):
             os.environ.pop('XDG_DATA_HOME', None)
             install_kde_service_menu_file()

@@ -8,7 +8,11 @@
 wxPython GUI tests
 """
 
+# These tests reach into internals on purpose, as in TestGUI.
+# pylint: disable=protected-access
+
 import logging
+import os
 import unittest
 from unittest import mock
 
@@ -86,7 +90,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 app.ExitMainLoop()
             except Exception:
                 pass
-            cls.app = None
+            # wxGTK shares the GLib loop with subsequent GTK tests. Keep
+            # the app alive while GLib can still dispatch its idle handler.
+            if wx.Platform != '__WXGTK__':
+                cls.app = None
         super().tearDownClass()
 
     def setUp(self):
@@ -423,6 +430,62 @@ class GUIwxTestCase(common.BleachbitTestCase):
         with self.assertRaises(AttributeError):
             getattr(proxy, 'not_forwarded')
 
+    def test_unreadable_settings_block_cleaning(self):
+        """Refusing to clean leaves the action buttons usable."""
+        frame = self.frame
+        buttons = (frame.btn_preview, frame.btn_clean, frame.btn_abort)
+        enabled = [btn.IsEnabled() for btn in buttons]
+        with mock.patch.object(options, 'read_error', 'test read error'), \
+                mock.patch.object(wx, 'MessageBox') as show_error:
+            frame._start_worker(True, {'_gui': ['files']})
+        self.assertIn('test read error', show_error.call_args.args[0])
+        self.assertIsNone(frame._worker_thread)
+        self.assertEqual(enabled, [btn.IsEnabled() for btn in buttons])
+
+    def test_shred_confirms_without_expert_mode(self):
+        """A saved preference alone cannot suppress confirmation."""
+        options.set('expert_mode', False)
+        options.set('delete_confirmation', False)
+        with mock.patch.object(wx, 'MessageDialog') as dialog, \
+                mock.patch.object(self.frame, '_start_worker') as start:
+            dialog.return_value.ShowModal.return_value = wx.ID_NO
+            self.frame._shred_paths([self.tempdir])
+        dialog.return_value.ShowModal.assert_called_once()
+        start.assert_not_called()
+
+    def test_worker_abort_delivers_completion(self):
+        """Let the generator send worker_done even after an abort."""
+        target = mock.Mock()
+        thread = self.WorkerThreadModule.WorkerThread(
+            target, False, {'system': ['tmp']})
+
+        def run():
+            thread.abort()
+            yield True
+            thread.worker.ui.worker_done(thread.worker, False)
+
+        with mock.patch.object(thread.worker, 'run', run):
+            thread.run()
+        self.app.ProcessPendingEvents()
+        self.assertTrue(thread.worker.is_aborted)
+        target.worker_done.assert_called_once_with(thread.worker, False)
+
+    def test_worker_failure_restores_controls(self):
+        """An exception during a preview must not leave the frame busy."""
+        frame = self.frame
+        with mock.patch.object(frame, '_loader_thread', None), \
+                mock.patch('bleachbit.Worker.Worker.run',
+                           side_effect=RuntimeError('test failure')), \
+                self.assertLogs(self.WorkerThreadModule.logger, 'ERROR'):
+            frame._start_worker(False, {'system': ['tmp']})
+            frame._worker_thread.join(timeout=5)
+            self.app.ProcessPendingEvents()
+        self.assertIsNone(frame._worker_thread)
+        self.assertEqual('test failure', frame.status.GetLabel())
+        self.assertTrue(frame.btn_preview.IsEnabled())
+        self.assertTrue(frame.btn_clean.IsEnabled())
+        self.assertFalse(frame.btn_abort.IsEnabled())
+
     def test_preferences_dialog_persists_options(self):
         """Test PreferencesDialog commits general and location options."""
         prefs = self.PreferencesModule
@@ -448,13 +511,15 @@ class GUIwxTestCase(common.BleachbitTestCase):
 
             keep_panel = prefs._LocationsPanel(dialog, prefs.LOCATIONS_WHITELIST)
             custom_panel = prefs._LocationsPanel(dialog, prefs.LOCATIONS_CUSTOM)
-            keep_panel._add('/tmp/bleachbit-wx-keep', 'file')
-            custom_panel._add('/tmp/bleachbit-wx-custom', 'folder')
+            keep_path = os.path.join(self.tempdir, 'bleachbit-wx-keep')
+            custom_path = os.path.join(self.tempdir, 'bleachbit-wx-custom')
+            keep_panel._add(keep_path, 'file')
+            custom_panel._add(custom_path, 'folder')
             self.assertEqual(
-                [('file', '/tmp/bleachbit-wx-keep')],
+                [('file', keep_path)],
                 options.get_whitelist_paths())
             self.assertEqual(
-                [('folder', '/tmp/bleachbit-wx-custom')],
+                [('folder', custom_path)],
                 options.get_custom_paths())
         finally:
             if dialog is not None:

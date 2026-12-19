@@ -66,6 +66,7 @@ class WxUIProxy:
         'update_total_size',
         'update_item_size',
         'worker_done',
+        'worker_failed',
     )
 
     # Maximum number of queued events to process in one flush before
@@ -151,14 +152,12 @@ class WorkerThread(threading.Thread):
     def __init__(self, ui_target, really_delete, operations):
         super().__init__(name='BleachBitWorker', daemon=True)
         self._ui_proxy = WxUIProxy(ui_target)
-        self._really_delete = really_delete
-        self._operations = operations
-        self.worker = None
+        # Validate settings before the frame switches to its busy state.
+        self.worker = Worker.Worker(self._ui_proxy, really_delete, operations)
 
     def abort(self):
         """Request the worker to stop at the next safe point."""
-        if self.worker is not None:
-            self.worker.abort()
+        self.worker.abort()
 
     @property
     def ui_errors(self):
@@ -167,19 +166,9 @@ class WorkerThread(threading.Thread):
 
     def run(self):  # noqa: D401 - threading.Thread API
         try:
-            self.worker = Worker.Worker(
-                self._ui_proxy, self._really_delete, self._operations)
-        except Exception:
-            logger.exception('Error constructing Worker')
-            return
-        try:
-            gen = self.worker.run()
-            # The generator yields True periodically so a GUI loop can
-            # refresh.  In a thread we simply drain it.
-            for _ in gen:
-                if self.worker.is_aborted:
-                    break
-        except StopIteration:
-            pass
-        except Exception:
+            # Worker handles abort and still sends the final worker_done.
+            for _ in self.worker.run():
+                pass
+        except Exception as exc:
             logger.exception('Worker raised unexpectedly')
+            self._ui_proxy.worker_failed(str(exc))

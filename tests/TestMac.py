@@ -11,6 +11,7 @@ Test case for module Mac
 import errno
 import glob
 import os
+import plistlib
 import struct
 import subprocess
 from unittest import mock
@@ -41,7 +42,9 @@ class MacTestCase(common.BleachbitTestCase):
 
         self.assertEqual(mock_run.call_count, 1)
         args = mock_run.call_args[0][0]
-        self.assertEqual(args[0], 'osascript')
+        # resolved like every other tool a root run may spawn
+        self.assertEqual(args[0], '/usr/bin/osascript')
+        self.assertIn('env', mock_run.call_args[1])
         self.assertEqual(args[1], '-e')
         self.assertIn('display notification', args[2])
         self.assertIn('hello world', args[2])
@@ -166,8 +169,13 @@ class MacTestCase(common.BleachbitTestCase):
         with mock.patch(
                 'bleachbit.Mac._read_global_preferences_plist',
                 return_value=None), \
-                mock.patch('subprocess.run', return_value=proc_mock):
+                mock.patch('subprocess.run', return_value=proc_mock) as mock_run:
             self.assertEqual(get_macos_locale(), 'es_ES')
+        # resolved like every other tool a root run may spawn
+        args = mock_run.call_args[0][0]
+        self.assertEqual(args[0], '/usr/bin/defaults')
+        self.assertEqual(args[1:], ['read', '-g', 'AppleLocale'])
+        self.assertIn('env', mock_run.call_args[1])
 
         proc_mock.stdout = ''
         with mock.patch(
@@ -344,7 +352,8 @@ class MacTestCase(common.BleachbitTestCase):
         domains = list_safari_cookies(path)
         self.assertEqual(domains, ['sub.domain.org', 'webkit.org'])
 
-        pages = _read_safari_cookie_records(path)
+        pages, trailer = _read_safari_cookie_records(path)
+        self.assertEqual(trailer, b'')
         self.assertEqual(len(pages), 1)
         self.assertEqual(len(pages[0]['records']), 2)
         self.assertEqual(pages[0]['records'][0][0], 'webkit.org')
@@ -352,7 +361,7 @@ class MacTestCase(common.BleachbitTestCase):
 
         # Test writing via _write_safari_cookie_records
         write_path = os.path.join(self.tempdir, 'rewritten.binarycookies')
-        _write_safari_cookie_records(write_path, pages)
+        _write_safari_cookie_records(write_path, pages, trailer)
         self.assertEqual(list_safari_cookies(write_path),
                          ['sub.domain.org', 'webkit.org'])
 
@@ -406,6 +415,72 @@ class MacTestCase(common.BleachbitTestCase):
         self.assertFalse(os.path.exists(path))
 
     @common.skipUnlessMac
+    def test_delete_safari_cookies_no_cookies(self):
+        """A file without cookies previews and cleans as nothing to do."""
+        path = self._create_binarycookies_file([])
+
+        for really_delete in (False, True):
+            with self.subTest(really_delete=really_delete):
+                res = delete_safari_cookies(
+                    path, {'github.com'}, really_delete=really_delete)
+                self.assertEqual(res['total_deleted'], 0)
+                self.assertFalse(res['whole_file_deleted'])
+                self.assertEqual(res['file_size_reduction'], 0)
+        self.assertTrue(os.path.exists(path))
+
+    @common.skipUnlessMac
+    def test_delete_safari_cookies_keeps_trailer(self):
+        """A rewrite keeps the footer and metadata and updates the checksum"""
+        metadata = plistlib.dumps({'NSHTTPCookieAcceptPolicy': 2},
+                                  fmt=plistlib.FMT_BINARY)
+        footer = b'\x07\x17\x20\x05' + \
+            struct.pack('>I', len(metadata)) + metadata
+        pages = [
+            {'records': [('github.com', self._make_cookie_record('github.com')),
+                         ('webkit.org', self._make_cookie_record('webkit.org'))]},
+            {'records': [('webkit.org', self._make_cookie_record('webkit.org'))]},
+        ]
+        path = self.mkstemp(suffix='.binarycookies')
+        with open(path, 'wb') as f:
+            # The serializer fills in the checksum
+            f.write(_serialize_safari_cookie_records(
+                pages, b'\0' * 4 + footer))
+
+        res = delete_safari_cookies(path, {'github.com'}, really_delete=True)
+        self.assertEqual(res['total_kept'], 1)
+        self.assertEqual(list_safari_cookies(path), ['github.com'])
+
+        with open(path, 'rb') as f:
+            data = f.read()
+        # The page left empty is dropped
+        self.assertEqual(struct.unpack_from('>I', data, 4)[0], 1)
+        page_size = struct.unpack_from('>I', data, 8)[0]
+        page = data[12:12 + page_size]
+        checksum = sum(page[i] for i in range(0, len(page), 4))
+        self.assertEqual(data[12 + page_size:],
+                         struct.pack('>I', checksum) + footer)
+
+    @common.skipUnlessMac
+    def test_delete_safari_cookies_refuses_unknown_trailer(self):
+        """A trailer whose checksum does not match is left alone"""
+        path = self._create_binarycookies_file([
+            ('github.com', self._make_cookie_record('github.com')),
+            ('webkit.org', self._make_cookie_record('webkit.org')),
+        ])
+        with open(path, 'ab') as f:
+            f.write(b'\xff\xff\xff\xff\x07\x17\x20\x05')
+        with open(path, 'rb') as f:
+            original = f.read()
+
+        for really_delete in (False, True):
+            with self.subTest(really_delete=really_delete):
+                with self.assertRaises(ValueError):
+                    delete_safari_cookies(
+                        path, {'github.com'}, really_delete=really_delete)
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), original)
+
+    @common.skipUnlessMac
     def test_delete_safari_cookies_empty_keep_list_raises(self):
         """Empty keep list raises ValueError."""
         rec1 = self._make_cookie_record('lists.webkit.org')
@@ -413,6 +488,35 @@ class MacTestCase(common.BleachbitTestCase):
 
         with self.assertRaises(ValueError):
             delete_safari_cookies(path, set(), really_delete=False)
+
+    @common.skipUnlessMac
+    def test_delete_safari_cookies_raises_when_delete_fails(self):
+        """A failed whole-file delete propagates instead of being skipped"""
+        rec1 = self._make_cookie_record('build.webkit.org')
+        path = self._create_binarycookies_file([('build.webkit.org', rec1)])
+
+        error = OSError(errno.EACCES, 'Permission denied', path)
+        with mock.patch('bleachbit.FileUtilities.delete', side_effect=error):
+            with self.assertRaises(OSError):
+                delete_safari_cookies(path, {'other.org'}, really_delete=True)
+        self.assertExists(path)
+
+    @common.skipUnlessMac
+    def test_delete_safari_cookies_raises_when_rewrite_fails(self):
+        """A failed rewrite propagates and leaves the file unchanged"""
+        path = self._create_binarycookies_file([
+            ('github.com', self._make_cookie_record('github.com')),
+            ('webkit.org', self._make_cookie_record('webkit.org')),
+        ])
+        with open(path, 'rb') as f:
+            original = f.read()
+
+        error = OSError(errno.EACCES, 'Permission denied', path)
+        with mock.patch('os.replace', side_effect=error):
+            with self.assertRaises(OSError):
+                delete_safari_cookies(path, {'github.com'}, really_delete=True)
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), original)
 
     @common.skipUnlessMac
     def test_cookie_module_delegates_safari(self):
@@ -485,13 +589,55 @@ class MacTestCase(common.BleachbitTestCase):
         from bleachbit.Mac import bind_libintl_domain
         fake_lib = mock.MagicMock()
         fake_lib.libintl_bindtextdomain.return_value = b'/some/locale'
-        with mock.patch('ctypes.CDLL', return_value=fake_lib):
+        with mock.patch('ctypes.CDLL', return_value=fake_lib), \
+                mock.patch('os.geteuid', return_value=501, create=True):
             self.assertTrue(bind_libintl_domain('bleachbit', '/some/locale'))
         fake_lib.libintl_bindtextdomain.assert_called_once_with(
             b'bleachbit', b'/some/locale')
         fake_lib.libintl_bind_textdomain_codeset.assert_called_once_with(
             b'bleachbit', b'UTF-8')
         fake_lib.libintl_textdomain.assert_called_once_with(b'bleachbit')
+
+    @common.skipUnlessMac
+    def test_bind_libintl_domain_absolute_paths(self):
+        """bind_libintl_domain() does not pass relative paths to dlopen"""
+        from bleachbit.Mac import bind_libintl_domain
+        names = []
+
+        def record(name):
+            names.append(name)
+            raise OSError('not found')
+        with mock.patch('ctypes.CDLL', side_effect=record), \
+                mock.patch('ctypes.util.find_library', return_value=None), \
+                mock.patch('os.geteuid', return_value=501), \
+                mock.patch.dict(os.environ, {
+                    'DYLD_LIBRARY_PATH': ':/bundle/lib:.',
+                    'DYLD_FALLBACK_LIBRARY_PATH': 'relative/lib',
+                }):
+            self.assertFalse(bind_libintl_domain('bleachbit', '/some/locale'))
+        self.assertTrue(all(os.path.isabs(n) for n in names), names)
+        self.assertIn(os.path.join('/bundle/lib', 'libintl.8.dylib'), names)
+
+    @common.skipUnlessMac
+    def test_bind_libintl_domain_root(self):
+        """Root checks the full library path before loading it"""
+        from bleachbit.Mac import bind_libintl_domain
+        names = []
+
+        def record(name):
+            names.append(name)
+            raise OSError('not found')
+        with mock.patch('ctypes.CDLL', side_effect=record), \
+                mock.patch('ctypes.util.find_library',
+                           return_value='/Users/me/lib/libintl.dylib'), \
+                mock.patch('os.geteuid', return_value=0), \
+                mock.patch('bleachbit.Mac._path_is_root_safe',
+                           side_effect=lambda path, regular_file:
+                           regular_file and path == '/usr/local/lib/libintl.8.dylib'), \
+                mock.patch.dict(os.environ, {'DYLD_LIBRARY_PATH': '/bundle/lib',
+                                             'DYLD_FALLBACK_LIBRARY_PATH': ''}):
+            self.assertFalse(bind_libintl_domain('bleachbit', '/some/locale'))
+        self.assertEqual(names, ['/usr/local/lib/libintl.8.dylib'])
 
     def test_bind_libintl_domain_library_missing(self):
         """bind_libintl_domain() returns False when libintl cannot be loaded."""
