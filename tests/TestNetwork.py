@@ -9,11 +9,11 @@ Test case for module Network
 """
 
 # standard imports
-import http.server
+import contextlib
+import errno
 import ipaddress
 import logging
 import os
-import threading
 import unittest
 import warnings
 from unittest.mock import MagicMock, Mock, patch
@@ -35,7 +35,7 @@ from tests import common
 # pylint: disable-next=wrong-import-position
 from bleachbit import IS_WINDOWS
 # pylint: disable-next=wrong-import-position
-from bleachbit.FileUtilities import delete
+from bleachbit.FileUtilities import delete, open_for_overwrite
 # pylint: disable-next=wrong-import-position
 from bleachbit.Network import (download_url_to_fn, fetch_url, get_gtk_version,
                                get_ip_for_url, get_user_agent,
@@ -53,31 +53,6 @@ def response_to_error_msg(response):
            f"Response content: {response.text}"
 
 
-class _StatusCodeHandler(http.server.BaseHTTPRequestHandler):
-    """Reply with the HTTP status code named in the request path.
-
-    A request for /status/404 responds with 404. Serving the codes
-    locally keeps the tests off external services.
-    """
-
-    # do_GET is the handler name required by http.server
-    # pylint: disable-next=invalid-name
-    def do_GET(self):
-        try:
-            status_code = int(self.path.rsplit('/', 1)[-1])
-        except ValueError:
-            status_code = 400
-        body = b'BleachBit test server\n'
-        self.send_response(status_code)
-        self.send_header('Content-Type', 'text/plain')
-        self.send_header('Content-Length', str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args):
-        """Silence the default per-request logging to stderr."""
-
-
 class NetworkTestCase(common.BleachbitTestCase):
     """Test case for module Network"""
     status_generator_url = None
@@ -85,22 +60,11 @@ class NetworkTestCase(common.BleachbitTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls._httpd = http.server.ThreadingHTTPServer(
-            ('127.0.0.1', 0), _StatusCodeHandler)
-        # tearDownClass is skipped when setUpClass raises
-        cls.addClassCleanup(cls._httpd.server_close)
-        cls._server_thread = threading.Thread(
-            target=cls._httpd.serve_forever, daemon=True)
-        cls._server_thread.start()
-        host, port = cls._httpd.server_address
-        cls.status_generator_url = f'http://{host}:{port}/status/{{}}'
+        # A class cleanup also runs when setUpClass raises
+        stack = contextlib.ExitStack()
+        cls.addClassCleanup(stack.close)
+        cls.status_generator_url = stack.enter_context(common.status_server())
         logger.info('Local status server: %s', cls.status_generator_url)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls._httpd.shutdown()
-        cls._server_thread.join(timeout=5)
-        super().tearDownClass()
 
     def test_unset_sslkeylogfile(self):
         """Test the function unset_sslkeylogfile()."""
@@ -108,7 +72,9 @@ class NetworkTestCase(common.BleachbitTestCase):
             self.assertEqual(unset_sslkeylogfile(True), IS_WINDOWS)
             self.assertFalse(unset_sslkeylogfile(True))
 
-    def test_download_url_to_fn(self):
+    # Keep the retries but skip the backoff waits between them
+    @patch('urllib3.util.retry.Retry.sleep')
+    def test_download_url_to_fn(self, _mock_sleep):
         """Unit test for function download_url_to_fn()"""
         # Test different HTTP status codes
         # 200: success
@@ -165,13 +131,86 @@ class NetworkTestCase(common.BleachbitTestCase):
         fake_response = Mock()
         fake_response.status_code = 200
         fake_response.content = b'attacker payload'
+        on_error = Mock()
+        # The link is simulated, so delete() would remove the real file
         with patch('bleachbit.Network.fetch_url', return_value=fake_response), \
                 patch('bleachbit.FileUtilities.os.path.islink',
-                      side_effect=lambda p: p == filename):
-            with self.assertRaises(OSError):
-                download_url_to_fn('https://example.invalid/x', filename)
+                      side_effect=lambda p: p == filename), \
+                patch('bleachbit.Network.delete'):
+            self.assertFalse(download_url_to_fn(
+                'https://example.invalid/x', filename, on_error=on_error))
+        on_error.assert_called_once()
         with open(filename, encoding='utf-8') as f:
             self.assertEqual(f.read(), 'keepme')
+
+    def test_download_url_to_fn_write_error(self):
+        """A failed write returns False and leaves no partial file"""
+        fn = os.path.join(self.tempdir, 'partial')
+        fake_response = Mock()
+        fake_response.status_code = 200
+        fake_response.content = b'complete'
+        on_error = Mock()
+
+        def disk_full(path, mode):
+            # the open truncates and writes, then the write fails
+            with open_for_overwrite(path, mode) as f:
+                f.write(b'part')
+            ctx = MagicMock()
+            ctx.__enter__.return_value.write.side_effect = OSError(
+                errno.ENOSPC, 'No space left on device')
+            ctx.__exit__.return_value = False
+            return ctx
+
+        with patch('bleachbit.Network.fetch_url', return_value=fake_response), \
+                patch('bleachbit.Network.open_for_overwrite', side_effect=disk_full):
+            self.assertFalse(download_url_to_fn(
+                'https://example.invalid/x', fn, on_error=on_error))
+        on_error.assert_called_once()
+        self.assertNotExists(fn)
+
+        # Partial file must still be deleted when on_error raises (e.g. update_winapp2)
+        on_error_raising = Mock(side_effect=RuntimeError('download failed'))
+        with patch('bleachbit.Network.fetch_url', return_value=fake_response), \
+                patch('bleachbit.Network.open_for_overwrite', side_effect=disk_full):
+            with self.assertRaises(RuntimeError):
+                download_url_to_fn(
+                    'https://example.invalid/x', fn, on_error=on_error_raising)
+        self.assertNotExists(fn)
+
+    def test_download_url_to_fn_keeps_existing_file(self):
+        """A failure before the write leaves the existing file alone"""
+        fn = self.write_file('existing', text='keepme')
+        fake_response = Mock()
+        fake_response.status_code = 200
+        fake_response.content = b'new content'
+        bad_status = Mock()
+        bad_status.status_code = 503
+        on_error_raising = Mock(side_effect=RuntimeError('download failed'))
+        offline = requests.ConnectionError('offline')
+        cases = (
+            ('fetch', {'side_effect': offline}, None, {}),
+            ('status', {'return_value': bad_status}, None, {}),
+            ('hash', {'return_value': fake_response}, 'a' * 128, {}),
+            ('open', {'return_value': fake_response}, None,
+             {'side_effect': PermissionError(errno.EACCES, 'denied')}),
+        )
+        for name, fetch_kwargs, sha, open_kwargs in cases:
+            for on_error in (Mock(), on_error_raising):
+                raises = on_error is on_error_raising
+                with self.subTest(case=name, raises=raises), \
+                        patch('bleachbit.Network.fetch_url', **fetch_kwargs), \
+                        patch('bleachbit.Network.open_for_overwrite',
+                              wraps=open_for_overwrite, **open_kwargs):
+                    if raises:
+                        with self.assertRaises(RuntimeError):
+                            download_url_to_fn(
+                                'https://example.invalid/x', fn, sha, on_error)
+                    else:
+                        self.assertFalse(download_url_to_fn(
+                            'https://example.invalid/x', fn, sha, on_error))
+                        on_error.assert_called_once()
+                    with open(fn, encoding='utf-8') as f:
+                        self.assertEqual(f.read(), 'keepme')
 
     def test_get_gtk_version(self):
         """Unit test for get_gtk_version()"""
@@ -313,11 +352,44 @@ class NetworkTestCase(common.BleachbitTestCase):
         with self.assertRaises(requests.exceptions.RetryError):
             fetch_url(url, max_retries=1, timeout=5)
 
-    def test_fetch_url_invalid(self):
+    @patch('urllib3.util.retry.Retry.sleep')
+    def test_fetch_url_invalid(self, _mock_sleep):
         """Unit test for fetch_url() with invalid URL"""
         url = 'https://test.invalid'
         with self.assertRaises(requests.exceptions.RequestException):
             fetch_url(url)
+
+    def test_refuse_insecure_redirect(self):
+        """A redirect from https to another scheme is refused"""
+        from bleachbit.Network import _refuse_insecure_redirect
+        for status, location, refused in (
+                (302, 'http://example.com/x', True),
+                (301, 'HTTPS://example.com/x', False),
+                (307, '/relative', False),
+                (200, 'http://example.com/x', False)):
+            with self.subTest(status=status, location=location):
+                response = requests.Response()
+                response.status_code = status
+                response.url = 'https://example.com/a'
+                response.headers['location'] = location
+                if refused:
+                    with self.assertRaises(
+                            requests.exceptions.RequestException):
+                        _refuse_insecure_redirect(response)
+                else:
+                    _refuse_insecure_redirect(response)
+
+    def test_fetch_url_redirect_hook(self):
+        """fetch_url() installs the redirect check for https URLs only"""
+        from bleachbit.Network import _refuse_insecure_redirect
+        with patch('bleachbit.Network.requests.Session') as mock_session:
+            session_instance = MagicMock()
+            mock_session.return_value.__enter__.return_value = session_instance
+            fetch_url('https://example.com', max_retries=0, timeout=5)
+            self.assertEqual(session_instance.get.call_args.kwargs['hooks'],
+                             {'response': _refuse_insecure_redirect})
+            fetch_url('http://example.com', max_retries=0, timeout=5)
+            self.assertIsNone(session_instance.get.call_args.kwargs['hooks'])
 
 
 class MissingPackagesTestCase(unittest.TestCase):

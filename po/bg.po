@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: BleachBit\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-17 17:59-0600\n"
-"PO-Revision-Date: 2026-09-22 19:51+0000\n"
+"POT-Creation-Date: 2026-12-05 20:43-0700\n"
+"PO-Revision-Date: 2026-12-07 07:09+0000\n"
 "Last-Translator: 109247019824 "
 "<109247019824@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Bulgarian <https://hosted.weblate.org/projects/bleachbit/main/"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.10.dev0\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 "X-Launchpad-Export-Date: 2014-01-24 03:57+0000\n"
 "X-Poedit-Country: BULGARIA\n"
 "X-Poedit-Language: Bulgarian\n"
@@ -42,7 +42,8 @@ msgstr "Възпроизвеждане на медия"
 #: ../cleaners/brave.xml ../cleaners/seamonkey.xml ../cleaners/flash.xml
 #: ../cleaners/google_chrome.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/opera.xml ../cleaners/discord.xml ../bleachbit/GuiPreferences.py
+#: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../bleachbit/GuiPreferences.py
 msgid "Cookies"
 msgstr "Бисквитки"
 
@@ -56,7 +57,7 @@ msgstr "Бисквитки"
 #: ../cleaners/brave.xml ../cleaners/seamonkey.xml ../cleaners/flash.xml
 #: ../cleaners/google_chrome.xml ../cleaners/teamviewer.xml
 #: ../cleaners/internet_explorer.xml ../cleaners/microsoft_edge.xml
-#: ../cleaners/opera.xml ../cleaners/discord.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml ../cleaners/discord.xml
 msgid ""
 "Delete cookies, which store login information, website preferences, and "
 "tracking identifiers"
@@ -262,6 +263,7 @@ msgid "Crash reports"
 msgstr "Доклади за грешки"
 
 #. Description of a cleaning option that deletes files on disk.
+#. Description of a cleaning option that deletes files on disk.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/beagle.xml
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/safari.xml
 #: ../cleaners/waterfox.xml ../cleaners/geary.xml ../cleaners/zen.xml
@@ -319,7 +321,7 @@ msgstr ""
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
 #: ../cleaners/opera.xml
 msgid "This option will delete your saved passwords."
-msgstr "Тази настройка ще премахне запазените пароли."
+msgstr "Тази настройка премахва запазените пароли."
 
 #. Label for cleaning option that deletes saved session data.
 #: ../cleaners/librewolf.xml ../cleaners/zsh.xml ../cleaners/vivaldi.xml
@@ -453,6 +455,13 @@ msgstr ""
 "Премахване на хранилището, съдържащо информация като брой възпроизвеждания и "
 "последно възпроизвеждане"
 
+#. Warning shown when the user selects the Database cleaning option in Rhythmbox. 'Song ratings' are star ratings given to music tracks by the user.
+#: ../cleaners/rhythmbox.xml
+msgid ""
+"This option will delete song ratings, internet radio stations, and podcast "
+"subscriptions."
+msgstr "Тази настройка премахва оценката на файлове, радио станции и подкасти."
+
 #: ../cleaners/microsoft_office.xml ../cleaners/beagle.xml
 #: ../cleaners/secondlife_viewer.xml ../cleaners/x11.xml ../cleaners/gl-117.xml
 msgid "Debug logs"
@@ -526,16 +535,28 @@ msgid ""
 msgstr ""
 "Премахване на историята, включваща посетени страници, изтегляния и миниатюри"
 
+#. Name of a cleaning option for usage statistics collected by the browser.
+#: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
+#: ../cleaners/brave.xml ../cleaners/google_chrome.xml
+#: ../cleaners/transmission.xml ../cleaners/microsoft_edge.xml
+#: ../cleaners/vuze.xml ../cleaners/opera.xml
+msgid "Statistics"
+msgstr "Статистика"
+
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
 msgid "Sync"
 msgstr "Синхронизиране"
 
+#. Description of the Sync cleaning option. Sync means synchronization of browser data between devices. Sign out means disconnect the browser from the account used for synchronization, not sign out of websites.
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
-msgid "Delete the sync data (including web apps) and sign out of the browser"
+#, fuzzy
+#| msgid ""
+#| "Delete the sync data (including web apps) and sign out of the browser"
+msgid "Delete the sync data and sign out of the browser"
 msgstr ""
 "Премахване на синхронизираната информация, (включително от уеб приложения) и "
 "изход от профила на мрежовия четец"
@@ -732,7 +753,7 @@ msgstr "Списъци на пакети"
 #. Cleaner description: the category of application. 'Container' means a software container that packages and runs applications in isolation, not a physical shipping container.
 #: ../cleaners/docker.xml
 msgid "Container platform"
-msgstr ""
+msgstr "Платформа на контейнера"
 
 #. Label for Claude coding assistant
 #: ../cleaners/docker.xml ../cleaners/claude.xml
@@ -803,6 +824,24 @@ msgstr "История на файлове"
 msgid "Delete the file history used for /restore"
 msgstr "Премахва историята на файловете, използвани за /restore"
 
+#. Claude Code's automatically saved notes, reused in later sessions. Memory refers to saved information, not RAM.
+#: ../cleaners/claude.xml
+msgid "Auto memory"
+msgstr "Автоматично запаметяване"
+
+#: ../cleaners/claude.xml
+msgid ""
+"Delete the notes Claude Code automatically saves about you and your projects"
+msgstr "Премахване на бележките на Claude Code относно вас и проектите ви"
+
+#: ../cleaners/claude.xml
+msgid ""
+"Claude Code would forget the information it automatically saved about you "
+"and your projects"
+msgstr ""
+"Claude Code ще забрави автоматично запазената информация за вас и проектите "
+"ви"
+
 #: ../cleaners/claude.xml
 msgid "You would lose resume, continue, and rewind for past sessions"
 msgstr ""
@@ -837,10 +876,6 @@ msgstr ""
 #: ../cleaners/deepscan.xml
 msgid "VIM swap files under user profile"
 msgstr "Файл за виртуална памет на VIM в потребителския профил"
-
-#: ../cleaners/deepscan.xml
-msgid "VIM swap files across system"
-msgstr "Файл за виртуална памет на VIM в системата"
 
 #: ../cleaners/zoom.xml
 msgid "Recordings"
@@ -892,7 +927,7 @@ msgstr "Обновяване до издание %s"
 
 #: ../cleaners/google_chrome.xml
 msgid "Delete program files from previous versions left behind by updates"
-msgstr ""
+msgstr "Премахване на стари издания на приложения, останали след обновяване"
 
 #. Torrent software can block a list of IP addresses, such as those that may belong to malware or anti-piracy organizations
 #: ../cleaners/transmission.xml
@@ -910,10 +945,6 @@ msgstr "Торенти"
 #: ../cleaners/transmission.xml
 msgid "Delete the torrents (just the metadata but not the files described)"
 msgstr "Премахване на торенти (само описателни данни, не файлове)"
-
-#: ../cleaners/transmission.xml ../cleaners/vuze.xml
-msgid "Statistics"
-msgstr "Статистика"
 
 #. TRANSLATORS: Description of the Memory dump cleaning option.
 #: ../cleaners/transmission.xml ../cleaners/vlc.xml ../bleachbit/Cleaner.py
@@ -1016,6 +1047,24 @@ msgstr ""
 msgctxt "nsis:BLEACHBIT_MUI_FINISHPAGE_LINK"
 msgid "Visit the ${prodname} website"
 msgstr "Посетета страницата на ${prodname}"
+
+#. TRANSLATORS: Dialog shown when upgrading while the old version of BleachBit is still running. Instructs the user to close it and click Retry, or click Cancel to exit.
+#: windows/NsisInclude/NsisMultiUserLang.nsh
+#, fuzzy
+#| msgctxt "nsis:ALREADY_INSTALLED"
+#| msgid ""
+#| "${prodname} is already installed.\n"
+#| "Click 'OK' to uninstall the old version before upgrading, or click "
+#| "'Cancel' to abort the upgrade."
+msgctxt "nsis:BLEACHBIT_RUNNING"
+msgid ""
+"${prodname} is running.\n"
+"Close it and click 'Retry' to continue, or click 'Cancel' to abort the "
+"installation."
+msgstr ""
+"Приложението ${prodname} вече е инсталирано.\n"
+"Изберете „Добре“, за да бъде премахнато предното изание преди обновяване или "
+"„Отказ“ за спиране на обновяването."
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
 msgctxt "nsis:INSTALLER_CAPTION"
@@ -1319,13 +1368,19 @@ msgid "Shred with ${prodname}"
 msgstr "Споделено с ${prodname}"
 
 #: windows/NsisInclude/NsisMultiUserLang.nsh
+#, fuzzy
+#| msgctxt "nsis:UNINSTALL_TEXT"
+#| msgid ""
+#| "${prodname} will be uninstalled from the following folder.\n"
+#| "Click Uninstall to start the uninstallation.\n"
+#| "WARNING: The uninstaller completely removes the installation directory, "
+#| "including any files (such as custom cleaners) that you may have added or "
+#| "changed."
 msgctxt "nsis:UNINSTALL_TEXT"
 msgid ""
 "${prodname} will be uninstalled from the following folder.\n"
 "Click Uninstall to start the uninstallation.\n"
-"WARNING: The uninstaller completely removes the installation directory, "
-"including any files (such as custom cleaners) that you may have added or "
-"changed."
+"Files you added to this folder, such as custom cleaners, are kept."
 msgstr ""
 "Приложението ${prodname} ще бъде премахнато от следната папка.\n"
 "Изберете „Деинсталиране“ за да започне премахването.\n"
@@ -1340,6 +1395,16 @@ msgstr ""
 #: ../bleachbit/Action.py
 msgid "Deep scan does not support multi-value variables."
 msgstr "Щателната проверка не поддържа многозначни променливи."
+
+#. TRANSLATORS: A folder link is a symbolic link or a Windows
+#. junction. %s is the path of the link, not its destination.
+#: ../bleachbit/Action.py
+#, python-format
+msgid ""
+"Skipped scanning this folder link while running as administrator: %s\n"
+"Run BleachBit without administrator privileges, or select the folder the "
+"link points to."
+msgstr ""
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1371,6 +1436,14 @@ msgstr "Почистване на бисквитки"
 #, python-format
 msgid "Run external command: %s"
 msgstr "Изпълняване на външна команда: %s"
+
+#. TRANSLATORS: Label in the log for an action that stops a running
+#. process. 'Terminate' is a verb. {name} is the executable name
+#. (for example, explorer.exe). Do not translate {name}.
+#: ../bleachbit/Action.py
+#, python-brace-format
+msgid "Terminate process: {name}"
+msgstr "Прекъсване на процес: {name}"
 
 #. TRANSLATORS: This is the name of an action. 'Refresh' is a verb.
 #: ../bleachbit/Action.py
@@ -1630,6 +1703,15 @@ msgstr "неприемлив шаблон за изчистване: %s"
 msgid "Wildcard characters are not allowed in --except: %s"
 msgstr "Не са позволени заместващи знаци в --except: %s"
 
+#. TRANSLATORS: Command-line warning. %s is a cleaner ID,
+#. such as firefox. All options for this cleaner are skipped.
+#. Do not translate variables.
+#: ../bleachbit/CLI.py
+#, fuzzy, python-format
+#| msgid "Error reading cleaner: %s"
+msgid "Skipping cleaner %s"
+msgstr "Грешка при четене на шаблона за почистване: %s"
+
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
 #. Don't translate and add "usage:" - it gets added by Python.
@@ -1759,6 +1841,13 @@ msgid "Wiping empty space can take a long time."
 msgstr ""
 "Почистването на свободното дисково пространство може да отнеме много време."
 
+#. TRANSLATORS: Error message on the CLI. %s is the path to wipe.
+#. TRANSLATORS: Error message in the log. %s is the path to wipe.
+#: ../bleachbit/CLI.py ../bleachbit/Wipe.py
+#, python-format
+msgid "Path to wipe must be an existing directory: %s"
+msgstr "Пътят за почистване трябва да бъде съществуваща папка: %s"
+
 #. TRANSLATORS: Error message on the CLI.
 #: ../bleachbit/CLI.py
 msgid "No operations selected. Specify cleaner options."
@@ -1809,7 +1898,7 @@ msgstr "Премахване на ключа в регистрите"
 
 #. TRANSLATORS: Button label on (1) the headerbar and (2) the chaff dialog.
 #. 'Abort' is a verb.
-#: ../bleachbit/Constant.py
+#: ../bleachbit/Constant.py ../bleachbit/GuiWindow.py
 msgid "Abort"
 msgstr "Прекъсване"
 
@@ -1847,6 +1936,14 @@ msgid "This option requires expert mode. Enable it in Preferences."
 msgstr ""
 "Тази настройка работи само в режим за експерти. Включете го в Настройки."
 
+#. TRANSLATORS: Warning in the log when shredding a file could not
+#. overwrite its contents. %(path)s is the file path; %(error)s is
+#. the reason, such as 'Permission denied'.
+#: ../bleachbit/FileUtilities.py
+#, python-format
+msgid "Could not overwrite the contents of %(path)s: %(error)s"
+msgstr "Грешка при презаписване съдържанието на %(path)s: %(error)s"
+
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
 #, python-format
@@ -1864,6 +1961,15 @@ msgstr "Пропускане точката на монтиране: %s"
 #, python-format
 msgid "Device or resource is busy: %s"
 msgstr "Устройството или ресурсът са заети:%s"
+
+#. TRANSLATORS: %s is the folder's current path, with
+#. the temporary name assigned during shredding.
+#: ../bleachbit/FileUtilities.py
+#, python-format
+msgid ""
+"Could not restore the folder's original name after deletion failed. The "
+"folder is now at: %s"
+msgstr ""
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -1930,6 +2036,15 @@ msgstr "_Премахване"
 #: ../bleachbit/GuiApplication.py
 msgid "No paths found in clipboard."
 msgstr "Не са намерени пътища в помощната памет."
+
+#. TRANSLATORS: "Shred" means securely delete. %s is the
+#. path of a symbolic link or Windows junction.
+#: ../bleachbit/GuiApplication.py
+#, python-format
+msgid ""
+"Skipped shredding the settings because this path is a folder link: %s\n"
+"Restart BleachBit without administrator privileges and try again."
+msgstr ""
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2109,13 +2224,6 @@ msgstr "Свободно пространство (%)"
 msgid "Select destination folder"
 msgstr "Избиране на целева папка"
 
-#. TRANSLATORS: Error message shown when chaff file generation fails.
-#. The placeholder is for the technical error details.
-#: ../bleachbit/GuiChaff.py
-#, python-brace-format
-msgid "Error generating chaff: {error}"
-msgstr "Грешка при създаване на цифрова плява: {error}"
-
 #. TRANSLATORS: Progress message shown while deleting chaff files.
 #. 'Deleting files' is a present participle.
 #. To indicate an ongoing operation, include the ellipsis as literal
@@ -2130,6 +2238,13 @@ msgstr "Премахване на файлове…"
 #, python-brace-format
 msgid "Error deleting chaff files: {error}"
 msgstr "Грешка при премахване на файлове с цифрова плява: {error}"
+
+#. TRANSLATORS: Error message shown when chaff file generation fails.
+#. The placeholder is for the technical error details.
+#: ../bleachbit/GuiChaff.py
+#, python-brace-format
+msgid "Error generating chaff: {error}"
+msgstr "Грешка при създаване на цифрова плява: {error}"
 
 #. TRANSLATORS: Title for dialog window.
 #. Digital chaff is like physical chaff that airplanes use to protect themselves
@@ -2263,6 +2378,15 @@ msgstr "Показване на избраните"
 #: ../bleachbit/GuiCookie.py
 msgid "Only show cookies that are currently selected"
 msgstr "Показване само на избраните бисквитки"
+
+#. TRANSLATORS: Warning in the manage cookies dialog when the
+#. saved list is damaged or cannot be opened. Selected cookies
+#. are kept, not deleted. Changing the selection replaces the list.
+#: ../bleachbit/GuiCookie.py
+msgid ""
+"The list of cookies to keep could not be read, so cookies will not be "
+"deleted. Change the selection to save a new list."
+msgstr ""
 
 #. TRANSLATORS: Column header in the manage cookies dialog.
 #. 'Host' is a noun meaning the website hostname (domain name) of the cookie.
@@ -2776,33 +2900,89 @@ msgstr ""
 msgid "%(cleaner)s - %(option)s"
 msgstr "%(cleaner)s - %(option)s"
 
-#. TRANSLATORS: Button label on the headerbar and context menu item
-#. in the treeview.
-#. 'Preview' is a verb.
-#: ../bleachbit/GuiWindow.py
-msgid "Preview"
-msgstr "Преглед"
-
-#. TRANSLATORS: Button label on the headerbar and context menu item
-#. in the treeview.
-#. 'Clean' is a verb.
-#: ../bleachbit/GuiWindow.py
-msgid "Clean"
-msgstr "Почистване"
-
-#. TRANSLATORS: Button in tree view's context menu to open the cookie
-#. manager.
-#. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
-#: ../bleachbit/GuiWindow.py
-msgid "Manage cookies to keep…"
-msgstr "Управление на запазвани бисквитки…"
-
 #. TRANSLATORS: Error message shown in the log on the main window.
-#. %s is the file path.
+#. %(file)s is the configuration file path. %(options)s is a
+#. comma-separated list of setting names, not their invalid values.
+#. Do not translate variables.
 #: ../bleachbit/GuiWindow.py
 #, python-format
-msgid "Resetting the configuration file because it is corrupt: %s"
-msgstr "Нулиране на файла с настройки, защото е повреден: %s"
+msgid ""
+"Removed invalid values from the configuration file %(file)s: %(options)s"
+msgstr ""
+
+#. TRANSLATORS: Title of the dialog shown when the settings
+#. file could not be read and the user tries to clean.
+#: ../bleachbit/GuiWindow.py
+msgid "Settings could not be read"
+msgstr ""
+
+#. TRANSLATORS: "Keep list" is the Preferences page for files and
+#. folders to preserve. Use the translations of "_Reset settings"
+#. and "_Clean for now", but leave out their shortcut underscores.
+#: ../bleachbit/GuiWindow.py
+msgid ""
+"BleachBit could not read the settings file, so cleaning is paused.\n"
+"\n"
+"If you added files or folders to your keep list (items to never delete), "
+"cleaning now may delete them. If you never set up a keep list, this warning "
+"does not apply to you.\n"
+"\n"
+"Click the \"Reset settings\" button to rename the current settings file and "
+"restore the defaults. This does not start cleaning.\n"
+"\n"
+"Click the \"Clean for now\" button to allow cleaning for this session "
+"without resetting your settings. Defaults apply to settings that could not "
+"be read. If the file is still unreadable after you restart BleachBit, this "
+"warning will appear the next time you try to clean.\n"
+"\n"
+"If you repair the settings file yourself, restart BleachBit to load it."
+msgstr ""
+
+#. TRANSLATORS: Button that restores defaults and keeps the old
+#. settings file under a new name. The underscore marks a shortcut key.
+#: ../bleachbit/GuiWindow.py
+msgid "_Reset settings"
+msgstr ""
+
+#. TRANSLATORS: Button that allows cleaning for the current session
+#. without resetting settings. The underscore marks a shortcut key.
+#: ../bleachbit/GuiWindow.py
+msgid "_Clean for now"
+msgstr ""
+
+#. TRANSLATORS: %s is the error that prevented the reset.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Could not reset the settings: %s"
+msgstr ""
+
+#. TRANSLATORS: %s is the error from reading the settings
+#. after attempting a reset.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid "Could not read the settings file after the reset: %s"
+msgstr ""
+
+#. TRANSLATORS: %s is the new path of the previous settings file.
+#: ../bleachbit/GuiWindow.py
+#, python-format
+msgid ""
+"Settings were reset to the default values. The previous settings file was "
+"renamed to:\n"
+"%s"
+msgstr ""
+
+#. TRANSLATORS: Reset confirmation when there was no previous
+#. settings file to rename.
+#: ../bleachbit/GuiWindow.py
+msgid "Settings were reset to the default values."
+msgstr ""
+
+#. TRANSLATORS: Error message shown in the infobar when the user
+#. starts an operation while another one is running.
+#: ../bleachbit/GuiWindow.py
+msgid "Wait for the current operation to finish."
+msgstr ""
 
 #. TRANSLATORS: Error message shown when a cleaner option
 #. cannot be used because expert mode is disabled.
@@ -2826,6 +3006,27 @@ msgstr "Трябва да изберете действия"
 #: ../bleachbit/GuiWindow.py
 msgid "Done."
 msgstr "Готово."
+
+#. TRANSLATORS: Button label on the headerbar and context menu item
+#. in the treeview.
+#. 'Preview' is a verb.
+#: ../bleachbit/GuiWindow.py
+msgid "Preview"
+msgstr "Преглед"
+
+#. TRANSLATORS: Button label on the headerbar and context menu item
+#. in the treeview.
+#. 'Clean' is a verb.
+#: ../bleachbit/GuiWindow.py
+msgid "Clean"
+msgstr "Почистване"
+
+#. TRANSLATORS: Button in tree view's context menu to open the cookie
+#. manager.
+#. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
+#: ../bleachbit/GuiWindow.py
+msgid "Manage cookies to keep…"
+msgstr "Управление на запазвани бисквитки…"
 
 #. TRANSLATORS: Context menu item in the tree view that opens the preferences dialog.
 #. Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
@@ -3096,6 +3297,17 @@ msgctxt "column_label"
 msgid "Filename"
 msgstr "Име на файл"
 
+#. TRANSLATORS: Notice shown when the installed version is more than
+#. a year old and a newer version may exist. The application still
+#. works; this only suggests checking for a newer version. Keep the
+#. URL unchanged.
+#: ../bleachbit/SystemInformation.py
+msgid ""
+"This version of BleachBit is more than a year old. We regularly release "
+"improvements and bug fixes. You can check for a newer version at https://"
+"www.bleachbit.org."
+msgstr ""
+
 #: ../bleachbit/Unix.py
 #, python-format
 msgid "Executable not found: %s"
@@ -3110,6 +3322,14 @@ msgid ""
 msgstr ""
 "%s не може да бъде почистен, защото в момента работи. Затворете и пробвайте "
 "отново."
+
+#. TRANSLATORS: %s is the package manager, such as Yum or Dnf.
+#. Root privileges are system administrator permissions.
+#. Do not translate variables.
+#: ../bleachbit/Unix.py
+#, python-format
+msgid "%s cannot be cleaned without root privileges."
+msgstr ""
 
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
@@ -3208,11 +3428,6 @@ msgstr ""
 msgid "Wiping path %(pathname)s with file system type %(fstype)s"
 msgstr "Път за презаписване %(pathname)s с вид на файловата система %(fstype)s"
 
-#: ../bleachbit/Wipe.py
-#, python-format
-msgid "Path to wipe must be an existing directory: %s"
-msgstr "Пътят за почистване трябва да бъде съществуваща папка: %s"
-
 #. TRANSLATORS: Warning in the log. BleachBit wipes free space by
 #. creating temporary files in the chosen folder. This folder can be
 #. changed by any user on the computer, so another user could tamper
@@ -3271,6 +3486,17 @@ msgstr "%(bytes)d байта и %(inodes)d inodes са достъпни за с�
 msgid "Encountered unknown error #0 while truncating file."
 msgstr "Открита е неизвестна грешка № 0 при изпразване на файла."
 
+#. TRANSLATORS: %(error)s is the read error, and %(file)s
+#. is the settings file path. Do not translate the
+#. placeholder names.
+#: ../bleachbit/Worker.py
+#, python-format
+msgid ""
+"Cleaning did not start because the settings file could not be read: "
+"%(error)s\n"
+"To reset the settings, rename or delete this file: %(file)s"
+msgstr ""
+
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
 #. some other cleaner ID.  The special keyword %(msg)s will be
@@ -3279,6 +3505,15 @@ msgstr "Открита е неизвестна грешка № 0 при из�
 #, python-format
 msgid "Exception while running operation '%(operation)s': '%(msg)s'"
 msgstr "Грешка при извършване на действието „%(operation)s“: „%(msg)s“"
+
+#. TRANSLATORS: %s is the path of the item not deleted.
+#. The target folder is where the link points.
+#: ../bleachbit/Worker.py
+#, python-format
+msgid ""
+"Skipped deleting %s because its folder path could not be verified. If the "
+"path includes a folder link, use the item's path in the target folder."
+msgstr ""
 
 #: ../bleachbit/Worker.py
 #, python-format
@@ -3478,6 +3713,18 @@ msgstr "_Помощ"
 #: ../share/app-menu.ui
 msgid "_About BleachBit"
 msgstr "_Относно BleachBit"
+
+#, fuzzy, python-format
+#~| msgid "Directory is not empty: %s"
+#~ msgid "Directory was left renamed to: %s"
+#~ msgstr "Папката не е празна: %s"
+
+#~ msgid "VIM swap files across system"
+#~ msgstr "Файл за виртуална памет на VIM в системата"
+
+#, python-format
+#~ msgid "Resetting the configuration file because it is corrupt: %s"
+#~ msgstr "Нулиране на файла с настройки, защото е повреден: %s"
 
 #~ msgid "A history of forms entered in websites and in the Search bar"
 #~ msgstr "История на попълваните формуляри и в полето за търсене"

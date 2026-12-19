@@ -17,11 +17,12 @@ import platform
 import posixpath
 import re
 import shlex
+import stat
 import subprocess
 
 import bleachbit
 from bleachbit import FileUtilities, General, IS_MAC, IS_POSIX
-from bleachbit.FileUtilities import children_in_directory, exe_exists
+from bleachbit.FileUtilities import children_below, exe_exists
 from bleachbit.Language import get_text as _, native_locale_names, \
     LocaleCode
 from bleachbit.VFS import RealVFS
@@ -173,12 +174,16 @@ class Locales:
     def localization_paths(self, locales_to_keep):
         """Returns all localization items matching the previously added xml configuration"""
         purgeable_locales = get_purgeable_locales(locales_to_keep)
+        # Overlapping rules, e.g. for Qt translations, can match a path twice
+        seen = set()
 
         for (locale, specifier, path) in self._paths.get_localizations('/'):
             specific = locale + (specifier or '')
             if specific in purgeable_locales or \
                     (locale in purgeable_locales and specific not in locales_to_keep):
-                yield path
+                if path not in seen:
+                    seen.add(path)
+                    yield path
 
 
 def _is_broken_xdg_desktop_application(config, desktop_pathname):
@@ -219,6 +224,9 @@ def _is_broken_xdg_desktop_application(config, desktop_pathname):
         execs = list(exec_parts)
         wineprefix = None
         del execs[0]
+        if execs and execs[0].startswith('-'):
+            # env options like -u VAR: keep it rather than guess the command
+            return False
         while execs and execs[0].find("=") >= 0:
             (name, value) = execs[0].split("=", 1)
             if name == 'WINEPREFIX':
@@ -232,7 +240,8 @@ def _is_broken_xdg_desktop_application(config, desktop_pathname):
                 "is_broken_xdg_menu: executable '%s' does not exist in '%s'", execs[0], desktop_pathname)
             return True
         # check the Windows executable exists
-        if wineprefix and len(execs) > 1:
+        # Only C: is inside the prefix; other drives may be unmounted media
+        if wineprefix and len(execs) > 1 and re.match(r'[Cc]:[\\/]', execs[1]):
             windows_exe = wine_to_linux_path(wineprefix, execs[1])
             if not os.path.exists(windows_exe):
                 logger.info("is_broken_xdg_menu: Windows executable '%s' does not exist in '%s'",
@@ -243,8 +252,13 @@ def _is_broken_xdg_desktop_application(config, desktop_pathname):
 
 def find_available_locales():
     """Returns a list of available locales using locale -a"""
-    rc, stdout, stderr = General.run_external(
-        [General.resolve_exe('locale'), '-a'])
+    try:
+        rc, stdout, stderr = General.run_external(
+            [General.resolve_exe('locale'), '-a'])
+    except OSError as e:
+        # musl systems may have no locale utility
+        logger.warning("Failed to get available locales: %s", e)
+        return []
     if rc == 0:
         return stdout.strip().split('\n')
 
@@ -444,6 +458,15 @@ def get_purgeable_locales(locales_to_keep):
     return frozenset(purgeable_locales)
 
 
+def _is_own_dir(path, uid):
+    """Return whether path is a directory owned by uid and not a link"""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == uid
+
+
 def get_trash_paths():
     """Iterate over all trash on POSIX systems"""
     # Import here to avoid a circular import.
@@ -453,39 +476,75 @@ def get_trash_paths():
     # deleted; with False, only files inside it are yielded and the now-
     # empty folder is left behind forever.
     dirname = os.path.expanduser("~/.Trash")
-    for filename in children_in_directory(dirname, True):
-        yield Command.Delete(filename)
+    top = bleachbit.FileUtilities.pin_home_top(dirname)
+    if top is None:
+        logger.info('not walking a link: %s', dirname)
+    else:
+        for filename, _st in children_below(dirname, list_directories=True,
+                                            top=top):
+            yield Command.Delete(filename, top=top)
     # Freedesktop trash spec directories
     # https://specifications.freedesktop.org/trash-spec/trashspec-1.0.html
     home_trash = os.path.join(
         os.environ.get('XDG_DATA_HOME', os.path.expanduser('~/.local/share')),
         'Trash')
     fallback_trash = os.path.expanduser('~/.local/share/Trash')
-    trash_dirs = [home_trash]
+    # (trash dir, top): no link below top is followed
+    trash_dirs = [(home_trash, None)]
     if home_trash != fallback_trash:
-        trash_dirs.append(fallback_trash)
+        trash_dirs.append((fallback_trash, None))
     # Snap apps store trash under ~/snap/<app>/<revision>/.local/share/Trash
-    for d in glob.glob(os.path.expanduser("~/snap/*/*/.local/share/Trash")):
+    snap_dir = os.path.expanduser("~/snap")
+    for d in glob.glob(os.path.join(snap_dir, "*/*/.local/share/Trash")):
         # Do not follow revision symlinks. For example, current -> 238 would match twice.
         rev_dir = os.path.dirname(os.path.dirname(os.path.dirname(d)))
         if not os.path.islink(rev_dir):
-            trash_dirs.append(d)
+            trash_dirs.append((d, snap_dir))
     # Per-mountpoint trash (method 1: .Trash/$uid, method 2: .Trash-$uid)
     uid = os.getuid()
     for mountpoint in get_mount_points():
-        trash_dirs.append(os.path.join(mountpoint, '.Trash', str(uid)))
-        trash_dirs.append(os.path.join(mountpoint, f'.Trash-{uid}'))
+        # The spec only allows a sticky .Trash that is not a link
+        try:
+            shared_mode = os.lstat(os.path.join(mountpoint, '.Trash')).st_mode
+        except OSError:
+            shared_mode = 0
+        if stat.S_ISDIR(shared_mode) and shared_mode & stat.S_ISVTX:
+            trash_dirs.append(
+                (os.path.join(mountpoint, '.Trash', str(uid)), mountpoint))
+        trash_dirs.append(
+            (os.path.join(mountpoint, f'.Trash-{uid}'), mountpoint))
     # Deduplicate while preserving order
     seen = set()
-    for trash_dir in trash_dirs:
+    for trash_dir, top in trash_dirs:
+        if top is None:
+            # The user's own link is followed, root follows none
+            top = bleachbit.FileUtilities.pin_home_top(trash_dir)
+            if top is None:
+                logger.info('not walking a link: %s', trash_dir)
+                continue
+        elif not _is_own_dir(trash_dir, uid):
+            # A snap, another user or a removable disk may control it
+            continue
+        elif top == snap_dir:
+            # The user's own link at ~/snap is followed, root follows none
+            top = bleachbit.FileUtilities.pin_home_top(top)
+            if top is None:
+                logger.info('not walking a link: %s', snap_dir)
+                continue
+        else:
+            # Others write below the mount point, so keep its identity
+            top = bleachbit.FileUtilities.pin_top(top)
+            if top is None:
+                continue
         real_path = os.path.realpath(trash_dir)
         if real_path in seen:
             continue
         seen.add(real_path)
         for subdir in ('files', 'info', 'expunged'):
             dirname = os.path.join(trash_dir, subdir)
-            for filename in children_in_directory(dirname, True):
-                yield Command.Delete(filename)
+            for filename, _st in children_below(
+                    dirname, list_directories=True, top=top):
+                yield Command.Delete(filename, top=top)
 
 
 def is_unregistered_mime(mimetype):
@@ -493,6 +552,9 @@ def is_unregistered_mime(mimetype):
     registered or unknown, conservatively returns False."""
     try:
         from bleachbit.GtkShim import Gio
+        # GtkShim gives None, not ImportError, without a display or PyGObject
+        if Gio is None:
+            return False
         if 0 == len(Gio.app_info_get_all_for_type(mimetype)):
             return True
     except ImportError:
@@ -519,6 +581,10 @@ def is_broken_xdg_desktop(pathname):
         logger.info(
             "is_broken_xdg_menu: missing required section 'Desktop Entry': '%s'", pathname)
         return True
+    # Hidden=true hides a system entry, so it may omit the other keys
+    if config.has_option('Desktop Entry', 'Hidden') and \
+            config.get('Desktop Entry', 'Hidden').strip().lower() == 'true':
+        return False
     if not config.has_option('Desktop Entry', 'Type'):
         logger.info(
             "is_broken_xdg_menu: missing required option 'Type': '%s'", pathname)
@@ -561,10 +627,16 @@ def rotated_logs():
     """
     keep_lists = [re.compile(r'/var/log/(removed_)?(packages|scripts)'),
                   re.compile(r'\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}')]
-    positive_re = re.compile(r'(\.(\d+|bz2|gz|xz|old)|\-\d{8}?)')
+    # Anchored so live logs like Xorg.0.log and php8.1-fpm.log are kept
+    positive_re = re.compile(
+        r'(\.(\d+|bz2|gz|lz4|xz|zst|old)|-\d{8}(\d{2})?)$')
 
-    for path in bleachbit.FileUtilities.children_in_directory('/var/log'):
-        if bleachbit.FileUtilities.whitelisted(path):
+    # Daemons own their own /var/log subdirectories, so walk and delete
+    # through descriptors like the tmp cleaner: see Cleaner.System
+    for path, st in bleachbit.FileUtilities.children_below('/var/log'):
+        # A link named like a rotated log may lead to a live directory
+        if stat.S_ISLNK(st.st_mode) or \
+                bleachbit.FileUtilities.whitelisted(path):
             continue
 
         # On macOS, skip a path only if its parent dir exists and we
@@ -580,8 +652,38 @@ def rotated_logs():
             yield path
 
 
-def orphaned_framework_versions(versions_dir):
-    """Yield paths of files (and, once emptied, the folder itself)
+def _orphaned_framework_version_names(versions_fd, versions_dir):
+    """Find sibling directories other than the one named by Current."""
+    try:
+        target = os.readlink('Current', dir_fd=versions_fd).rstrip(os.sep)
+        parent, current_name = os.path.split(target)
+        # Chromium normally uses a relative name. Accept an absolute
+        # path only if it explicitly names a child of this directory.
+        if parent not in ('', os.curdir, os.path.abspath(versions_dir)) or \
+                current_name in ('', os.curdir, os.pardir):
+            return
+        current = os.stat(current_name, dir_fd=versions_fd,
+                          follow_symlinks=False)
+        if not stat.S_ISDIR(current.st_mode):
+            return
+        entries = os.listdir(versions_fd)
+    except OSError:
+        return
+    for name in entries:
+        if name in ('Current', current_name):
+            continue
+        try:
+            entry = os.stat(name, dir_fd=versions_fd, follow_symlinks=False)
+        except OSError:
+            continue
+        # Compare identity so alternate spellings of the current version
+        # on a case-insensitive filesystem are still kept.
+        if stat.S_ISDIR(entry.st_mode) and not os.path.samestat(entry, current):
+            yield name
+
+
+def orphaned_framework_versions(versions_dir, search_top=None):
+    """Yield (path, pinned Versions directory) for files and folders
     inside each orphaned version folder under a macOS .app's
     Contents/Frameworks/*.framework/Versions/ directory.
 
@@ -607,43 +709,28 @@ def orphaned_framework_versions(versions_dir):
     the side of not deleting anything rather than guessing which
     version is safe to remove.
     """
-    current_link = os.path.join(versions_dir, 'Current')
-    if not os.path.islink(current_link):
-        return
+    versions_dir = FileUtilities.strip_trailing_sep(versions_dir)
     try:
-        current_target = os.readlink(current_link)
+        if search_top is None:
+            fd = os.open(versions_dir, os.O_RDONLY | os.O_DIRECTORY |
+                         os.O_NOFOLLOW)
+        else:
+            # pylint: disable-next=protected-access
+            fd = FileUtilities._open_dir_to_list(search_top, versions_dir)
     except OSError:
         return
-    # The symlink is typically relative (e.g. '152.0.7977.83'), but
-    # tolerate an absolute target too.
-    current_name = os.path.basename(current_target.rstrip('/'))
-    current_real = os.path.realpath(current_link)
-    if not os.path.isdir(current_real):
-        # 'Current' points at something that doesn't exist -- do not
-        # guess which folder is safe to remove.
-        return
     try:
-        entries = os.listdir(versions_dir)
-    except OSError:
-        return
-    for name in entries:
-        if name in ('Current', current_name):
-            continue
-        full_path = os.path.join(versions_dir, name)
-        if not os.path.isdir(full_path) or os.path.islink(full_path):
-            continue
-        # Yield each file individually (rather than the folder as one
-        # unit) so Command.Delete reports the real disk space freed --
-        # it sizes a directory via a single lstat(), which reflects
-        # only the directory inode itself (near 0 bytes), not its
-        # recursive content. children_in_directory() only yields items
-        # found INSIDE full_path (with list_directories=True also
-        # yielding any nested subdirectories, once emptied) -- it never
-        # yields full_path itself, so that is yielded explicitly last,
-        # once its own contents have all been accounted for above.
-        yield from bleachbit.FileUtilities.children_in_directory(
-            full_path, list_directories=True)
-        yield full_path
+        opened = os.fstat(fd)
+        top = FileUtilities.WalkTop(versions_dir)
+        top.ident = (opened.st_dev, opened.st_ino)
+        names = list(_orphaned_framework_version_names(fd, versions_dir))
+    finally:
+        os.close(fd)
+    for name in names:
+        full_path = os.path.join(top, name)
+        for path, _st in children_below(full_path, list_directories=True, top=top):
+            yield path, top
+        yield full_path, top
 
 
 def wine_to_linux_path(wineprefix, windows_pathname):
@@ -655,7 +742,7 @@ def wine_to_linux_path(wineprefix, windows_pathname):
     return os.path.join(wineprefix, windows_pathname)
 
 
-def run_cleaner_cmd(cmd, args, freed_space_regex=r'[\d.]+[kMGTE]?B?', error_line_regexes=None):
+def run_cleaner_cmd(cmd, args, freed_space_regex=r'[\d.]+[kMGTE]?B?', error_line_regexes=None, hformat='si'):
     """Runs a specified command and returns how much space was (reportedly) freed.
     The subprocess shouldn't need any user input and the user should have the
     necessary rights.
@@ -675,7 +762,7 @@ def run_cleaner_cmd(cmd, args, freed_space_regex=r'[\d.]+[kMGTE]?B?', error_line
     for line in output.split('\n'):
         m = freed_space_regex.match(line)
         if m is not None:
-            freed_space += FileUtilities.human_to_bytes(m.group(1))
+            freed_space += FileUtilities.human_to_bytes(m.group(1), hformat)
         for error_re in error_line_regexes:
             if error_re.search(line):
                 raise RuntimeError('Invalid output from %s: %s' % (cmd, line))
@@ -686,7 +773,8 @@ def run_cleaner_cmd(cmd, args, freed_space_regex=r'[\d.]+[kMGTE]?B?', error_line
 def journald_clean():
     """Clean the system journals"""
     try:
-        return run_cleaner_cmd(General.resolve_exe('journalctl'), ['--vacuum-size=1'], JOURNALD_REGEX)
+        # journalctl prints 1024-based sizes such as 128.0K and 8.0M
+        return run_cleaner_cmd(General.resolve_exe('journalctl'), ['--vacuum-size=1'], JOURNALD_REGEX, hformat='du')
     except subprocess.CalledProcessError as e:
         raise RuntimeError(
             f"Error calling '{' '.join(e.cmd)}':\n{e.output}") from e
@@ -698,7 +786,8 @@ def apt_autoremove():
     args = ['--yes', 'autoremove']
     # After this operation, 74.7MB disk space will be freed.
     # After this operation, 44.0 kB disk space will be freed.
-    freed_space_regex = r'.*, ([\d.]+ ?[a-zA-Z]{2}) disk space will be freed.'
+    # After this operation, 1234 B disk space will be freed.
+    freed_space_regex = r'.*, (\d+(?:\.\d+)? ?[kMGTPE]?B) disk space will be freed.'
     try:
         return run_cleaner_cmd(General.resolve_exe('apt-get'), args, freed_space_regex, ['^E: '])
     except subprocess.CalledProcessError as e:
@@ -709,7 +798,8 @@ def apt_autoremove():
 def apt_autoclean():
     """Run 'apt-get autoclean' and return the size (un-rounded, in bytes) of freed space"""
     try:
-        return run_cleaner_cmd(General.resolve_exe('apt-get'), ['autoclean'], r'^Del .*\[([\d.]+ ?[a-zA-Z]{2})\]', ['^E: '])
+        # Del foo 1.0-1 [1234 B]
+        return run_cleaner_cmd(General.resolve_exe('apt-get'), ['autoclean'], r'^Del .*\[(\d+(?:\.\d+)? ?[kMGTPE]?B)\]', ['^E: '])
     except subprocess.CalledProcessError as e:
         raise RuntimeError(
             f"Error calling '{' '.join(e.cmd)}':\n{e.output}") from e
@@ -754,6 +844,13 @@ def yum_clean():
         msg = _(
             "%s cannot be cleaned because it is currently running.  Close it, and try again.") % "Yum"
         raise RuntimeError(msg)
+    # On Fedora yum is DNF5, which cleans only the user's cache when not root
+    if os.geteuid() != 0:
+        raise RuntimeError(
+            # TRANSLATORS: %s is the package manager, such as Yum or Dnf.
+            # Root privileges are system administrator permissions.
+            # Do not translate variables.
+            _("%s cannot be cleaned without root privileges.") % "Yum")
 
     old_size = FileUtilities.getsizedir('/var/cache/yum')
     args = ['--enablerepo=*', 'clean', 'all']
@@ -766,6 +863,10 @@ def yum_clean():
             f"Error calling '{' '.join(str(part) for part in e.cmd)}':\n{e.output}") from e
     new_size = FileUtilities.getsizedir('/var/cache/yum')
     return old_size - new_size
+
+
+# Fail instead of waiting for the lock; DNF5 accepts but ignores it
+DNF_EXIT_ON_LOCK = '--setopt=exit_on_lock=True'
 
 
 def dnf_clean():
@@ -782,12 +883,17 @@ def dnf_clean():
     # returned byte count reflects real system-cache cleaning rather than
     # silently returning 0.
     if os.geteuid() != 0:
-        raise RuntimeError('dnf clean requires root permissions')
+        raise RuntimeError(
+            # TRANSLATORS: %s is the package manager, such as Yum or Dnf.
+            # Root privileges are system administrator permissions.
+            # Do not translate variables.
+            _("%s cannot be cleaned without root privileges.") % "Dnf")
 
     # DNF4 does not report freed space in its output, so infer effect
     # by measuring the delta in directory size.
     old_size = FileUtilities.getsizedir('/var/cache/dnf')
-    args = [General.resolve_exe('dnf'), '--enablerepo=*', 'clean', 'all']
+    args = [General.resolve_exe('dnf'), '--enablerepo=*',
+            DNF_EXIT_ON_LOCK, 'clean', 'all']
     invalid = ['You need to be root', 'Cannot remove rpmdb file']
     (rc, stdout, stderr) = General.run_external(args)
     allout = stdout + stderr
@@ -874,12 +980,18 @@ def dnf_autoremove():
         raise RuntimeError(msg)
     if not FileUtilities.exe_exists(General.resolve_exe('dnf')):
         raise RuntimeError(_('Executable not found: %s') % 'dnf')
-    cmd = [General.resolve_exe('dnf'), '-y', 'autoremove']
+    # dnf4 and dnf5 both refuse autoremove for non-root, with wording that
+    # changed between versions
+    if os.geteuid() != 0:
+        raise RuntimeError(
+            # TRANSLATORS: %s is the package manager, such as Yum or Dnf.
+            # Root privileges are system administrator permissions.
+            # Do not translate variables.
+            _("%s cannot be cleaned without root privileges.") % "Dnf")
+    cmd = [General.resolve_exe('dnf'), '-y', DNF_EXIT_ON_LOCK, 'autoremove']
     (rc, stdout, stderr) = General.run_external(cmd)
     freed_bytes = 0
     allout = stdout + stderr
-    if 'Error: This command has to be run under the root user.' in allout:
-        raise RuntimeError('dnf autoremove requires root permissions')
     if rc > 0:
         raise RuntimeError(f'dnf autoremove raised error {rc}: {stderr}')
 

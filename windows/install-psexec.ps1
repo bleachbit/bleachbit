@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2008-2026 Andrew Ziem.
 
-# For the CI tests, put PsExec 2.43 in .\psexec. A copy already there, such
+# For the CI tests, put PsExec 2.44 in .\psexec. A copy already there, such
 # as from the cache, is kept only if its hash matches.
 
 $ErrorActionPreference = 'Stop'

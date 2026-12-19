@@ -8,14 +8,16 @@
 Code that is commonly shared throughout BleachBit
 """
 
+import atexit
 import os
 import re
 import sys
+import tempfile
 import time
 
 from bleachbit import Log
 
-APP_VERSION = "6.0.6"
+APP_VERSION = "6.0.7"
 APP_NAME = "BleachBit"
 APP_URL = "https://www.bleachbit.org"
 APP_COPYRIGHT = "Copyright (C) 2008-2026 Andrew Ziem"
@@ -26,24 +28,85 @@ if sys.version_info < (3, 8, 0):
     sys.stderr.write('BleachBit requires Python version 3.8 or later\n')
     sys.exit(1)
 
-if hasattr(sys, 'frozen'):
-    stdout_encoding = 'utf-8'
-else:
-    stdout_encoding = getattr(sys.stdout, 'encoding', None) or 'utf-8'
+# The frozen Windows GUI has no real stdout
+stdout_encoding = getattr(sys.stdout, 'encoding', None) or 'utf-8'
 
 logger = Log.init_log()
 
-_startup_t0 = time.monotonic()
-_startup_profile = os.getenv(
-    'BLEACHBIT_STARTUP_PROFILE') in ('1', 'true', 'True')
+
+def _seconds_since_process_start():
+    """Return seconds since the process was created, or None if unknown"""
+    try:
+        if os.name == 'nt':
+            import ctypes
+            from ctypes import wintypes
+            # Private so the prototypes below stay local to this function
+            kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + \
+                [ctypes.POINTER(wintypes.FILETIME)] * 4
+            times = (wintypes.FILETIME * 4)()
+            if not kernel32.GetProcessTimes(
+                    kernel32.GetCurrentProcess(), *map(ctypes.byref, times)):
+                return None
+            now = wintypes.FILETIME()
+            getattr(kernel32, 'GetSystemTimePreciseAsFileTime',
+                    kernel32.GetSystemTimeAsFileTime)(ctypes.byref(now))
+
+            def as_int(filetime):
+                return (filetime.dwHighDateTime << 32) | filetime.dwLowDateTime
+            return (as_int(now) - as_int(times[0])) / 1e7
+        if sys.platform.startswith('linux'):
+            with open('/proc/self/stat', encoding='ascii') as stat_file:
+                fields = stat_file.read().rsplit(')', 1)[1].split()
+            # field 22 of /proc/PID/stat, clock ticks since boot
+            started = int(fields[19]) / os.sysconf('SC_CLK_TCK')
+            return time.clock_gettime(time.CLOCK_BOOTTIME) - started
+    except (OSError, AttributeError, IndexError, ValueError) as e:
+        logger.debug('could not read the process start time: %s', e)
+    return None
+
+
+class _StartupClock:
+    """Milestone timer behind log_startup_time()"""
+
+    def __init__(self):
+        self.t0 = time.monotonic()
+        self.imported = self.t0
+        self.enabled = os.getenv(
+            'BLEACHBIT_STARTUP_PROFILE') in ('1', 'true', 'True')
+        self.rebased = False
+
+    def _log(self, name, when=None):
+        if when is None:
+            when = time.monotonic()
+        logger.info('startup %s: %.1f ms', name, (when - self.t0) * 1000)
+
+    def log(self, name):
+        if not self.enabled:
+            return
+        if not self.rebased:
+            self.rebased = True
+            since_start = _seconds_since_process_start()
+            if since_start is not None:
+                self.t0 = time.monotonic() - since_start
+            self._log('package imported', self.imported)
+            # Registered after logging's own handler, so it runs before it
+            atexit.register(self._log, 'atexit done')
+        self._log(name)
+
+
+_startup_clock = _StartupClock()
 
 
 def log_startup_time(name):
-    """Log time since package import when BLEACHBIT_STARTUP_PROFILE is set"""
-    if not _startup_profile:
-        return
-    logger.info('startup %s: %.1f ms', name,
-                (time.monotonic() - _startup_t0) * 1000)
+    """Log milestones when BLEACHBIT_STARTUP_PROFILE is set
+
+    Times count from process creation where the OS reports it, else from
+    the package import. The first call is after bootstrap() hardened the
+    DLL search path, so ctypes loads only then.
+    """
+    _startup_clock.log(name)
 
 
 # Setting below value to false disables update notification (useful
@@ -138,6 +201,9 @@ for lf in license_filenames:
         break
 
 
+_fallback_home = []
+
+
 def _home_dir():
     """Return home directory with fallback for missing HOME and passwd entry."""
     home = os.getenv('HOME')
@@ -147,7 +213,13 @@ def _home_dir():
     home = os.path.expanduser('~')
     if home != '~':
         return home
-    return '/tmp'
+    # A shared /tmp is no home: anyone could have planted the config
+    # there, so a failed mkdtemp() propagates instead of falling back.
+    if not _fallback_home:
+        _fallback_home.append(tempfile.mkdtemp(prefix='bleachbit-home-'))
+        logger.warning('HOME not set and no passwd entry; using %s',
+                       _fallback_home[0])
+    return _fallback_home[0]
 
 
 # configuration
@@ -262,8 +334,10 @@ __icons = (
     # NetBSD
     '/usr/pkg/share/pixmaps/bleachbit.png',
     # FreeBSD and OpenBSD
+    '/usr/local/share/pixmaps/bleachbit.png',
+    # Windows
     os.path.normpath(os.path.join(bleachbit_exe_path,
-                                  'share\\bleachbit.png')),  # Windows
+                                  'share\\bleachbit.png')),
     # When running from source (i.e., not installed).
     os.path.normpath(os.path.join(bleachbit_exe_path, 'bleachbit.png')),
 )
@@ -280,19 +354,19 @@ def _resolve_locale_dir(exe_path, is_linux, is_mac, is_windows, is_netbsd, is_bs
 
     In the macOS .app bundle, exe_path is Contents/Resources (the parent
     of the bleachbit package directory), while locale/ lives one level up
-    at Contents/locale -- neither the './locale/' nor the AppImage-style
-    'next to the executable' check below finds it, which previously fell
-    through to the Linux/macOS '/usr/share/locale/' fallback and silently
-    lost all bundled translations.
+    at Contents/locale -- the AppImage-style 'next to the executable'
+    check below does not find it, which previously fell through to the
+    Linux/macOS '/usr/share/locale/' fallback and silently lost all
+    bundled translations.
+
+    The current directory is not searched: the Explorer context menu
+    starts BleachBit in the folder of the file to shred.
     """
     exe_locale_dir = os.path.join(exe_path, 'locale')
     bundle_locale_dir = os.path.normpath(
         os.path.join(exe_path, '..', 'locale')) if is_mac else None
-    if path_exists("./locale/"):
-        # local locale (personal)
-        return os.path.abspath("./locale/")
     if path_exists(exe_locale_dir):
-        # AppImage
+        # AppImage, or running from source
         return exe_locale_dir
     if is_mac and bundle_locale_dir and path_exists(bundle_locale_dir):
         # macOS .app bundle: Contents/locale, one level above

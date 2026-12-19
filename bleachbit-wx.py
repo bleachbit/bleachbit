@@ -19,9 +19,9 @@ CLI (``bleachbit.py --help``).  It shares the same backend modules
 configuration.
 """
 
-import importlib
 import os
 import sys
+from importlib import import_module
 
 
 def main():
@@ -37,7 +37,7 @@ def main():
         return 0
 
     try:
-        importlib.import_module('wx')
+        import_module('wx')
     except ImportError as exc:
         sys.stderr.write(
             'wxPython is required for this GUI.  Install with:\n'

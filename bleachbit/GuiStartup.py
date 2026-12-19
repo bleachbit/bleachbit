@@ -8,13 +8,16 @@ import logging
 import os
 import stat
 import sys
+import tempfile
 from importlib.util import find_spec
 
 import bleachbit
-from bleachbit import General, IS_MAC, IS_POSIX, IS_WINDOWS
+from bleachbit import General, IS_MAC, IS_POSIX, IS_WINDOWS, SystemInformation
+from bleachbit.FileUtilities import _open_nofollow_fd
 from bleachbit.General import unset_sslkeylogfile
 from bleachbit.Language import get_text as _
-from bleachbit.Options import options
+from bleachbit.Options import (_check_config_fd, _check_config_path,
+                               _open_config_read, options)
 
 if IS_WINDOWS:
     from bleachbit import Windows
@@ -190,8 +193,10 @@ def _get_windows_permission_issues(options_file, options_dir=None):
                 has_error = True
                 lines.append('File owner does not match current user')
     except Exception as e:
-        has_error = True
-        lines.append(f'Could not check file ownership: {e}')
+        # Options creates a missing file later, so only the folder is checked
+        if os.path.lexists(options_file):
+            has_error = True
+            lines.append(f'Could not check file ownership: {e}')
 
     # When elevated, GUI.check_appdata_permissions() offers the repair instead.
     if (options_dir and not bleachbit.portable_mode
@@ -215,9 +220,9 @@ def _get_config_permission_issues():
     """Check for permission and file access issues with the
     configuration.
 
-    Side effects: creates the options directory and an empty
-    configuration file if they are missing. In sudo mode, chowns
-    them to the real user.
+    Side effects: creates the options directory if it is missing. In
+    sudo mode, chowns it to the real user. The configuration file is
+    left to Options to create.
 
     If no errors, returns False.
     If errors found, returns list of strings with info.
@@ -229,6 +234,7 @@ def _get_config_permission_issues():
     _options_dir = bleachbit.options_dir
 
     try:
+        _check_config_path(_options_dir)
         General.makedirs(_options_dir)
     except OSError as e:
         lines.append(f'Cannot create directory {_options_dir}: '
@@ -251,23 +257,38 @@ def _get_config_permission_issues():
         return lines
 
     try:
-        with open(_options_file, 'rb') as f:
+        with _open_config_read(_options_file, binary=True) as f:
             f.read(1)
     except FileNotFoundError:
         # A missing configuration file is normal on first start and is
-        # not a permission issue. The append test below verifies that
-        # the file can be created/written.
+        # not a permission issue. The write test below verifies that
+        # the file can be created.
         pass
     except (IOError, OSError, PermissionError) as e:
         has_error = True
         lines.append(f"Read error: {type(e).__name__}: {e}")
 
     try:
-        mkfile = not os.path.exists(_options_file)
-        with open(_options_file, 'a', encoding='utf-8') as f:
-            f.write('')
-        if mkfile and General.sudo_mode():
-            General.chownself(_options_file)
+        if IS_POSIX and os.geteuid() == 0:
+            # Root's home may be a user's: follow no link there
+            _check_config_path(_options_file)
+        # Without O_CREAT, so the check does not create the file itself:
+        # Options does, with a private mode and refusing a symlink
+        fd = _open_nofollow_fd(_options_file, os.O_WRONLY | os.O_APPEND)
+        if IS_POSIX and os.geteuid() == 0:
+            _check_config_fd(fd, _options_file)
+        os.close(fd)
+    except FileNotFoundError:
+        try:
+            # Options saves through a temporary file in the same directory
+            fd, temp_path = tempfile.mkstemp(
+                prefix=os.path.basename(_options_file) + '.', suffix='.tmp',
+                dir=_options_dir)
+            os.close(fd)
+            os.remove(temp_path)
+        except OSError as e:
+            has_error = True
+            lines.append(f"Write error: {type(e).__name__}: {e}")
     except (IOError, OSError, PermissionError) as e:
         has_error = True
         lines.append(f"Write error: {type(e).__name__}: {e}")
@@ -278,6 +299,9 @@ def _get_config_permission_issues():
         lines.append(f'File: {_options_file}')
         lines.append(
             f'Permissions: {mode} ({oct(stat.S_IMODE(fstat.st_mode))})')
+    except FileNotFoundError:
+        # The write test above covers a missing file
+        pass
     except OSError as e:
         has_error = True
         lines.append(f'Cannot stat {_options_file}: {e}')
@@ -394,7 +418,7 @@ def get_startup_messages(auto_exit):
         options.set('first_start', False)
 
     # Show notice about admin privileges.
-    if IS_POSIX and os.path.expanduser('~') == '/root':
+    if IS_POSIX and (os.geteuid() == 0 or os.path.expanduser('~') == '/root'):
         ret_msgs.append((
             # TRANSLATORS: Warning shown on startup when running BleachBit as root on Linux.
             # It means, for example, that cleaning a browser will clean root's browser data.
@@ -443,5 +467,15 @@ def get_startup_messages(auto_exit):
                   'access to some files, and some cleaners will not work.\n\n'
                   'To fix this, open System Settings > Privacy & Security > Full Disk '
                   'Access, turn on BleachBit, and then restart BleachBit.'), True))
+
+    # The outdated-build notice is the offline fallback used only when
+    # the online update check cannot report whether a newer version
+    # exists: the check is disabled here, or (when it does run) it
+    # fails and GuiWindow.check_online_updates adds the notice then.
+    if (auto_exit or not bleachbit.online_update_notification_enabled
+            or not options.get('check_online_updates')):
+        notice = SystemInformation.get_outdated_build_notice()
+        if notice:
+            ret_msgs.append((notice, False))
 
     return ret_msgs

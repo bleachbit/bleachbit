@@ -23,13 +23,19 @@ Test case for module Chaff
 """
 
 from unittest import mock
+import errno
+import hashlib
+import io
 import os
+import unittest
 from tempfile import mkdtemp
 from shutil import rmtree
 from urllib.parse import urlparse
 
 from tests import common
-from bleachbit.Chaff import download_models, generate_emails, generate_2600, have_models, MODEL_BASENAMES, MODEL_SHA512, DEFAULT_MODELS_DIR
+from bleachbit.Chaff import (_open_output, download_models, generate_emails,
+                             generate_2600, have_models, MODEL_BASENAMES,
+                             MODEL_SHA512)
 from bleachbit.FileUtilities import getsize
 
 
@@ -142,22 +148,107 @@ class ChaffTestCase(common.BleachbitTestCase):
         msg = _generate_email(subject_model, model, number_of_sentences=2)
         self.assertEqual(msg['Subject'], '')
 
+    def test_random_datetime_time_of_day(self):
+        """The Sent time must vary and read like Outlook's, without zero padding"""
+        from bleachbit.Chaff import _get_random_datetime
+
+        dates = [_get_random_datetime() for _i in range(100)]
+        times = {date.split(', ')[-1].split(' ', 1)[1] for date in dates}
+        self.assertGreater(len(times), 1)
+        for date in dates:
+            self.assertRegex(date, r' [A-Z][a-z]+ [1-9]\d?, \d{4} [1-9]\d?:')
+
+    @common.skipIfWindows
+    @unittest.skipUnless(hasattr(io, 'text_encoding'), 'requires Python 3.10')
+    def test_open_output_dir_fd_encoding_warning(self):
+        """A warning about the encoding is raised before the file exists"""
+        output_dir = self.mkdtemp()
+        dir_fd = os.open(output_dir, os.O_RDONLY)
+        try:
+            with mock.patch('bleachbit.Chaff.io.text_encoding',
+                            side_effect=Warning('no encoding')), \
+                    self.assertRaises(Warning):
+                _open_output('outlook-', '.eml', output_dir, dir_fd)
+        finally:
+            os.close(dir_fd)
+        self.assertEqual([], os.listdir(output_dir))
+
+    @common.skipIfWindows
+    @mock.patch('bleachbit.Chaff._load_model')
+    def test_generate_2600_dir_fd(self, _mock_load_model):
+        """With a directory descriptor the files are created through it,
+        and a link swapped in at the folder's name is not followed"""
+        output_dir = self.mkdtemp()
+        other = self.mkdtemp()
+        dir_fd = os.open(output_dir, os.O_RDONLY)
+        try:
+            output_file, path = _open_output('2600-', '.txt', output_dir,
+                                             dir_fd, encoding='utf-8')
+            with output_file:
+                output_file.write('x')
+            self.assertEqual(os.path.dirname(path), output_dir)
+            self.assertExists(path)
+            os.rename(output_dir, output_dir + '.moved')
+            os.symlink(other, output_dir)
+            names = []
+            with mock.patch('bleachbit.Chaff._generate_2600_file',
+                            return_value='a'):
+                generate_2600(2, output_dir, generated_file_names=names,
+                              dir_fd=dir_fd)
+        finally:
+            os.close(dir_fd)
+        self.assertEqual(len(names), 2)
+        self.assertEqual(os.listdir(other), [])
+        self.assertEqual(len(os.listdir(output_dir + '.moved')), 3)
+
+    @mock.patch('bleachbit.Chaff._load_model')
+    def test_generate_2600_write_error(self, _mock_load_model):
+        """The caller's list must name every file, including one whose write failed"""
+        output_dir = self.mkdtemp()
+        generated_file_names = []
+        enospc = OSError(errno.ENOSPC, 'No space left on device')
+        with mock.patch('bleachbit.Chaff._generate_2600_file',
+                        side_effect=['a', 'b', enospc]):
+            with self.assertRaises(OSError):
+                generate_2600(5, output_dir,
+                              generated_file_names=generated_file_names)
+        self.assertEqual(len(generated_file_names), 3)
+        self.assertEqual(sorted(generated_file_names),
+                         sorted(os.path.join(output_dir, fn) for fn in os.listdir(output_dir)))
+
     @mock.patch('bleachbit.Network.download_url_to_fn')
     def test_have_models(self, mock_download):
         """Test for function have_models()"""
+        models_dir = self.mkdtemp()
+
         def fake_download(_url, fn, **_kwargs):
+            self.assertEqual(os.path.dirname(fn), models_dir)
             with open(fn, 'wb') as f:
                 f.write(b'')
             return True
         mock_download.side_effect = fake_download
-        download_models()
-        rc = have_models()
-        self.assertTrue(
-            rc, "have_models() should return True when models are present")
-        self.assertIsInstance(rc, bool)
-        for basename in MODEL_BASENAMES:
-            fn = os.path.join(DEFAULT_MODELS_DIR, basename)
-            self.assertExists(fn)
-            os.remove(fn)
-        self.assertFalse(
-            have_models(), "have_models() should return False when any model is missing")
+        empty_sha512 = dict.fromkeys(
+            MODEL_BASENAMES, hashlib.sha512(b'').hexdigest())
+        with mock.patch('bleachbit.Chaff.DEFAULT_MODELS_DIR', models_dir), \
+                mock.patch.dict(MODEL_SHA512, empty_sha512):
+            self.assertFalse(have_models())
+            download_models(models_dir=models_dir)
+            rc = have_models()
+            self.assertTrue(
+                rc, "have_models() should return True when models are present")
+            self.assertIsInstance(rc, bool)
+            corrupt_fn = os.path.join(models_dir, MODEL_BASENAMES[0])
+            self.write_file(corrupt_fn, b'corrupt')
+            self.assertFalse(
+                have_models(), "have_models() should return False when a model is corrupt")
+            mock_download.reset_mock()
+            download_models(models_dir=models_dir)
+            mock_download.assert_called_once()
+            self.assertEqual(mock_download.call_args.args[1], corrupt_fn)
+            self.assertTrue(have_models())
+            for basename in MODEL_BASENAMES:
+                fn = os.path.join(models_dir, basename)
+                self.assertExists(fn)
+                os.remove(fn)
+            self.assertFalse(
+                have_models(), "have_models() should return False when any model is missing")

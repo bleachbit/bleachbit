@@ -28,3 +28,10 @@ updates:
         update-types:
           - 'minor'
           - 'patch'
+    ignore:
+      # Update the requirements.txt pin and the wheel in windows/python-gtk3-install.ps1 together.
+      - dependency-name: 'psutil'
+        update-types:
+          - 'version-update:semver-major'
+          - 'version-update:semver-minor'
+          - 'version-update:semver-patch'

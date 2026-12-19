@@ -7,50 +7,28 @@ Example invocation (from parent directory):
     python3 -m windows.setup_wx
 """
 
-# pylint: disable=duplicate-code
-
 from __future__ import absolute_import, print_function
 
-import fnmatch
 import glob
-import importlib.util
-import logging
 import os
 import shutil
 import struct
 import subprocess
 import sys
-import time
 
 import certifi
 
 import bleachbit
-from bleachbit.CleanerML import CleanerML
+from bleachbit.CleanerML import prune_cleaners
 from bleachbit.SystemInformation import get_version
+from windows.BuildUtilities import (
+    NSIS_EXE, ROOT_DIR, SZ_EXE, SetupEncoding,
+    assert_execute, assert_exist, assert_module, check_exist,
+    copy_file, copy_runtime_dll, copy_tree, count_size_improvement,
+    finish_repack, freeze_executables, get_dir_size, get_version_info,
+    logger, prune_library, recursive_glob, remove_empty_dirs,
+    reset_build_dirs, run_7z, run_build, run_cmd)
 from windows.NsisUtilities import write_nsis_expressions_to_files
-
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.INFO)
-ch = logging.StreamHandler()
-ch.setLevel(logging.DEBUG)
-formatter = logging.Formatter(
-    "%(asctime)s - %(levelname)s - %(message)s", "%Y-%m-%d %H:%M:%S")
-ch.setFormatter(formatter)
-logger.addHandler(ch)
-logger.propagate = False
-
-SetupEncoding = sys.stdout.encoding or 'utf-8'
-
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-logger.info('ROOT_DIR %s', ROOT_DIR)
-sys.path.append(ROOT_DIR)
-
-NSIS_EXE = 'C:\\Program Files (x86)\\NSIS\\makensis.exe'
-NSIS_ALT_EXE = 'C:\\Program Files\\NSIS\\makensis.exe'
-if not os.path.exists(NSIS_EXE) and os.path.exists(NSIS_ALT_EXE):
-    logger.info('NSIS found in alternate location: %s', NSIS_ALT_EXE)
-    NSIS_EXE = NSIS_ALT_EXE
-SZ_EXE = 'C:\\Program Files\\7-Zip\\7z.exe'
 
 
 def archive(infile, outfile, fast_build, store=False):
@@ -73,155 +51,11 @@ def archive(infile, outfile, fast_build, store=False):
     assert_exist(outfile)
 
 
-def recursive_glob(rootdir, patterns):
-    """Recursively search for files matching the given patterns"""
-    return [os.path.join(looproot, filename)
-            for looproot, _, filenames in os.walk(rootdir)
-            for filename in filenames
-            if any(fnmatch.fnmatch(filename, pattern) for pattern in patterns)]
-
-
-def assert_exist(path, msg=None):
-    """Check if a path exists"""
-    if not os.path.exists(path):
-        logger.error('%s not found', path)
-        if msg:
-            logger.error(msg)
-        sys.exit(1)
-
-
-def check_exist(path, msg=None):
-    """Check if a path exists
-
-    If not, log a warning and sleep for 5 seconds, except on CI."""
-    if not os.path.exists(path):
-        logger.warning('%s not found', path)
-        if msg:
-            logger.warning(msg)
-        if not os.environ.get('GITHUB_ACTIONS'):
-            time.sleep(5)
-
-
-def assert_module(module):
-    """Check if a module is available"""
-    try:
-        spec = importlib.util.find_spec(module)
-    except ImportError:
-        spec = None
-    if spec is None:
-        logger.error('Failed to import %s', module)
-        logger.error('Process aborted because of error!')
-        sys.exit(1)
-
-
-def assert_execute(args, expected_output, timeout=120):
-    """Run a command and check it returns the expected output.
-
-    A timeout guards against hangs (e.g., a GUI main loop not quitting).
-    On timeout, the child is killed and any captured output is logged
-    to aid troubleshooting.
-    """
-    try:
-        actual_output = subprocess.check_output(
-            args, stderr=subprocess.STDOUT, timeout=timeout).decode(SetupEncoding)
-    except subprocess.TimeoutExpired as e:
-        partial = (e.output or b'').decode(SetupEncoding, errors='replace')
-        logger.error('Command %s timed out after %ss. Partial output:\n%s',
-                     args, timeout, partial)
-        raise RuntimeError(f'Timeout running {args} after {timeout}s') from e
-    if -1 == actual_output.find(expected_output):
-        raise RuntimeError(
-            f'When running command {args} expected output {expected_output} '
-            f'but got {actual_output}')
-
-
 def assert_execute_console():
     """Check the application starts"""
     logger.info('Checking bleachbit_console_wx.exe starts')
     assert_execute([r'dist\bleachbit_console_wx.exe', '--sysinfo'],
-                   'BleachBit version')
-
-
-def run_cmd(cmd, check=True):
-    """Run a command and log the output
-
-    Return the exit code. If check is true, a non-zero exit code aborts.
-    """
-    logger.info(cmd)
-    with subprocess.Popen(cmd, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
-        stdout, stderr = p.communicate()
-        stdout_decoded = stdout.decode(SetupEncoding)
-        stderr_decoded = stderr.decode(SetupEncoding)
-        logger.info(stdout_decoded)
-        if stderr_decoded:
-            logger.error(stderr_decoded)
-    if p.returncode and check:
-        logger.error('Command exited with code %d', p.returncode)
-        sys.exit(1)
-    return p.returncode
-
-
-def run_7z(cmd):
-    """Run 7-Zip
-
-    Exit code 1 is a warning, such as a locked file. Higher is fatal.
-    """
-    returncode = run_cmd(cmd, check=False)
-    if returncode == 1:
-        logger.warning('7-Zip exited with a warning')
-    elif returncode:
-        logger.error('7-Zip exited with code %d', returncode)
-        sys.exit(1)
-
-
-def get_dir_size(start_path='.'):
-    """Get the size of a directory"""
-    total_size = 0
-    for dirpath, _dirnames, filenames in os.walk(start_path):
-        for f in filenames:
-            fp = os.path.join(dirpath, f)
-            total_size += os.path.getsize(fp)
-    return total_size
-
-
-def copy_file(src, dst):
-    """Copy a file"""
-    assert_exist(src)
-    dst_dirname = os.path.dirname(dst)
-    if dst_dirname and not os.path.exists(dst_dirname):
-        os.makedirs(dst_dirname)
-    if os.path.exists(dst):
-        if os.path.getsize(src) == os.path.getsize(dst):
-            with open(src, 'rb') as f1, open(dst, 'rb') as f2:
-                if f1.read() == f2.read():
-                    logger.debug(
-                        'files identical, skipping copy: %s to %s', src, dst)
-                    return
-        logger.warning('target file exists with different content: %s', dst)
-        os.remove(dst)
-    shutil.copy2(src, dst)
-
-
-def copy_tree(src, dst):
-    """Copy a directory tree"""
-    src = os.path.abspath(src)
-    assert_exist(src)
-    logger.info('copying %s to %s', src, dst)
-    shutil.copytree(src, dst, dirs_exist_ok=True)
-
-
-def count_size_improvement(func):
-    """Decorator to count the size improvement of a function"""
-    def wrapper(*args, **kwargs):
-        t0 = time.time()
-        size0 = get_dir_size('dist')
-        func(*args, **kwargs)
-        size1 = get_dir_size('dist')
-        t1 = time.time()
-        logger.info('Reduced size of the dist directory by %s B from %s B to %s B in %.1f s',
-                    f'{size0 - size1:,}', f'{size0:,}', f'{size1:,}', t1 - t0)
-    return wrapper
+                   'BleachBit version', log_output=False)
 
 
 def environment_check():
@@ -251,33 +85,28 @@ def environment_check():
 
 def build_py2exe():
     """Build executables using py2exe's freeze API"""
-    from py2exe import freeze
-    app_description = 'Delete unwanted data'
-
-    formatted_version = get_version(four_parts=True)
-    version_info = {
-        'version': formatted_version,
-        'product_version': formatted_version,
-        'product_name': bleachbit.APP_NAME,
-        'description': app_description,
-        'company_name': bleachbit.APP_NAME,
-        'internal_name': f'{bleachbit.APP_NAME} GUI',
-        'copyright': bleachbit.APP_COPYRIGHT,
-    }
+    version_info = get_version_info()
 
     gui_version_info = version_info.copy()
     console_version_info = version_info.copy()
     console_version_info['internal_name'] = f'{bleachbit.APP_NAME} Console'
 
+    # py2exe drops the template manifest. Use the same Windows version
+    # and long path declarations as the GTK build for both executables.
+    with open('windows/bleachbit.manifest', encoding='utf-8') as f:
+        manifest = f.read()
+    rt_manifest = 24
     gui_target = {
         'script': 'bleachbit-wx.py',
         'icon_resources': [(1, 'windows/bleachbit.ico')],
+        'other_resources': [(rt_manifest, 1, manifest)],
         'version_info': gui_version_info
     }
 
     console_target = {
         'script': 'bleachbit_console_wx.py',
         'icon_resources': [(1, 'windows/bleachbit.ico')],
+        'other_resources': [(rt_manifest, 1, manifest)],
         'version_info': console_version_info
     }
 
@@ -347,21 +176,12 @@ def build_py2exe():
         ],
     }
 
-    freeze(
-        windows=[gui_target],
-        console=[console_target],
-        zipfile='library.zip',
-        options=options,
-        version_info=version_info
-    )
+    freeze_executables(gui_target, console_target, options, version_info)
 
 
 def build():
     """Build the application"""
-    logger.info('Deleting directories build and dist')
-    shutil.rmtree('build', ignore_errors=True)
-    shutil.rmtree('dist', ignore_errors=True)
-    shutil.rmtree('BleachBit-Portable', ignore_errors=True)
+    reset_build_dirs()
 
     logger.info('Running py2exe')
     copy_file('bleachbit-wx.py', 'bleachbit_console_wx.py')
@@ -407,17 +227,7 @@ def build():
         logger.error('Unsupported Python version')
         sys.exit(1)
     dll_dirs = (sys.prefix, r'c:\windows\system32')
-    copied_dll = False
-    for dll_dir in dll_dirs:
-        dll_path = os.path.join(dll_dir, dll_name)
-        if os.path.exists(dll_path):
-            logger.info('Copying %s from %s', dll_name, dll_path)
-            shutil.copy(dll_path, 'dist')
-            copied_dll = True
-            break
-    if not copied_dll:
-        logger.error('%s not found', dll_name)
-        sys.exit(1)
+    copy_runtime_dll(dll_name, dll_dirs)
 
     assert_execute_console()
 
@@ -450,16 +260,6 @@ def delete_unnecessary():
             os.remove(path)
 
 
-def remove_empty_dirs(root):
-    """Remove empty directories"""
-    for entry in os.scandir(root):
-        if entry.is_dir():
-            remove_empty_dirs(entry.path)
-            if not os.listdir(entry.path):
-                logger.info('Deleting empty directory: %s', entry.path)
-                os.rmdir(entry.path)
-
-
 @count_size_improvement
 def clean_translations():
     """Clean translations (localizations)"""
@@ -479,15 +279,11 @@ def clean_translations():
 
 
 @count_size_improvement
-def delete_linux_only():
-    """Delete Linux-only cleaners to reduce size"""
-    logger.info('Deleting Linux-only cleaners')
-    files = recursive_glob('dist/share/cleaners/', ['*.xml'])
-    for fn in files:
-        cml = CleanerML(fn)
-        if not cml.get_cleaner().is_usable():
-            logger.info('Deleting cleaner not usable on this OS: %s', fn)
-            os.remove(fn)
+def delete_foreign_cleaners():
+    """Delete the cleaners that have nothing to do on Windows"""
+    logger.info('Deleting cleaners for other operating systems')
+    for fn in prune_cleaners('dist/share/cleaners', 'win32'):
+        logger.info('Deleted cleaner: %s', fn)
 
 
 @count_size_improvement
@@ -506,20 +302,11 @@ def repack_library(fast_build):
     run_7z(cmd)
     file_size_old = os.path.getsize('dist\\library.zip')
     os.remove('dist\\library.zip')
-    delete_paths = ['distutils', 'plyer\\platforms\\android',
-                    'plyer\\platforms\\ios', 'plyer\\platforms\\linux', 'plyer\\platforms\\macosx']
-    for p in delete_paths:
-        path = os.path.join('dist', 'library', p)
-        if os.path.exists(path):
-            shutil.rmtree(path)
+    prune_library(extra_paths=['distutils'])
     os.chdir('dist\\library')
     archive('.', '..\\library.zip', fast_build, store=True)
     os.chdir('..\\..')
-    file_size_new = os.path.getsize('dist\\library.zip')
-    logger.info('library.zip changed size by %s from %s to %s',
-                f'{file_size_new - file_size_old:+,}', f'{file_size_old:,}', f'{file_size_new:,}')
-    shutil.rmtree('dist\\library', ignore_errors=True)
-    assert_exist('dist\\library.zip')
+    finish_repack(file_size_old)
     # Nothing else runs the exe after library.zip is rewritten
     assert_execute_console()
 
@@ -529,7 +316,7 @@ def shrink(fast_build):
     delete_unnecessary()
     clean_translations()
     remove_empty_dirs('dist')
-    delete_linux_only()
+    delete_foreign_cleaners()
     repack_library(fast_build)
     logger.info('Final size of the dist folder: %s',
                 f'{get_dir_size("dist"):,}')
@@ -582,8 +369,6 @@ def package_installer(fast_build, nsi_path=r'windows\bleachbit-wx.nsi'):
 
 def main():
     """Main function"""
-    start_time = time.time()
-    logger.info('BleachBit version %s', get_version())
     environment_check()
     fast_build = len(sys.argv) > 1 and sys.argv[1] == 'fast'
     build()
@@ -593,14 +378,7 @@ def main():
     subprocess.run(
         ['cmd', '/c', 'dir', '*.zip', r'windows\*.exe', r'windows\*.zip'],
         check=False)
-    duration = time.time() - start_time
-    minutes = int(duration // 60)
-    seconds = int(duration % 60)
-    logger.info('%s success! Duration: %d minutes, %d seconds',
-                __file__, minutes, seconds)
 
 
-if '__main__' == __name__:
-    if len(sys.argv) == 1 or 'py2exe' not in sys.argv:
-        sys.argv.append('py2exe')
-    main()
+if __name__ == '__main__':
+    run_build(main, __file__)

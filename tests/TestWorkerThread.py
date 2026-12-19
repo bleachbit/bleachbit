@@ -27,13 +27,11 @@ us verify FIFO order, batching, ``begin_batch``/``end_batch`` hooks,
 and end-to-end behaviour of :class:`GtkWorkerThread` without GTK.
 """
 
-# These tests reach into internals on purpose.
-# pylint: disable=protected-access
-
 import os
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from tests import common
 
@@ -78,6 +76,8 @@ class _RecordingTarget:
 
 class GtkUIProxyTestCase(common.BleachbitTestCase):
     """Test :class:`GtkUIProxy` queueing and dispatch."""
+
+    TEST_CHUNK_SIZE = 1000
 
     def _make_sync_scheduler(self):
         """Return a scheduler that invokes the callback immediately.
@@ -173,6 +173,7 @@ class GtkUIProxyTestCase(common.BleachbitTestCase):
         self.assertEqual([c[0] for c in target.calls],
                          ['append_text', 'append_text', 'append_text'])
 
+    @mock.patch.object(GtkUIProxy, '_CHUNK_SIZE', TEST_CHUNK_SIZE)
     def test_chunking_for_large_bursts(self):
         """A burst exceeding ``_CHUNK_SIZE`` is split across flushes."""
         target = _RecordingTarget(with_batch=True)
@@ -184,7 +185,7 @@ class GtkUIProxyTestCase(common.BleachbitTestCase):
 
         proxy = GtkUIProxy(target, scheduler=deferred_scheduler)
         # Enqueue more than one chunk worth of events.
-        burst = GtkUIProxy._CHUNK_SIZE + 5
+        burst = self.TEST_CHUNK_SIZE + 5
         for i in range(burst):
             proxy.append_text('msg %d' % i)
         # Exactly one flush has been scheduled so far (subsequent
@@ -193,7 +194,7 @@ class GtkUIProxyTestCase(common.BleachbitTestCase):
         # Run the first flush; it should drain _CHUNK_SIZE events and
         # schedule a follow-up for the rest.
         scheduled.pop(0)()
-        self.assertEqual(len(target.calls), GtkUIProxy._CHUNK_SIZE)
+        self.assertEqual(len(target.calls), self.TEST_CHUNK_SIZE)
         self.assertEqual(len(scheduled), 1)
         # Run the follow-up flush; it should drain the remainder and
         # not schedule again.
@@ -209,8 +210,8 @@ class GtkUIProxyTestCase(common.BleachbitTestCase):
             def __init__(self):
                 self.calls = []
 
-            def append_text(self, msg, tag=None):
-                self.calls.append((msg, tag) if tag is not None else msg)
+            def append_text(self, msg):
+                self.calls.append(msg)
                 if msg == 'boom':
                     raise RuntimeError('ka-boom')
         target = Boom()
@@ -296,10 +297,10 @@ class GtkUIProxyTestCase(common.BleachbitTestCase):
 
 
 class _DummyCleaner:
-    """A trivial cleaner exposing one option that yields one delete cmd."""
+    """A trivial cleaner exposing one option that deletes the given files."""
 
-    def __init__(self, path):
-        self._path = path
+    def __init__(self, *paths):
+        self._paths = paths
 
     def get_id(self):
         return 'dummy'
@@ -318,7 +319,8 @@ class _DummyCleaner:
 
     def get_commands(self, _option_id):
         from bleachbit import Command
-        yield Command.Delete(self._path)
+        for path in self._paths:
+            yield Command.Delete(path)
 
     def get_deep_scan(self, _option_id):
         return iter([])
@@ -379,14 +381,13 @@ class GtkWorkerThreadTestCase(common.BleachbitTestCase):
         responsiveness fix; the deferred-scheduler proxy test above
         already verifies the queue-drop behaviour itself.
         """
-        from unittest import mock
         wt = GtkWorkerThread(
             _RecordingTarget(), False, {'dummy': ['only']})
-        wt._ui_proxy = mock.Mock(spec=['discard_pending'])
         wt.worker = mock.Mock()
-        wt.abort()
+        with mock.patch.object(GtkUIProxy, 'discard_pending') as discard:
+            wt.abort()
         wt.worker.abort.assert_called_once_with()
-        wt._ui_proxy.discard_pending.assert_called_once_with()
+        discard.assert_called_once_with()
 
     def test_abort_stops_worker(self):
         # Build many files so the loop has work to abort partway through.
@@ -397,17 +398,7 @@ class GtkWorkerThreadTestCase(common.BleachbitTestCase):
             os.close(fd)
             paths.append(p)
 
-        class _ManyDelete(_DummyCleaner):
-            def __init__(self, paths):
-                super().__init__(paths[0])
-                self._paths = paths
-
-            def get_commands(self, _option_id):
-                from bleachbit import Command
-                for p in self._paths:
-                    yield Command.Delete(p)
-
-        backends['dummy'] = _ManyDelete(paths)
+        backends['dummy'] = _DummyCleaner(*paths)
         try:
             target = _RecordingTarget()
             # Abort early: flip the worker's flag the first time we see
