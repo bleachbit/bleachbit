@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-06 14:29+0000\n"
+"PO-Revision-Date: 2026-12-21 12:51+0000\n"
 "Last-Translator: Jaime Muñoz Martín "
 "<kayron8@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Catalan <https://hosted.weblate.org/projects/bleachbit/main/"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2022-01-23 20:20+0000\n"
 
 #. Cleaner description: the category of application.
@@ -503,13 +503,15 @@ msgstr "Etiqueta per a l'assistent de codificació Claude"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Memòria cau de converses locals"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Suprimeix les còpies locals de converses, esborranys, GPT personalitzats i "
+"elements fixats"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -518,6 +520,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"Els esborranys, els GPT personalitzats i els elements fixats que només estan "
+"desats en aquest Mac es perdran. Necessitareu una connexió a Internet per "
+"tornar a carregar les converses del vostre compte."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -1369,11 +1374,9 @@ msgstr "Afegeix un programa de desinstal·lació."
 
 #. TRANSLATORS: Name of the component that removes BleachBit in the Windows uninstaller.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
-#, fuzzy
-#| msgid "Update uninstallers"
 msgctxt "nsis:SECTION_UNINSTALL_NAME"
 msgid "Uninstall"
-msgstr "Desinstal·ladors d'actualitzacions"
+msgstr "Desinstal·la"
 
 #. TRANSLATORS: Shortcut name for a desktop shortcut that opens a debugging terminal.
 #: windows/NsisInclude/NsisMultiUserLang.nsh
@@ -1423,6 +1426,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"S'ha omès l'anàlisi d'aquest enllaç de carpeta en executar-se com a "
+"administrador: %s\n"
+"Executeu el BleachBit sense privilegis d'administrador, o seleccioneu la "
+"carpeta a la qual apunta l'enllaç."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1887,6 +1894,9 @@ msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
 msgstr ""
+"El fitxer està en ús. Els programes que s'executen en un entorn aïllat poden "
+"escriure a la seva carpeta; per tant, no s'ha marcat per a la seva "
+"eliminació en reiniciar el sistema."
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1898,6 +1908,8 @@ msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
 msgstr ""
+"El fitxer està en ús. Es troba fora del vostre perfil d'usuari, per la qual "
+"cosa no s'ha marcat per a la supressió en reiniciar."
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
@@ -1990,6 +2002,8 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"No s'ha pogut restaurar el nom original de la carpeta després que "
+"l'eliminació fallés. La carpeta es troba ara a: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2065,6 +2079,9 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"S'ha omès el processament de la configuració perquè aquest camí és un enllaç "
+"a una carpeta: %s\n"
+"Reinicieu el BleachBit sense privilegis d'administrador i torneu-ho a provar."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2451,8 +2468,8 @@ msgstr "Anul·la la selecció de tot"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%(selected)d de %(total)d galeta conservada (%(visible)d visible)"
+msgstr[1] "%(selected)d de %(total)d galetes conservades (%(visible)d visibles)"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2460,8 +2477,8 @@ msgstr[1] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%(selected)d de %(total)d galeta conservada"
+msgstr[1] "%(selected)d de %(total)d galetes conservades"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
@@ -2979,7 +2996,7 @@ msgstr ""
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "No s'han pogut llegir la configuració"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -3002,24 +3019,44 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"El BleachBit no ha pogut llegir el fitxer de configuració, de manera que la "
+"neteja s'ha posat en pausa.\n"
+"\n"
+"Si heu afegit fitxers o carpetes a la vostra llista de conservació (elements "
+"que no s'han d'eliminar mai), la neteja ara pot eliminar-los. Si no heu "
+"configurat mai una llista de conservació, aquest avís no s'aplica al vostre "
+"cas.\n"
+"\n"
+"Feu clic al botó «Restableix la configuració» per canviar el nom del fitxer "
+"de configuració actual i restaurar els valors predeterminats. Això no inicia "
+"la neteja.\n"
+"\n"
+"Feu clic al botó «Neteja ara» per permetre la neteja d'aquesta sessió sense "
+"restablir la configuració. Els valors predeterminats s'apliquen a la "
+"configuració que no s'ha pogut llegir. Si el fitxer encara no es pot llegir "
+"després de reiniciar BleachBit, aquest avís apareixerà la propera vegada que "
+"intenteu netejar.\n"
+"\n"
+"Si repareu el fitxer de configuració vosaltres mateixos, reinicieu el "
+"BleachBit per carregar-lo."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "_Restableix la configuració"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "_Neteja ara"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "No s'ha pogut restablir la configuració: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
@@ -3027,6 +3064,7 @@ msgstr ""
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
 msgstr ""
+"No s'ha pogut llegir el fitxer de configuració després del restabliment: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -3036,12 +3074,15 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"La configuració s'ha restablert als valors predeterminats. El nom del fitxer "
+"de configuració anterior s'ha canviat a:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "La configuració s'ha restablert als valors per defecte."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3568,6 +3609,10 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"La neteja no ha començat perquè no s'ha pogut llegir el fitxer de "
+"configuració: %(error)s\n"
+"Per restablir la configuració, canvieu el nom d'aquest fitxer o suprimiu-lo: "
+"%(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3586,6 +3631,9 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"S'ha omès l'eliminació de %s perquè no s'ha pogut verificar la ruta de la "
+"seva carpeta. Si la ruta inclou un enllaç a una carpeta, utilitzeu la ruta "
+"de l'element a la carpeta de destinació."
 
 #: ../bleachbit/Worker.py
 #, python-format
