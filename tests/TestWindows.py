@@ -27,6 +27,8 @@ import tempfile
 import time
 from decimal import Decimal
 from pathlib import Path
+import sys
+import types
 from unittest import mock
 from random import randint
 
@@ -2198,12 +2200,14 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         with mock.patch('bleachbit.Windows._get_window_handle',
                         return_value=hwnd) as get_handle, \
                 mock.patch('bleachbit.Windows.shell') as mock_shell, \
-                mock.patch('bleachbit.Windows.win32gui') as mock_win32gui:
+                mock.patch('bleachbit.Windows.win32gui') as mock_win32gui, \
+                mock.patch('bleachbit.Windows._show_folder_error') as show_error:
             mock_shell.SHBrowseForFolder.return_value = (None, '', 0)
             mock_win32gui.GetOpenFileNameW.return_value = (r'C:\x', None, 0)
             Windows.browse_folder(parent, 'title')
             Windows.browse_file(parent, 'title')
             Windows.browse_files(parent, 'title')
+        show_error.assert_not_called()
         self.assertEqual(get_handle.call_args_list, [mock.call(parent)] * 3)
         self.assertEqual(mock_shell.SHBrowseForFolder.call_args.args[0], hwnd)
         calls = mock_win32gui.GetOpenFileNameW.call_args_list
@@ -2235,16 +2239,40 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         e_fail = -2147467259
         # pylint: disable-next=possibly-used-before-assignment
         error = pywintypes.com_error(e_fail, 'Unspecified error', None, None)
-        with mock.patch('bleachbit.Windows.shell') as mock_shell:
+        with mock.patch('bleachbit.Windows.shell') as mock_shell, \
+                mock.patch('bleachbit.Windows._show_folder_error') as show_error:
             pidl = object()
             mock_shell.SHBrowseForFolder.return_value = (pidl, 'This PC', 0)
             mock_shell.SHGetPathFromIDListW.side_effect = error
             # pylint: disable-next=possibly-used-before-assignment
             self.assertIsNone(Windows.browse_folder(None, 'title'))
+        show_error.assert_called_once_with(None)
         flags = mock_shell.SHBrowseForFolder.call_args.args[3]
         # pylint: disable-next=possibly-used-before-assignment
         expected_flags = shellcon.BIF_RETURNONLYFSDIRS | shellcon.BIF_EDITBOX
         self.assertEqual(flags, expected_flags)
+
+    def test_browse_folder_dialog_error(self):
+        """browse_folder() returns None when the folder dialog raises E_FAIL"""
+        e_fail = -2147467259
+        # pylint: disable-next=possibly-used-before-assignment
+        error = pywintypes.com_error(e_fail, 'Unspecified error', None, None)
+        with mock.patch('bleachbit.Windows.shell') as mock_shell, \
+                mock.patch('bleachbit.Windows._show_folder_error') as show_error, \
+                self.assertLogs('bleachbit.Windows', level='ERROR'):
+            mock_shell.SHBrowseForFolder.side_effect = error
+            self.assertIsNone(Windows.browse_folder(None, 'title'))
+        show_error.assert_called_once_with(None)
+        mock_shell.SHGetPathFromIDListW.assert_not_called()
+
+    def test_show_folder_error(self):
+        """_show_folder_error() shows the failure through the GUI dialog"""
+        fake_gui_basic = types.SimpleNamespace(message_dialog=mock.Mock())
+        with mock.patch.dict(sys.modules, {'bleachbit.GuiBasic': fake_gui_basic}):
+            Windows._show_folder_error(None)
+        fake_gui_basic.message_dialog.assert_called_once()
+        self.assertIsNone(
+            fake_gui_basic.message_dialog.call_args.args[0])
 
     def test_prototypes_stay_off_shared_windll(self):
         """Prototype setup leaves the shared ctypes.windll handles alone"""

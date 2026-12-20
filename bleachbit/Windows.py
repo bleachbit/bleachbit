@@ -355,13 +355,29 @@ def browse_files(parent, title):
     return [os.path.join(dirname, fname) for fname in _split[1:]]
 
 
+def _show_folder_error(parent):
+    """Tell the user that the selected folder could not be opened."""
+    # Imported here to avoid a circular import: GuiBasic imports this module
+    # while it loads.
+    # pylint: disable-next=import-outside-toplevel
+    from bleachbit.GuiBasic import message_dialog
+    message_dialog(parent, _("Could not open the selected folder."))
+
+
 def browse_folder(parent, title):
     """Ask the user to select a folder.  Return full path."""
     # pylint: disable-next=possibly-used-before-assignment
     flags = shellcon.BIF_RETURNONLYFSDIRS | shellcon.BIF_EDITBOX
-    # pylint: disable-next=possibly-used-before-assignment
-    pidl = shell.SHBrowseForFolder(
-        _get_window_handle(parent), None, title, flags)[0]
+    try:
+        # pylint: disable-next=possibly-used-before-assignment
+        pidl = shell.SHBrowseForFolder(
+            _get_window_handle(parent), None, title, flags)[0]
+    except pywintypes.com_error:
+        # Selecting a virtual folder such as the Recycle Bin can fail inside
+        # the dialog itself (#2633).
+        logger.exception('exception in browse_folder()')
+        _show_folder_error(parent)
+        return None
     if pidl is None:
         # user cancelled
         return None
@@ -370,6 +386,7 @@ def browse_folder(parent, title):
     except pywintypes.com_error:
         # a virtual folder such as This PC, or a path over MAX_PATH
         logger.exception('exception in browse_folder()')
+        _show_folder_error(parent)
         return None
 
 
