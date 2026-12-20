@@ -1912,7 +1912,7 @@ Version: 2023-02-223
 	LangString SECTION_TRANSLATIONS_DESCRIPTION ${LANG_RUSSIAN} "Установить языковые файлы для использования ${prodname} на вашем родном языке."
 	LangString SECTION_TRANSLATIONS_NAME ${LANG_RUSSIAN} "Переводы"
 	LangString SECTION_UNINSTALL_DESCRIPTION ${LANG_RUSSIAN} "Добавить программу удаления."
-	LangString SECTION_UNINSTALL_NAME ${LANG_RUSSIAN} "Uninstall"
+	LangString SECTION_UNINSTALL_NAME ${LANG_RUSSIAN} "Удалить"
 	LangString SHORTCUT_DEBUGGING_TERMINAL ${LANG_RUSSIAN} "${prodname} — отладочная консоль"
 	LangString SHORTCUT_NO_UAC ${LANG_RUSSIAN} "${prodname} (без UAC)."
 	LangString SHRED_SHELL_MENU ${LANG_RUSSIAN} "Уничтожить с помощью ${prodname}"
