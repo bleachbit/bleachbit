@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: bleachbit\n"
 "Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-20 07:51+0000\n"
+"PO-Revision-Date: 2026-12-21 21:21+0000\n"
 "Last-Translator: Priit Jõerüüt <jrthwlate@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Estonian <https://hosted.weblate.org/projects/bleachbit/main/"
 "et/>\n"
@@ -2443,8 +2443,8 @@ msgstr[1] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "Allesjäänud küpsised: %(selected)d / %(total)d"
+msgstr[1] "Allesjäänud küpsised: %(selected)d / %(total)d"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
