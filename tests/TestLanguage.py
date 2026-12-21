@@ -437,6 +437,32 @@ class SetupTranslationEnvironTestCase(common.BleachbitTestCase):
             os.environ['LANGUAGE'] = self._language_env_backup
         super().tearDown()
 
+    def test_setup_translation_damaged_catalog(self):
+        """A broken active catalog falls back to English for Python and GTK."""
+        locale_dir = self.mkdtemp()
+        messages = self.mkdir(os.path.join(locale_dir, 'es', 'LC_MESSAGES'))
+        catalog = os.path.join(messages, 'bleachbit.mo')
+        # Little-endian GNU MO magic followed by an incomplete header.
+        truncated = b'\xde\x12\x04\x95' + bytes(8)
+        for content in (b'garbage bytes', truncated):
+            with self.subTest(content=content), \
+                    mock.patch('bleachbit.locale_dir', locale_dir), \
+                    mock.patch('bleachbit.Language.get_active_language_code',
+                               return_value='es_ES'), \
+                    mock.patch('bleachbit.Language.t'), \
+                    mock.patch.dict(os.environ), \
+                    mock.patch('bleachbit.GtkShim.is_gtk_loaded', return_value=False), \
+                    mock.patch('locale.setlocale'), \
+                    self.assertLogs('bleachbit.Language', level='WARNING') as logs:
+                self.write_file(catalog, content)
+                setup_translation()
+                self.assertIn('es_ES', logs.output[0])
+                self.assertEqual('Preview', get_text('Preview'))
+                self.assertEqual('files', nget_text('file', 'files', 2))
+                self.assertEqual('Clean', pget_text('button', 'Clean'))
+                env_key = 'LANG' if bleachbit.IS_WINDOWS else 'LANGUAGE'
+                self.assertEqual('en', os.environ[env_key])
+
     def test_setup_translation_bumps_generation(self):
         """Each setup_translation() call bumps translation_generation"""
         from bleachbit import Language as _language_module

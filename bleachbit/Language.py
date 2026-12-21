@@ -531,6 +531,16 @@ def setup_translation():
             not gettext.find(text_domain, locale_dir, [user_locale]):
         translation_locale = find_supported_language_code(
             user_locale, get_supported_language_codes()) or user_locale
+    try:
+        t = gettext.translation(
+            domain=text_domain, localedir=locale_dir, languages=[translation_locale], fallback=True)
+    except Exception as e:
+        # fallback=True handles missing catalogs only. A damaged catalog
+        # can raise several different parsing errors. Skip it for GTK too.
+        logger.warning('Skipping the %s translation: %s',
+                       translation_locale, e)
+        t = None
+        translation_locale = 'en'
     if IS_WINDOWS and user_locale:
         os.environ['LANG'] = translation_locale
     elif IS_POSIX and user_locale:
@@ -562,14 +572,6 @@ def setup_translation():
         # config_get_locale_encoding: ... nl_langinfo(CODESET) failed'
         # when this was tried with LANG/LC_ALL instead.
         os.environ['LANGUAGE'] = translation_locale
-    try:
-        t = gettext.translation(
-            domain=text_domain, localedir=locale_dir, languages=[translation_locale], fallback=True)
-    except FileNotFoundError as e:
-        logger.error(
-            "Error in setup_translation() with language code %s: %s", user_locale, e)
-        t = None
-        return
     # bindtextdomain() is for C gettext consumers (e.g., Gtk.Builder
     # translating .ui files). CLI/TUI processes have no consumer.
     from bleachbit.GtkShim import is_gtk_loaded
