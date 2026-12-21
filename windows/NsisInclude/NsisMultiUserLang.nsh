@@ -512,7 +512,7 @@ Version: 2023-02-223
 	LangString SECTION_TRANSLATIONS_DESCRIPTION ${LANG_CATALAN} "Instal·leu els fitxers d'idioma per utilitzar el ${prodname} en el vostre idioma local preferit."
 	LangString SECTION_TRANSLATIONS_NAME ${LANG_CATALAN} "Traduccions"
 	LangString SECTION_UNINSTALL_DESCRIPTION ${LANG_CATALAN} "Afegeix un programa de desinstal·lació."
-	LangString SECTION_UNINSTALL_NAME ${LANG_CATALAN} "Uninstall"
+	LangString SECTION_UNINSTALL_NAME ${LANG_CATALAN} "Desinstal·la"
 	LangString SHORTCUT_DEBUGGING_TERMINAL ${LANG_CATALAN} "Terminal de depuració del ${prodname}"
 	LangString SHORTCUT_NO_UAC ${LANG_CATALAN} "${prodname} (Sense UAC)."
 	LangString SHRED_SHELL_MENU ${LANG_CATALAN} "Destrueix amb ${prodname}"
