@@ -523,6 +523,26 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                                 ('Delete', 'deleted', None),
                                 ('Json', 'merged.json', ['c'])])
 
+    def test_get_commands_merges_adjacent_ini(self):
+        """Adjacent INI actions on one file give one command"""
+        dirname = self.mkdtemp()
+        ini = self.write_file(os.path.join(dirname, 'vlc.ini'))
+        other = self.write_file(os.path.join(dirname, 'other.json'))
+        cleaner = actions_to_cleaner([
+            f'<action command="ini" search="file" path="{ini}" section="General" parameter="x"/>',
+            f'<action command="ini" search="file" path="{ini}" section="RecentsMRL"/>',
+            f'<action command="json" search="file" path="{other}" address="a"/>',
+            f'<action command="ini" search="file" path="{ini}" section="General" parameter="y"/>'],
+            one_option=True)
+        cmds = [(type(cmd).__name__, os.path.basename(cmd.path),
+                 getattr(cmd, 'entries', None) or cmd.addresses)
+                for cmd in cleaner.get_commands('option1')]
+        # the JSON action splits the run, so the last edit stays after it
+        self.assertEqual(cmds, [
+            ('Ini', 'vlc.ini', [('General', 'x'), ('RecentsMRL', None)]),
+            ('Json', 'other.json', ['a']),
+            ('Ini', 'vlc.ini', [('General', 'y')])])
+
     def test_get_commands_keeps_json_apart(self):
         """JSON globs and edits below other tops are not merged"""
         filename = self.write_file(os.path.join(self.mkdtemp(), 'a.json'))

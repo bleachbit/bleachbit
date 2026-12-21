@@ -528,6 +528,41 @@ class WorkerTestCase(common.BleachbitTestCase):
         with open(other, encoding='utf-8') as f:
             self.assertEqual(json.load(f), {})
 
+    def test_ini_actions_rewrite_once(self):
+        """Adjacent INI actions on one file log one line"""
+        dirname = self.mkdtemp()
+        filename = self.write_file(
+            os.path.join(dirname, 'vlc-qt-interface.ini'),
+            text='[General]\nfiledialog-path=/x\nkeep=1\n\n'
+                 '[RecentsMRL]\nlist=a\n\n[OpenDialog]\nnetMRL=b\n')
+        other = self.write_file(os.path.join(dirname, 'other.ini'),
+                                text='[RecentsMRL]\nlist=a\n')
+        backends['test'] = TestCleaner.actions_to_cleaner([
+            f'<action command="ini" search="file" path="{filename}" section="General" parameter="filedialog-path"/>',
+            f'<action command="ini" search="file" path="{other}" section="RecentsMRL"/>',
+            f'<action command="ini" search="file" path="{filename}" section="RecentsMRL"/>',
+            f'<action command="ini" search="file" path="{filename}" section="OpenDialog" parameter="netMRL"/>'],
+            one_option=True)
+        self.addCleanup(backends.pop, 'test', None)
+        ui = CLI.CliCallback()
+        for really_delete in (False, True):
+            with mock.patch.object(ui, 'append_text') as append_text:
+                worker = Worker(ui, really_delete, {'test': ['option1']})
+                for _ in worker.run():
+                    pass
+            self.assertEqual(worker.total_errors, 0)
+            self.assertEqual(worker.total_special, 2)
+            lines = [call.args[0] for call in append_text.call_args_list
+                     if call.args[0].startswith(clean_file_label())]
+            # one line per file, not one per action
+            self.assertEqual(len(lines), 2)
+            self.assertEqual(1, sum(filename in line for line in lines))
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual(f.read().split(), ['[General]', 'keep', '=', '1',
+                                                '[OpenDialog]'])
+        with open(other, encoding='utf-8') as f:
+            self.assertEqual(f.read().strip(), '')
+
     def test_deep_scan(self):
         """Test for deep scan"""
 
