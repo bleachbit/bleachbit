@@ -94,10 +94,18 @@ class InitTestCase(common.BleachbitTestCase):
             float(times[0].group(2)), float(times[1].group(2)))
 
     @common.skipIfWindows
+    def test_home_dir_empty_home(self):
+        """An empty HOME gives the home directory from passwd, not the root"""
+        with mock.patch.dict(os.environ, {'HOME': ''}), \
+                mock.patch('pwd.getpwuid',
+                           return_value=mock.Mock(pw_dir='/home/u')):
+            self.assertEqual('/home/u', bleachbit._home_dir())
+
+    @common.skipIfWindows
     def test_home_dir_without_home(self):
         """Without a home directory a private directory is used, not /tmp"""
         with mock.patch.dict(os.environ, {'HOME': ''}), \
-                mock.patch('os.path.expanduser', return_value='~'), \
+                mock.patch('pwd.getpwuid', side_effect=KeyError), \
                 mock.patch.object(bleachbit, '_fallback_home', []), \
                 self.assertLogs('bleachbit', level='WARNING'):
             home = bleachbit._home_dir()
@@ -112,7 +120,7 @@ class InitTestCase(common.BleachbitTestCase):
     def test_home_dir_fails_closed(self):
         """A failed mkdtemp() propagates instead of falling back to /tmp"""
         with mock.patch.dict(os.environ, {'HOME': ''}), \
-                mock.patch('os.path.expanduser', return_value='~'), \
+                mock.patch('pwd.getpwuid', return_value=mock.Mock(pw_dir='')), \
                 mock.patch.object(bleachbit, '_fallback_home', []) as fallback, \
                 mock.patch('tempfile.mkdtemp', side_effect=OSError('boom')):
             self.assertRaises(OSError, bleachbit._home_dir)
