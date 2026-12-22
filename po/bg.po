@@ -6,11 +6,11 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: BleachBit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-18 05:41+0000\n"
-"Last-Translator: 109247019824 "
-"<109247019824@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-23 10:00+0000\n"
+"Last-Translator: 109247019824 <109247019824@users.noreply.hosted.weblate.org>"
+"\n"
 "Language-Team: Bulgarian <https://hosted.weblate.org/projects/bleachbit/main/"
 "bg/>\n"
 "Language: bg\n"
@@ -2962,7 +2962,7 @@ msgstr ""
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "Грешка при прочитане на настройките"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
