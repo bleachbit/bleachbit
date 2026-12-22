@@ -67,6 +67,7 @@ _S2O_NONALNUM = re.compile(r'[^a-z0-9]')
 _S2O_UNDERSCORES = re.compile(r'_+')
 _S2O_EDGE_UNDERSCORE = re.compile(r'(^_|_$)')
 _FNMATCH_END = re.compile(r'\\[Zz](\(\?ms\))?$')
+_UNRESOLVED_VAR = re.compile(r'%[^%\\/]+%')
 _EXCLUDEKEY_TRAILING_SEP = re.compile(r'\\\\((?:\))?)$')
 _WINAPP_VAR_SUBS = (
     (re.compile('%ProgramFiles%', re.IGNORECASE), '%ProgramW6432%'),
@@ -381,6 +382,12 @@ class Winapp:
         if parts[0] == 'REG':
             return None  # REG exclusions are handled separately
 
+        # It would match nothing, and the files it should keep be deleted
+        if has_empty_var(parts[1]) or _UNRESOLVED_VAR.search(
+                os.path.expandvars(parts[1])):
+            raise ValueError(
+                f'unresolved variable in ExcludeKey: {excludekey!r}')
+
         # the last part contains the filename(s)
         files = None
         files_regex = ''
@@ -461,6 +468,19 @@ class Winapp:
         # check whether the section is active (i.e., whether it will be shown)
         if not self.detect(section):
             return
+        # langsecref_num is 3021, games, etc.
+        langsecref_num = self._langsecref(section)
+        if langsecref_num is None:
+            logger.error(
+                'neither option LangSecRef nor Section found in section %s', section)
+            return
+        # find the BleachBit internal cleaner ID
+        lid = self.section_to_cleanerid(langsecref_num)
+        option_id = self.option_ids[(lid, section)]
+        option_name = section.replace('*', '').strip()
+        # Before the ExcludeKeys: if one fails, the option still keeps
+        # load_cleaners() from using the system file's section instead
+        self.cleaners[lid].add_option(option_id, option_name, '')
         # excludekeys ignores a file, path, or registry key
         # FILE/PATH exclusions use regex patterns for file matching
         # REG exclusions are handled separately as registry key patterns
@@ -479,17 +499,6 @@ class Winapp:
                         reg_excludekeys.append(parts[1].rstrip('\\'))
                 else:
                     file_excludekeys.append(nwholeregex)
-        # langsecref_num is 3021, games, etc.
-        langsecref_num = self._langsecref(section)
-        if langsecref_num is None:
-            logger.error(
-                'neither option LangSecRef nor Section found in section %s', section)
-            return
-        # find the BleachBit internal cleaner ID
-        lid = self.section_to_cleanerid(langsecref_num)
-        option_id = self.option_ids[(lid, section)]
-        option_name = section.replace('*', '').strip()
-        self.cleaners[lid].add_option(option_id, option_name, '')
         for option in section_options:
             if (
                 option

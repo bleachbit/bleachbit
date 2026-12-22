@@ -689,6 +689,27 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
                     'winapp2-excludekey')
                 self.assertTrue(actions['Delete'][0].nwholeregex)
 
+    def test_excludekey_unresolved_var(self):
+        """An unset or empty variable in an ExcludeKey skips the section"""
+        cases = (
+            (r'%BLEACHBIT_TEST_UNSET%\a', False),
+            (r'C:\BB Test\$BLEACHBIT_TEST_EMPTY\a', False),
+            # no variable, just a name
+            (r'C:\$Recycle.Bin\a', True),
+            (r'C:\100%\a', True),
+        )
+        for folder, loaded in cases:
+            with self.subTest(folder=folder), \
+                    common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''):
+                ini_fn = self.write_file(
+                    os.path.join(self.mkdtemp(), 'winapp2.ini'),
+                    text='[someapp]\nLangSecRef=3021\n'
+                    'FileKey1=C:\\BB Test|*.*|RECURSE\n'
+                    f'ExcludeKey1=FILE|{folder}|keep.ini\n')
+                winapp = Winapp(ini_fn)
+                self.assertEqual(loaded, bool(list(winapp.get_cleaners())))
+                self.assertEqual(0 if loaded else 1, winapp.errors)
+
     def test_excludekey_reg_trailing_backslash(self):
         """A REG ExcludeKey ending in a backslash still excludes the key"""
         actions = self._build_actions(
@@ -829,12 +850,14 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
                                 for (_o, a) in cleaner.actions))
 
     def test_load_cleaners_personal_wins_without_actions(self):
-        """A personal section wins even when all its FileKeys are skipped"""
+        """A personal section wins even when it or its FileKeys are skipped"""
         ini_dir = self.mkdtemp()
-        personal = self.write_file(
-            os.path.join(ini_dir, 'winapp2-personal.ini'),
-            text='[SharedApp *]\nLangSecRef=3021\n'
-            'FileKey1=$BLEACHBIT_TEST_EMPTY|bleachbit-test-personal.tmp\n')
+        filekey = f'FileKey1={self.tempdir}|bleachbit-test-personal.tmp\n'
+        personal_keys = (
+            'FileKey1=$BLEACHBIT_TEST_EMPTY|bleachbit-test-personal.tmp\n',
+            filekey + 'ExcludeKey1=FILE|%BLEACHBIT_TEST_UNSET%|a.tmp\n',
+            # malformed
+            filekey + 'ExcludeKey1=FILE\n')
         system = self.write_file(
             os.path.join(ini_dir, 'winapp2-system.ini'),
             text='[SharedApp *]\nLangSecRef=3021\n'
@@ -842,16 +865,20 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
             '[OldApp *]\nLangSecRef=3021\n'
             f'FileKey1={self.tempdir}|bleachbit-test-old.tmp\n')
 
-        with mock.patch('bleachbit.Winapp.list_winapp_files',
-                        return_value=[personal, system]), \
-                common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''), \
-                mock.patch.dict('bleachbit.Cleaner.backends'):
-            list(load_cleaners())
-            cleaner = bleachbit.Cleaner.backends['winapp2_applications']
-
-        self.assertEqual([('oldapp', 'bleachbit-test-old.tmp')],
-                         [(o, os.path.basename(a.paths[0]))
-                          for (o, a) in cleaner.actions])
+        for keys in personal_keys:
+            personal = self.write_file(
+                os.path.join(ini_dir, 'winapp2-personal.ini'),
+                text='[SharedApp *]\nLangSecRef=3021\n' + keys)
+            with self.subTest(keys=keys), \
+                    mock.patch('bleachbit.Winapp.list_winapp_files',
+                               return_value=[personal, system]), \
+                    common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''), \
+                    mock.patch.dict('bleachbit.Cleaner.backends'):
+                list(load_cleaners())
+                cleaner = bleachbit.Cleaner.backends['winapp2_applications']
+                self.assertEqual([('oldapp', 'bleachbit-test-old.tmp')],
+                                 [(o, os.path.basename(a.paths[0]))
+                                  for (o, a) in cleaner.actions])
 
     def test_load_cleaners_keeps_option_ids_across_files(self):
         """A section in both winapp2.ini files keeps its option id"""
