@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+SPDX-License-Identifier: GPL-3.0-or-later
+Copyright (c) 2008-2026 Andrew Ziem.
+
+This work is licensed under the terms of the GNU GPL, version 3 or
+later.  See the COPYING file in the top-level directory.
+
+-->
+<cleaner id="stremio">
+  <label>Stremio</label>
+  <description>Media player</description>
+  <running type="exe" os="windows" same_user="true">stremio.exe</running>
+  <running type="exe" os="windows" same_user="true">stremio-shell-ng.exe</running>
+  <running type="exe" os="unix" same_user="true">stremio</running>
+  <running type="exe" os="unix" same_user="true">stremio-service</running>
+  <!-- The streaming server writes the cache and can outlive the window. -->
+  <running type="exe" os="windows" same_user="true">stremio-runtime.exe</running>
+  <running type="exe" os="unix" same_user="true">stremio-runtime</running>
+  <var name="server">
+    <value os="windows">%AppData%\stremio\stremio-server</value>
+    <value os="macos">~/Library/Application Support/stremio-server</value>
+    <value os="linux">~/.stremio-server</value>
+    <value os="linux">~/.var/app/com.stremio.Stremio/.stremio-server</value>
+    <value os="linux">~/.var/app/com.stremio.Service/.stremio-server</value>
+  </var>
+  <option id="cache">
+    <label>Cache</label>
+    <description>Delete the cache</description>
+    <action command="delete" search="walk.all" path="$$server$$/stremio-cache/"/>
+  </option>
+</cleaner>

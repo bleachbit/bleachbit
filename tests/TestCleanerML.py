@@ -1350,6 +1350,43 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         self.assertTrue(self._bundled_cleaner_detects(
             'librewolf', 'win32', 'librewolf.exe'))
 
+    def test_stremio_cache(self):
+        """Stremio cache is deleted while the server settings are kept"""
+        home = self.mkdtemp(prefix='bleachbit-stremio-home')
+        if bleachbit.IS_WINDOWS:
+            servers = {'win32': ('stremio/stremio-server',)}
+        else:
+            servers = {
+                'darwin': ('Library/Application Support/stremio-server',),
+                'linux': ('.stremio-server',
+                          '.var/app/com.stremio.Stremio/.stremio-server',
+                          '.var/app/com.stremio.Service/.stremio-server')}
+        for platform, server_dirs in servers.items():
+            expected = []
+            for server_dir in server_dirs:
+                server = os.path.normpath(os.path.join(home, server_dir))
+                torrent = os.path.join(server, 'stremio-cache', 'abc123')
+                common.touch_file(os.path.join(torrent, '0'))
+                common.touch_file(os.path.join(server, 'server-settings.json'))
+                expected += [torrent, os.path.join(torrent, '0')]
+            with self.subTest(platform=platform), \
+                    common.set_temporary_env(
+                        'APPDATA' if bleachbit.IS_WINDOWS else 'HOME', home):
+                self.assertCountEqual(expected, self._bundled_option_paths(
+                    'stremio', 'cache', platform))
+
+    def test_stremio_running(self):
+        """Stremio is detected by its window and by its background server"""
+        for platform, exename in (('win32', 'stremio.exe'),
+                                  ('win32', 'stremio-shell-ng.exe'),
+                                  ('win32', 'stremio-runtime.exe'),
+                                  ('linux', 'stremio'),
+                                  ('linux', 'stremio-service'),
+                                  ('darwin', 'stremio-runtime')):
+            with self.subTest(platform=platform, exename=exename):
+                self.assertTrue(self._bundled_cleaner_detects(
+                    'stremio', platform, exename))
+
     def test_zen_running(self):
         """Zen is detected under the names its builds run as"""
         for platform, exename in (('linux', 'zen'), ('linux', 'zen-bin'),
