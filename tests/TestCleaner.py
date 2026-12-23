@@ -14,7 +14,6 @@ import logging
 import os
 import shutil
 import time
-import unittest
 from unittest import mock
 from xml.dom.minidom import parseString
 
@@ -560,7 +559,7 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         backends.clear()
         register_all_cleaners()
 
-    @unittest.skipUnless(IS_WINDOWS, 'prefetch is Windows only')
+    @common.skipUnlessWindows
     def test_system_prefetch_keeps_recent(self):
         """Prefetch deletes old .pf files and keeps recent ones"""
         windir = self.mkdir('windir')

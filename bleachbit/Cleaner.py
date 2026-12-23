@@ -332,7 +332,7 @@ class System(Cleaner):
                             _delete_cache_description())
             # TRANSLATORS: Name of cleaning option. 'Prefetch' is Microsoft Windows jargon.
             self.add_option('prefetch', _('Prefetch'),
-                            _delete_cache_description())
+                            _('Delete cache files last modified more than seven days ago'))
             self.add_option(
                 'recycle_bin',
                 # TRANSLATORS: Name of a cleaning option for the Windows recycle bin.
