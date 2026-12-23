@@ -10,6 +10,8 @@ Test cases for GuiUtil module.
 
 
 import os
+import shutil
+import subprocess
 import threading
 import time
 import unittest
@@ -78,6 +80,50 @@ class GUIUtilClipboardTestCase(common.BleachbitTestCase):
         logger.warning(
             "clipboard text was still not available after %.1fs", elapsed)
         return False
+
+    def test_clear_clipboard_wayland(self):
+        """Clear what another program copied while this process has no focus"""
+        if 'WAYLAND_DISPLAY' not in os.environ or not shutil.which('wl-copy'):
+            self.skipTest('requires Wayland and wl-clipboard')
+
+        def paste():
+            return subprocess.run(['wl-paste'], capture_output=True,
+                                  timeout=10, check=False).stdout
+
+        windows = Gtk.Window.list_toplevels()
+        # wl-copy leaves a process that owns the clipboard, so no pipes here
+        subprocess.run(['wl-copy', 'secret'], timeout=10, check=True)
+        self.assertIn(b'secret', paste())
+        clear_clipboard()
+        self.assertEqual(b'', paste())
+        self.assertEqual(windows, Gtk.Window.list_toplevels())
+
+    @common.skipUnlessLinux
+    def test_clear_clipboard_wayland_focus(self):
+        """Open a window only to get focus, and close it even when that fails"""
+        windows = Gtk.Window.list_toplevels()
+        with mock.patch.object(Gtk.Window, 'present') as present, \
+                mock.patch('bleachbit.GuiUtil._is_wayland', return_value=True), \
+                mock.patch('bleachbit.GuiUtil.FOCUS_TIMEOUT_SECONDS', 0.1), \
+                mock.patch('bleachbit.GuiUtil._has_focus') as has_focus:
+            has_focus.side_effect = [False, True]
+            clear_clipboard()
+            present.assert_not_called()
+
+            has_focus.side_effect = (present.called for _ in range(100))
+            clear_clipboard()
+            present.assert_called_once()
+            self.assertEqual(windows, Gtk.Window.list_toplevels())
+
+            has_focus.side_effect = [False] * 100
+            flushed = []
+            with mock.patch('bleachbit.GuiUtil.flush_gtk_events',
+                            side_effect=lambda: flushed.append(Gtk.Window.list_toplevels())), \
+                    self.assertRaisesRegex(RuntimeError, 'keyboard focus'):
+                clear_clipboard()
+            self.assertEqual(windows, Gtk.Window.list_toplevels())
+            # The window stays on the screen until events are processed again
+            self.assertEqual(windows, flushed[-1])
 
     def _copy_paths_to_windows_clipboard(self):
         """Copy test paths using the shell clipboard, like Explorer."""

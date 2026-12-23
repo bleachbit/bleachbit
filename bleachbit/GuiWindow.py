@@ -686,19 +686,30 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             elif self.refuse_if_busy():
                 # A reload or another shred started during the dialog
                 return False
-            # User confirmed.  If the preview already finished during the
-            # confirmation dialog, worker_done() removed _gui from backends.
-            # Re-create it so the real delete worker can use it.
+            # User confirmed.
             self._gui_cleaner_cleanup_pending = None
+
+        clipboard_error = None
+        # A refresh while clearing the clipboard would remove _gui
+        with self.hold_refresh():
+            if should_clear_clipboard:
+                try:
+                    clear_clipboard()
+                except Exception as e:
+                    clipboard_error = e
+
+            # If the preview already finished during the confirmation dialog, or
+            # another operation while clearing, worker_done() removed _gui from
+            # backends.  Re-create it so the real delete worker can use it.
             if '_gui' not in backends:
                 backends['_gui'] = Cleaner.create_simple_cleaner(paths)
-
-        if should_clear_clipboard:
-            clear_clipboard()
-
-        # Either confirmation was not required or user approved, so
-        # continue with deletion.
-        if not self.preview_or_run_operations(True, operations):
+            # Either confirmation was not required or user approved, so
+            # continue with deletion.
+            is_queued = self.preview_or_run_operations(True, operations)
+        if clipboard_error:
+            # Not earlier, because starting the worker empties the log
+            logger.error('Failed to clear clipboard: %s', clipboard_error)
+        if not is_queued:
             # Clearing the clipboard can dispatch events that start a worker.
             if self._worker_source is None:
                 backends.pop('_gui', None)
