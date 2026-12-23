@@ -11,6 +11,7 @@ WindowInfo class and utility functions for GUI
 import importlib.util
 import os
 import threading
+import time
 from typing import Optional
 
 from bleachbit import APP_NAME, FileUtilities, IS_MAC, IS_WINDOWS
@@ -19,6 +20,10 @@ from bleachbit.GtkShim import (
     GLib, Gdk, Gtk, gi,
     suppress_pygobject_import_warnings,
 )
+
+FOCUS_TIMEOUT_SECONDS = 5
+# Xwayland needs a moment to pass the clipboard to the desktop
+XWAYLAND_HOLD_SECONDS = 0.5
 
 
 class WindowInfo:
@@ -34,12 +39,61 @@ class WindowInfo:
         return f"WindowInfo(x={self.x}, y={self.y}, width={self.width}, height={self.height}, monitor_model={self.monitor_model})"
 
 
+def _is_wayland():
+    """Return whether GTK uses Wayland directly"""
+    return 'Wayland' in type(Gdk.Display.get_default()).__name__
+
+
+def _is_xwayland():
+    """Return whether GTK uses X11 on Wayland, as with the AppImage and sudo"""
+    display = Gdk.Display.get_default()
+    if 'X11' not in type(display).__name__:
+        return False
+    # With sudo the session variables are missing, but not these device names
+    devices = display.get_default_seat().get_slaves(Gdk.SeatCapabilities.ALL)
+    return any(device.get_name().startswith('xwayland-') for device in devices)
+
+
+def _has_focus():
+    """Return whether a window of this process has keyboard focus"""
+    return any(window.is_active() for window in Gtk.Window.list_toplevels())
+
+
+def _wait_until(condition, seconds):
+    """Process GTK events, and return whether the condition came true in time"""
+    deadline = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        flush_gtk_events()
+        time.sleep(0.01)
+    return True
+
+
 def clear_clipboard():
     """Clear the clipboard buffer"""
-    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-    clipboard.set_text(' ', 1)
-    clipboard.clear()
-    flush_gtk_events()
+    is_xwayland = _is_xwayland()
+    window = None
+    try:
+        # Wayland needs focus, which returns a moment after a dialog closes
+        if (is_xwayland or _is_wayland()) and not _wait_until(_has_focus, 0.1):
+            # Tiling desktops would make room for a resizable window
+            window = Gtk.Window(title=APP_NAME, decorated=False, resizable=False,
+                                width_request=1, height_request=1)
+            window.present()
+            if not _wait_until(_has_focus, FOCUS_TIMEOUT_SECONDS):
+                raise RuntimeError('Wayland did not give keyboard focus')
+        clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        clipboard.set_text(' ', 1)
+        if is_xwayland:
+            _wait_until(lambda: False, XWAYLAND_HOLD_SECONDS)
+        clipboard.clear()
+        flush_gtk_events()
+    finally:
+        if window:
+            window.destroy()
+            # Otherwise it stays on the screen while other cleaning goes on
+            flush_gtk_events()
     # GTK may leave the clipboard locked, so the win32api may
     # get an "access denied" error.
     if IS_WINDOWS:
