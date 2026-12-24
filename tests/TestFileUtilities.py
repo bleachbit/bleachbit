@@ -3400,6 +3400,20 @@ State=AAAA/wA...
         self.assert_is_whitelisted('/home//folder/model.bin')
         self.assertFalse(whitelisted('/home//folder2/model.bin'))
 
+    @common.skipUnlessLinux
+    def test_whitelisted_linux_double_leading_slash(self):
+        """Linux treats // as / in both keep entries and cleaner paths."""
+        base = self.mkdtemp()
+        options.set_whitelist_paths(
+            [('folder', f'/{base}/keep//'), ('file', f'{base}/other.txt')])
+        self.assertTrue(whitelisted(f'{base}/keep/sub/file'))
+        self.assertFalse(whitelisted(f'{base}/keep2/sub/file'))
+        self.assertTrue(whitelisted(f'/{base}/other.txt'))
+
+        options.set_whitelist_paths([('folder', '//')])
+        self.assertTrue(whitelisted(base))
+        self.assertFalse(whitelisted('relative/path'))
+
     @common.skipUnlessWindows
     def test_whitelisted_windows(self):
         """Test whitelisted() on Windows"""

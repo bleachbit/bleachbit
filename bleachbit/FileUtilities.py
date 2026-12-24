@@ -2037,6 +2037,9 @@ def _posix_keep_list_spelling(path):
     macOS deep scan recomposes names the file chooser returns decomposed.
     """
     path = os.path.normpath(path)
+    # normpath preserves exactly two leading slashes, but Linux treats them as one.
+    if IS_LINUX and path.startswith('//'):
+        path = path[1:]
     if IS_MAC:
         path = unicodedata.normalize('NFC', path)
     return path
