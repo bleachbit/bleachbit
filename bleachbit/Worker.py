@@ -429,12 +429,11 @@ class Worker:
             # during the cleaning or preview operation.
             line = _("Errors: %d") % self.total_errors
             self.ui.append_text("\n%s" % line, 'error')
-        if self.total_access_denied_errors > 0:
-            # TRANSLATORS: Hint shown after permission errors
-            line = _("Some files could not be accessed due to "
-                     "permission errors. If they belong to "
-                     "another user, try running BleachBit with "
-                     "administrator privileges.")
+        if self.total_access_denied_errors and not FileUtilities.is_privileged():
+            # TRANSLATORS: Items may include Windows registry entries.
+            line = _("BleachBit could not access some items. "
+                     "Close any applications using them and check permissions. "
+                     "Cleaning shared locations may require administrator privileges.")
             self.ui.append_text("\n%s" % line, 'error')
         self.ui.append_text('\n')
 

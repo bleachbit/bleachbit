@@ -370,8 +370,10 @@ class WorkerTestCase(common.BleachbitTestCase):
                 self.assertEqual(worker.total_deleted, 0)
                 self.assertExists(file)
 
-    def test_access_denied_permission_hint(self):
-        """The summary hint is shown only for permission errors from the OS"""
+    @mock.patch('bleachbit.Worker._', lambda text: text)
+    @mock.patch.object(FileUtilities, 'is_privileged')
+    def test_access_denied_permission_hint(self, is_privileged):
+        """Only suggest administrator privileges to unprivileged users."""
         eacces = os.strerror(errno.EACCES)
         cases = (
             # Permission error from the OS on POSIX
@@ -394,26 +396,24 @@ class WorkerTestCase(common.BleachbitTestCase):
             ({'errno': 'ENOTDIR', 'strerror': os.strerror(errno.ENOTDIR)},
              False),
         )
-        for attrs, expected in cases:
-            with self.subTest(**attrs):
-                astr = '<action command="permission.error" %s/>' % ' '.join(
-                    '%s="%s"' % item for item in attrs.items())
-                backends['test'] = TestCleaner.action_to_cleaner(astr)
-                ui = CLI.CliCallback()
-                ui.append_text = mock.Mock()
-                worker = Worker(ui, True, {'test': ['option1']})
-                try:
-                    with self.assertLogs('bleachbit.Worker', level='ERROR'):
-                        run = worker.run()
-                        while next(run):
-                            pass
-                finally:
-                    del backends['test']
-                shown = any('administrator privileges' in call.args[0]
-                            for call in ui.append_text.call_args_list)
-                self.assertEqual(shown, expected)
-                self.assertEqual(worker.total_access_denied_errors,
-                                 int(expected))
+        for attrs, counted in cases:
+            astr = '<action command="permission.error" %s/>' % ' '.join(
+                '%s="%s"' % item for item in attrs.items())
+            cleaner = TestCleaner.action_to_cleaner(astr)
+            for elevated in (False, True):
+                with self.subTest(elevated=elevated, **attrs):
+                    is_privileged.return_value = elevated
+                    ui = mock.Mock(spec=CLI.CliCallback)
+                    worker = Worker(ui, True, {'test': ['option1']})
+                    with mock.patch.dict(backends, test=cleaner), \
+                            self.assertLogs('bleachbit.Worker', level='ERROR'):
+                        list(worker.run())
+                    hints = sum('administrator privileges' in call.args[0]
+                                for call in ui.append_text.call_args_list)
+                    self.assertEqual(hints, int(counted and not elevated))
+                    self.assertEqual(worker.total_errors, 1)
+                    self.assertEqual(worker.total_access_denied_errors,
+                                     int(counted))
 
     def test_DoesNotExist(self):
         """Test Worker using Action.DoesNotExistAction"""
