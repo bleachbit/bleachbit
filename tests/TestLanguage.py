@@ -37,7 +37,7 @@ def skipIfMissingPo(f):
 class _ImportTimeGettext(ast.NodeVisitor):
     """Collect gettext calls that run when the module is imported"""
 
-    names = ('_', '_n_', '_p', 'ngettext')
+    names = ('_', '_n', '_p', 'ngettext')
 
     def __init__(self):
         self.lines = []
