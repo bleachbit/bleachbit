@@ -704,10 +704,15 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
             # no variable, just a name
             (r'C:\$Recycle.Bin\a', True),
             (r'C:\100%\a', True),
+            (r'C:\50%\a\60%\b', True),
+            # the % signs come from the value
+            (r'%BLEACHBIT_TEST_PERCENT%\a', True),
         )
         for folder, loaded in cases:
             with self.subTest(folder=folder), \
-                    common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''):
+                    common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''), \
+                    common.set_temporary_env('BLEACHBIT_TEST_PERCENT',
+                                             r'C:\a%work%'):
                 ini_fn = self.write_file(
                     os.path.join(self.mkdtemp(), 'winapp2.ini'),
                     text='[someapp]\nLangSecRef=3021\n'

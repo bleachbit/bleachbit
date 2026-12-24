@@ -18,7 +18,7 @@ import time
 
 import bleachbit
 from bleachbit import Cleaner, IS_WINDOWS, Windows
-from bleachbit.Action import Delete, Winreg, has_empty_var
+from bleachbit.Action import _NT_VAR_RE, Delete, Winreg, has_empty_var
 from bleachbit.CleanerML import reject_world_writable
 from bleachbit.FileUtilities import detect_encoding
 from bleachbit.Language import get_text as _
@@ -67,7 +67,6 @@ _S2O_NONALNUM = re.compile(r'[^a-z0-9]')
 _S2O_UNDERSCORES = re.compile(r'_+')
 _S2O_EDGE_UNDERSCORE = re.compile(r'(^_|_$)')
 _FNMATCH_END = re.compile(r'\\[Zz](\(\?ms\))?$')
-_UNRESOLVED_VAR = re.compile(r'%[^%\\/]+%')
 _EXCLUDEKEY_TRAILING_SEP = re.compile(r'\\\\((?:\))?)$')
 _WINAPP_VAR_SUBS = (
     (re.compile('%ProgramFiles%', re.IGNORECASE), '%ProgramW6432%'),
@@ -171,6 +170,16 @@ def winapp_expand_vars(pathname, skip_empty=False):
         if path not in expanded:
             expanded.append(path)
     return expanded
+
+
+def _has_unset_var(pathname):
+    """Whether pathname has a %name% that is not set, as $name can be a folder"""
+    for percent, _dollar in _NT_VAR_RE.findall(pathname):
+        name = percent[:-1]
+        if name and percent[-1] == '%' and os.environ.get(name) is None \
+                and '\\' not in name and '/' not in name:
+            return True
+    return False
 
 
 def detect_file(pathname):
@@ -383,8 +392,7 @@ class Winapp:
             return None  # REG exclusions are handled separately
 
         # It would match nothing, and the files it should keep be deleted
-        if has_empty_var(parts[1]) or _UNRESOLVED_VAR.search(
-                os.path.expandvars(parts[1])):
+        if has_empty_var(parts[1]) or _has_unset_var(parts[1]):
             raise ValueError(
                 f'unresolved variable in ExcludeKey: {excludekey!r}')
 
