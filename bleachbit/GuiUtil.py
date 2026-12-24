@@ -50,8 +50,11 @@ def _is_xwayland():
     if 'X11' not in type(display).__name__:
         return False
     # With sudo the session variables are missing, but not these device names
-    devices = display.get_default_seat().get_slaves(Gdk.SeatCapabilities.ALL)
-    return any(device.get_name().startswith('xwayland-') for device in devices)
+    seat = display.get_default_seat()
+    if seat is None:
+        return False
+    devices = seat.get_slaves(Gdk.SeatCapabilities.ALL)
+    return any((device.get_name() or '').startswith('xwayland-') for device in devices)
 
 
 def _has_focus():
@@ -62,12 +65,14 @@ def _has_focus():
 def _wait_until(condition, seconds):
     """Process GTK events, and return whether the condition came true in time"""
     deadline = time.monotonic() + seconds
-    while not condition():
-        if time.monotonic() > deadline:
-            return False
+    while True:
+        # GTK may still report a window as active until it handles focus loss.
         flush_gtk_events()
+        if condition():
+            return True
+        if time.monotonic() >= deadline:
+            return False
         time.sleep(0.01)
-    return True
 
 
 def clear_clipboard():

@@ -99,6 +99,52 @@ class GUIUtilClipboardTestCase(common.BleachbitTestCase):
         self.assertEqual(windows, Gtk.Window.list_toplevels())
 
     @common.skipUnlessLinux
+    def test_clear_clipboard_pending_focus_loss(self):
+        """Dispatch a pending focus loss before trusting the active window."""
+        with mock.patch('bleachbit.GuiUtil._is_wayland', return_value=True), \
+                mock.patch('bleachbit.GuiUtil.flush_gtk_events') as flush, \
+                mock.patch.object(Gtk.Window, 'present') as present, \
+                mock.patch('bleachbit.GuiUtil._has_focus',
+                           side_effect=lambda: not flush.called or present.called), \
+                mock.patch.object(Gtk.Clipboard, 'get') as clipboard:
+            clear_clipboard()
+
+        present.assert_called_once()
+        clipboard.return_value.clear.assert_called_once()
+
+    @common.skipUnlessLinux
+    def test_clear_clipboard_xwayland(self):
+        """Keep the blank selection long enough for Xwayland to relay it."""
+        from bleachbit import GuiUtil
+
+        class X11Display:
+            get_default_seat = mock.Mock()
+
+        display = X11Display()
+        seat = mock.Mock()
+        unnamed = mock.Mock()
+        unnamed.get_name.return_value = None
+        keyboard = mock.Mock()
+        keyboard.get_name.return_value = 'xwayland-keyboard:16'
+        clipboard = mock.Mock()
+        with mock.patch.object(Gdk.Display, 'get_default', return_value=display), \
+                mock.patch.object(Gtk.Clipboard, 'get', return_value=clipboard), \
+                mock.patch.object(GuiUtil, '_wait_until', clipboard.wait):
+            display.get_default_seat.return_value = None
+            clear_clipboard()
+            clipboard.wait.assert_not_called()
+            clipboard.reset_mock()
+
+            display.get_default_seat.return_value = seat
+            seat.get_slaves.return_value = [unnamed, keyboard]
+            clear_clipboard()
+
+        clipboard.assert_has_calls([
+            mock.call.set_text(' ', 1),
+            mock.call.wait(mock.ANY, GuiUtil.XWAYLAND_HOLD_SECONDS),
+            mock.call.clear()])
+
+    @common.skipUnlessLinux
     def test_clear_clipboard_wayland_focus(self):
         """Open a window only to get focus, and close it even when that fails"""
         windows = Gtk.Window.list_toplevels()
