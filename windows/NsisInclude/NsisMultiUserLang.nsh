@@ -1082,7 +1082,7 @@ Version: 2023-02-223
 !ifdef LANG_HEBREW
 	LangString ALREADY_INSTALLED ${LANG_HEBREW} "${prodname} כבר מותקן.$\r$\nלחיצה על ‚אישור’ תסיר את הגרסה הישנה לפני השדרוג, לחלופין, לחיצה על ‚ביטול’ תבטל את השדרוג."
 	LangString BLEACHBIT_MUI_FINISHPAGE_LINK ${LANG_HEBREW} "ביקור באתר ${prodname}"
-	LangString BLEACHBIT_RUNNING ${LANG_HEBREW} "${prodname} is running.$\r$\nClose it and click 'Retry' to continue, or click 'Cancel' to abort the installation."
+	LangString BLEACHBIT_RUNNING ${LANG_HEBREW} "‏${prodname} פועל.$\r$\nיש לסגור אותו וללחוץ על ‚ניסיון חוזר’ כדי להמשיך, או על ‚ביטול’ כדי לבטל את ההתקנה."
 	LangString INSTALLER_CAPTION ${LANG_HEBREW} "התקנת ${prodname} ${VERSION}"
 	LangString MULTIPRINT1 ${LANG_HEBREW} "השלב הבא הוא בניית מטמון הגופנים, שבמהלכו עלול להופיע חלון מסוף שחור."
 	LangString MULTIPRINT2 ${LANG_HEBREW} "זה בדרך כלל מסתיים תוך דקה, אבל לפעמים זה יכול לקחת גם עד עשר דקות."
