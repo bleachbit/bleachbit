@@ -113,9 +113,9 @@ def preview_or_clean(operations, really_clean, quiet=False):
     """Preview deletes and other changes, and return False on failure"""
     cb = CliCallback(quiet)
     try:
-        worker = Worker.Worker(cb, really_clean, operations).run()
+        worker = Worker.Worker(cb, really_clean, operations)
         with _interrupt_on_termination():
-            for ret in worker:
+            for ret in worker.run():
                 if not ret:
                     break
     except BrokenPipeError:
@@ -125,7 +125,8 @@ def preview_or_clean(operations, really_clean, quiet=False):
     except Exception:
         logger.exception('Failed to clean')
         return False
-    return True
+    # The worker counts individual failures and continues with the next item.
+    return worker.total_errors == 0
 
 
 def args_to_operations_list(preset, all_but_warning):

@@ -27,6 +27,7 @@ from tests.common import pytest
 
 # first party imports
 import bleachbit
+from bleachbit.Cleaner import create_simple_cleaner
 from bleachbit.CLI import (
     CliCallback,
     args_to_operations,
@@ -37,6 +38,7 @@ from bleachbit.CLI import (
     process_cmd_line)
 from bleachbit.General import get_executable, run_external
 from bleachbit.GtkShim import gtk_may_be_available
+from bleachbit.Language import get_text as _
 from bleachbit import FileUtilities, Options, IS_WINDOWS, IS_POSIX
 
 RUN_EXTERNAL_TIMEOUT = 30
@@ -532,13 +534,22 @@ class CLITestCase(common.BleachbitTestCase):
                 self.assertEqual(cm.exception.code, 1)
         mock_wipe_path.assert_not_called()
 
-    def test_process_cmd_line_preview_failed(self):
-        """Unit test for process_cmd_line() --preview when the run fails"""
-        with patch('bleachbit.CLI.preview_or_clean', return_value=False):
-            with patch('sys.argv', ['bleachbit', '--preview', 'system.tmp']):
-                with self.assertRaises(SystemExit) as cm:
-                    process_cmd_line()
-                self.assertEqual(cm.exception.code, 1)
+    def test_process_cmd_line_worker_error(self):
+        """A missing file counts as a failure even when the worker finishes."""
+        missing = os.path.join(self.tempdir, 'does-not-exist')
+        cleaner = create_simple_cleaner([missing])
+        with patch.dict('bleachbit.CLI.backends', {'test': cleaner}, clear=True), \
+                patch('bleachbit.CLI.register_cleaners', return_value=()):
+            for option in ('--preview', '--clean', '--shred'):
+                target = missing if option == '--shred' else 'test.files'
+                with self.subTest(option=option), \
+                        patch('sys.argv', ['bleachbit', option, target]), \
+                        patch('sys.stdout', new_callable=io.StringIO) as stdout, \
+                        self.assertLogs('bleachbit.Worker', level='ERROR'):
+                    with self.assertRaises(SystemExit) as cm:
+                        process_cmd_line()
+                    self.assertIn(_('Errors: %d') % 1, stdout.getvalue())
+                    self.assertEqual(cm.exception.code, 1)
 
     def test_preview_or_clean_status(self):
         """preview_or_clean() returns False when the run fails"""
@@ -550,6 +561,7 @@ class CLITestCase(common.BleachbitTestCase):
             raise KeyError('test')
 
         with patch('bleachbit.Worker.Worker') as mock_worker:
+            mock_worker.return_value.total_errors = 0
             mock_worker.return_value.run.side_effect = fake_run
             self.assertTrue(preview_or_clean(
                 {'test': ['option1']}, False, quiet=True))
