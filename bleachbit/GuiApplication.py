@@ -380,8 +380,18 @@ class Bleachbit(Gtk.Application):
                 else:
                     bleachbit.Options.init_configuration()
             except Exception:
+                # Do not write the old settings while the dialog is open
+                # or when the application exits.
+                options.cancel_pending_flush()
                 logger.exception(
                     'Could not rebuild configuration after shredding settings')
+                try:
+                    GuiBasic.message_dialog(
+                        self._window,
+                        _("BleachBit could not reset its settings. "
+                          "Some personal settings may remain on disk."))
+                except Exception:
+                    logger.exception('Could not show the settings reset error')
         else:
             # Flush any pending preference changes immediately instead of
             # relying on the delayed background timer (FLUSH_DELAY_SECS),

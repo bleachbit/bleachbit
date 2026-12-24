@@ -829,13 +829,33 @@ class GUITestCase(common.BleachbitTestCase):
             self.assertNotIn('_gui', backends)
 
     def test_shred_quit_destroys_window_when_config_rebuild_fails(self):
-        """An error rebuilding settings after shredding must not prevent quit"""
-        with mock.patch('bleachbit.Options.init_configuration',
-                        side_effect=PermissionError('configuration path refused')), \
-                mock.patch.object(self.get_window(), 'destroy') as destroy, \
-                self.assertLogs('bleachbit.GUI', level='ERROR'):
+        """Warn before quitting without saving the old settings again"""
+        gui = self.get_window()
+        for dialog_error in (None, RuntimeError('dialog failed')):
+            with self.subTest(dialog_error=dialog_error), \
+                    mock.patch('bleachbit.Options.init_configuration',
+                               side_effect=PermissionError('configuration path refused')), \
+                    mock.patch('bleachbit.GuiBasic.message_dialog',
+                               side_effect=dialog_error) as dialog, \
+                    mock.patch.object(gui, 'destroy') as destroy, \
+                    self.assertLogs('bleachbit.GUI', level='ERROR'):
+                options.toggle('expert_mode')
+                self.assertTrue(options._dirty)
+                self.app.quit(init_configuration=True)
+
+                self.assertFalse(options._dirty)
+                self.assertIsNone(options._flush_timer)
+                dialog.assert_called_once_with(gui, mock.ANY)
+                destroy.assert_called_once_with()
+
+    def test_shred_quit_rebuilds_without_warning(self):
+        """A successful reset needs no acknowledgment"""
+        with mock.patch('bleachbit.GuiBasic.message_dialog') as dialog, \
+                mock.patch.object(self.get_window(), 'destroy') as destroy:
             self.app.quit(init_configuration=True)
 
+        self.assertExists(bleachbit.options_file)
+        dialog.assert_not_called()
         destroy.assert_called_once_with()
 
     @common.skipIfWindows
