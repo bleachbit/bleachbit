@@ -75,6 +75,8 @@ class Worker:
         self.total_bytes = 0
         self.total_deleted = 0
         self.total_errors = 0
+        # Permission errors from the OS, used for a hint in the summary
+        self.total_access_denied_errors = 0
         self.total_special = 0  # special operations
         self.yield_time = None
         self.is_aborted = False
@@ -151,20 +153,31 @@ class Worker:
                 # EACCES means access denied; ELOOP and ENOTDIR also occur when
                 # O_NOFOLLOW refuses a symlink swapped in for a file or dir.
                 # Do not show traceback.
+                # The Windows cases below wrap an OS PermissionError.
                 if e.strerror == "Access denied in delete_locked_file()":
                     # This comes from Windows.delete_locked_file()
                     logger.error(
                         _("Access denied when flagging file for later delete: %s"), e.filename)
+                    self.total_access_denied_errors += 1
                 elif e.strerror == "Access denied in delete_registry_value()":
                     # This comes from Windows.delete_registry_value()
                     logger.error(
                         _("Access denied when deleting registry value: %s"), e.filename)
+                    self.total_access_denied_errors += 1
                 elif e.strerror == "Access denied in delete_registry_key()":
                     # This comes from Windows.delete_registry_key()
                     logger.error(
                         _("Access denied when deleting registry key: %s"), e.filename)
+                    self.total_access_denied_errors += 1
                 else:
                     logger.error(_("Access denied: %s"), e.filename)
+                    # Count only a permission error from the OS, not a
+                    # refusal raised by BleachBit (for example, a link).
+                    # The OS error has winerror 5 on Windows.
+                    if (e.errno == errno.EACCES
+                            and (e.strerror == os.strerror(errno.EACCES)
+                                 or getattr(e, 'winerror', None) == 5)):
+                        self.total_access_denied_errors += 1
             elif (e.__class__.__module__ == 'sqlite3'
                   and e.__class__.__name__ == 'OperationalError'
                   and str(e).startswith('database is locked')):
@@ -415,6 +428,13 @@ class Worker:
             # TRANSLATORS: %d is the count of errors that occurred
             # during the cleaning or preview operation.
             line = _("Errors: %d") % self.total_errors
+            self.ui.append_text("\n%s" % line, 'error')
+        if self.total_access_denied_errors > 0:
+            # TRANSLATORS: Hint shown after permission errors
+            line = _("Some files could not be accessed due to "
+                     "permission errors. If they belong to "
+                     "another user, try running BleachBit with "
+                     "administrator privileges.")
             self.ui.append_text("\n%s" % line, 'error')
         self.ui.append_text('\n')
 
