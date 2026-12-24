@@ -68,6 +68,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
     _restore_size_retried = False
     _maximize_deadline = 0.0
     _refresh_holds = 0
+    _clearing_clipboard = False
     _worker_run = None
     _worker_source = None
     # Text appended during a worker step, inserted when the step ends
@@ -660,25 +661,18 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         if options.read_error and (
                 not self._resolve_settings_read_error() or self.refuse_if_busy()):
             return False
-        # create a temporary cleaner object
-        backends['_gui'] = Cleaner.create_simple_cleaner(paths)
-
+        cleaner = Cleaner.create_simple_cleaner(paths)
         operations = {'_gui': ['files']}
 
-        # If no confirmation is requested, skip the preview.
         if self._delete_confirmation_required():
+            backends['_gui'] = cleaner
             if not self.preview_or_run_operations(False, operations):
                 backends.pop('_gui', None)
                 return False
             preview = self.worker
-            # Set the pending flag before the confirmation dialog because
-            # the dialog runs a nested GTK main loop in which the preview
-            # worker may finish and call worker_done().  If the flag is set
-            # by then, worker_done() removes _gui from backends.  Otherwise
-            # it is removed here or when the preview finishes.
-            self._gui_cleaner_cleanup_pending = self.worker
+            # The preview may finish inside the confirmation dialog.
+            self._gui_cleaner_cleanup_pending = preview
             if not self._confirm_delete(False, shred_settings):
-                # User dis-confirmed the deletion.
                 return False
             if self.worker is preview and self._worker_source is not None:
                 # It would write to the delete log and call worker_done()
@@ -686,31 +680,26 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             elif self.refuse_if_busy():
                 # A reload or another shred started during the dialog
                 return False
-            # User confirmed.
             self._gui_cleaner_cleanup_pending = None
 
         clipboard_error = None
-        # A refresh while clearing the clipboard would remove _gui
         with self.hold_refresh():
             if should_clear_clipboard:
+                # GTK can dispatch other operations while waiting for focus.
+                self._clearing_clipboard = True
                 try:
                     clear_clipboard()
                 except Exception as e:
                     clipboard_error = e
+                finally:
+                    self._clearing_clipboard = False
 
-            # If the preview already finished during the confirmation dialog, or
-            # another operation while clearing, worker_done() removed _gui from
-            # backends.  Re-create it so the real delete worker can use it.
-            if '_gui' not in backends:
-                backends['_gui'] = Cleaner.create_simple_cleaner(paths)
-            # Either confirmation was not required or user approved, so
-            # continue with deletion.
+            backends['_gui'] = cleaner
             is_queued = self.preview_or_run_operations(True, operations)
         if clipboard_error:
-            # Not earlier, because starting the worker empties the log
+            # Starting the worker empties the log.
             logger.error('Failed to clear clipboard: %s', clipboard_error)
         if not is_queued:
-            # Clearing the clipboard can dispatch events that start a worker.
             if self._worker_source is None:
                 backends.pop('_gui', None)
             return False
@@ -853,7 +842,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         set_sensitive() leaves the window itself sensitive, so ask the button.
         """
-        return self.run_button.get_sensitive()
+        return not self._clearing_clipboard and self.run_button.get_sensitive()
 
     def refuse_if_busy(self):
         """Tell the user and return True if an operation is running
@@ -919,7 +908,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         """Queue a preview or deletion worker, returning whether it was queued"""
 
         assert isinstance(really_delete, bool)
-        if self._worker_source is not None:
+        if self._worker_source is not None or self._clearing_clipboard:
             self.refuse_if_busy()
             return False
         from bleachbit import Worker

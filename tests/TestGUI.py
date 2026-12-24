@@ -1316,6 +1316,7 @@ class GUITestCase(common.BleachbitTestCase):
             gui.shred_paths([test_file], should_clear_clipboard=True)
 
         self.assertIn('no focus', logs.output[-1])
+        self.assertFalse(gui.refuse_if_busy())
         self.assertNotIn('_gui', backends)
         self.assertExists(test_file)
 
@@ -1336,37 +1337,36 @@ class GUITestCase(common.BleachbitTestCase):
         self.assertNotExists(test_file)
         refresh_rows.assert_called_once_with()
 
-    def test_shred_paths_another_shred_while_clearing_clipboard(self):
-        """Another shred stops this one only while it is running"""
-        test_file = os.path.join(self.tempdir, 'shred-me-via-clipboard')
-        other_file = os.path.join(self.tempdir, 'shred-me-meanwhile')
+    def test_shred_paths_refuses_operations_while_clearing_clipboard(self):
+        """A confirmed clipboard shred keeps its place while GTK dispatches events."""
+        test_file = self.write_file('shred-me-via-clipboard')
+        other_file = self.write_file('keep-me')
         gui = self.get_window()
         self.refresh_gui()
+        options.set('delete_confirmation', True)
+
+        def confirm(*_args):
+            # The preview finishes while the confirmation dialog is open.
+            self.refresh_gui()
+            return True
 
         def start_other():
             gui.shred_paths([other_file])
+            gui.preview_or_run_operations(False, {'system': ['clipboard']})
 
-        def finish_other():
-            start_other()
+        with mock.patch('bleachbit.GuiWindow.clear_clipboard',
+                        side_effect=start_other), \
+                mock.patch.object(gui, '_confirm_delete', side_effect=confirm) as dialog, \
+                mock.patch.object(gui, 'show_infobar') as show_infobar:
+            gui.shred_paths([test_file], should_clear_clipboard=True)
             self.refresh_gui()
 
-        for shred_other, is_refused in ((finish_other, False),
-                                        (start_other, True)):
-            self.write_file(test_file)
-            self.write_file(other_file)
-            with self.subTest(is_refused=is_refused), \
-                    mock.patch('bleachbit.GuiWindow.clear_clipboard',
-                               side_effect=shred_other), \
-                    mock.patch.object(gui, '_delete_confirmation_required',
-                                      return_value=False), \
-                    mock.patch.object(gui, 'show_infobar') as show_infobar:
-                gui.shred_paths([test_file], should_clear_clipboard=True)
-                self.refresh_gui()
-
-                self.assertNotExists(other_file)
-                self.assertEqual(is_refused, os.path.exists(test_file))
-                self.assertEqual(is_refused, show_infobar.called)
-                self.assertNotIn('_gui', backends)
+        self.assertNotExists(test_file)
+        self.assertExists(other_file)
+        dialog.assert_called_once()
+        self.assertEqual(2, show_infobar.call_count)
+        self.assertNotIn('_gui', backends)
+        self.assertFalse(gui.refuse_if_busy())
 
     # Other xdist workers can take the X11 CLIPBOARD owner away mid-test
     @pytest.mark.no_xdist
