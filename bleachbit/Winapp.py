@@ -18,7 +18,7 @@ import time
 
 import bleachbit
 from bleachbit import Cleaner, IS_WINDOWS, Windows
-from bleachbit.Action import Delete, Winreg
+from bleachbit.Action import _NT_VAR_RE, Delete, Winreg, has_empty_var
 from bleachbit.CleanerML import reject_world_writable
 from bleachbit.FileUtilities import detect_encoding
 from bleachbit.Language import get_text as _
@@ -147,27 +147,44 @@ def detectos(required_ver, mock=False):
     return True
 
 
-def winapp_expand_vars(pathname):
+def winapp_expand_vars(pathname, skip_empty=False):
     """Expand environment variables using special Winapp2.ini rules
 
-    Returns the list of candidate paths to try, which is one or two long.
+    Returns the list of candidate paths to try, at most two long. With
+    skip_empty, a candidate that uses an empty variable is left out.
     """
-    # This is the regular expansion
-    expand1 = os.path.expandvars(pathname)
+    candidates = [pathname]
     # Winapp2.ini expands %ProgramFiles% to %ProgramW6432%, etc.
     for pattern, sub_repl in _WINAPP_VAR_SUBS:
         if pattern.match(pathname):
-            expand2 = os.path.expandvars(pattern.sub(sub_repl, pathname))
-            # A 64-bit process sees the same directory through both
-            if expand2 != expand1:
-                return [expand1, expand2]
+            candidates.append(pattern.sub(sub_repl, pathname))
             break
-    return [expand1]
+    expanded = []
+    for candidate in candidates:
+        if skip_empty and has_empty_var(candidate):
+            logger.debug('Skipping path with an empty variable: %s',
+                         candidate)
+            continue
+        path = os.path.expandvars(candidate)
+        # A 64-bit process sees the same directory through both
+        if path not in expanded:
+            expanded.append(path)
+    return expanded
+
+
+def _has_unset_var(pathname):
+    """Whether pathname has a %name% that is not set, as $name can be a folder"""
+    for percent, _dollar in _NT_VAR_RE.findall(pathname):
+        name = percent[:-1]
+        if name and percent[-1] == '%' and os.environ.get(name) is None \
+                and '\\' not in name and '/' not in name:
+            return True
+    return False
 
 
 def detect_file(pathname):
     """Check whether a path exists for DetectFile#="""
-    for expanded in winapp_expand_vars(pathname):
+    for expanded in winapp_expand_vars(pathname, skip_empty=True):
         for _i in glob.iglob(expanded):
             return True
     return False
@@ -374,6 +391,11 @@ class Winapp:
         if parts[0] == 'REG':
             return None  # REG exclusions are handled separately
 
+        # It would match nothing, and the files it should keep be deleted
+        if has_empty_var(parts[1]) or _has_unset_var(parts[1]):
+            raise ValueError(
+                f'unresolved variable in ExcludeKey: {excludekey!r}')
+
         # the last part contains the filename(s)
         files = None
         files_regex = ''
@@ -454,6 +476,19 @@ class Winapp:
         # check whether the section is active (i.e., whether it will be shown)
         if not self.detect(section):
             return
+        # langsecref_num is 3021, games, etc.
+        langsecref_num = self._langsecref(section)
+        if langsecref_num is None:
+            logger.error(
+                'neither option LangSecRef nor Section found in section %s', section)
+            return
+        # find the BleachBit internal cleaner ID
+        lid = self.section_to_cleanerid(langsecref_num)
+        option_id = self.option_ids[(lid, section)]
+        option_name = section.replace('*', '').strip()
+        # Before the ExcludeKeys: if one fails, the option still keeps
+        # load_cleaners() from using the system file's section instead
+        self.cleaners[lid].add_option(option_id, option_name, '')
         # excludekeys ignores a file, path, or registry key
         # FILE/PATH exclusions use regex patterns for file matching
         # REG exclusions are handled separately as registry key patterns
@@ -472,17 +507,6 @@ class Winapp:
                         reg_excludekeys.append(parts[1].rstrip('\\'))
                 else:
                     file_excludekeys.append(nwholeregex)
-        # langsecref_num is 3021, games, etc.
-        langsecref_num = self._langsecref(section)
-        if langsecref_num is None:
-            logger.error(
-                'neither option LangSecRef nor Section found in section %s', section)
-            return
-        # find the BleachBit internal cleaner ID
-        lid = self.section_to_cleanerid(langsecref_num)
-        option_id = self.option_ids[(lid, section)]
-        option_name = section.replace('*', '').strip()
-        self.cleaners[lid].add_option(option_id, option_name, '')
         for option in section_options:
             if (
                 option
@@ -561,7 +585,10 @@ class Winapp:
         Section is [Application Name] and option is the FileKey#"""
         elements = self.parser.get(
             ini_section, ini_option).strip().split('|')
-        dirnames = winapp_expand_vars(elements.pop(0))
+        # Expanded here, so Action can no longer see an empty variable
+        dirnames = winapp_expand_vars(elements.pop(0), skip_empty=True)
+        # An empty folder would become the root below
+        dirnames = [dirname for dirname in dirnames if dirname]
         filenames = ""
         if elements:
             filenames = elements.pop(0)
@@ -659,11 +686,13 @@ def load_cleaners(cb_progress=_noop_progress):
             logger.exception(
                 "Error reading winapp2.ini cleaner '%s'", pathname)
         else:
-            for cleaner in inicleaner.get_cleaners():
-                if cleaner.id in loaded:
-                    # The personal file comes first, so its entries win
-                    _merge_cleaner(loaded[cleaner.id], cleaner)
+            for cleaner_id, cleaner in inicleaner.cleaners.items():
+                # The personal file comes first, so its entries win,
+                # even the ones left without actions
+                if cleaner_id in loaded:
+                    _merge_cleaner(loaded[cleaner_id], cleaner)
                 else:
-                    loaded[cleaner.id] = cleaner
-                    Cleaner.backends[cleaner.id] = cleaner
+                    loaded[cleaner_id] = cleaner
+                if loaded[cleaner_id].is_usable():
+                    Cleaner.backends[cleaner_id] = loaded[cleaner_id]
         yield True

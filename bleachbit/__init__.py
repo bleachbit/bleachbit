@@ -209,9 +209,13 @@ def _home_dir():
     home = os.getenv('HOME')
     if home:
         return home
-    # expanduser() falls back to a lookup in passwd database.
-    home = os.path.expanduser('~')
-    if home != '~':
+    # Not expanduser(), which turns an empty HOME into /
+    import pwd
+    try:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        home = ''
+    if home:
         return home
     # A shared /tmp is no home: anyone could have planted the config
     # there, so a failed mkdtemp() propagates instead of falling back.

@@ -20,7 +20,7 @@ import xml.etree.ElementTree
 # local import
 import bleachbit
 from bleachbit import IS_POSIX, IS_WINDOWS
-from bleachbit.Action import ActionProvider
+from bleachbit.Action import ActionProvider, has_empty_home, has_empty_var
 from bleachbit.FileUtilities import (
     expand_glob_join, listdir, open_for_overwrite)
 from bleachbit.General import boolstr_to_bool
@@ -360,6 +360,12 @@ class CleanerML:
             value_str = _gettext_etree(value_element)
             search_type = value_element.attrib.get('search', '')
             if search_type == 'glob':
+                # Expanded here, so Action can no longer see an empty variable
+                if has_empty_var(value_str) or has_empty_home(
+                        os.path.expandvars(value_str)):
+                    logger.debug('Skipping path with an empty variable: %s',
+                                 value_str)
+                    continue
                 # Drop the trailing separator, or '$$var$$/x' becomes 'dir//x'
                 value_list = [os.path.normpath(value)
                               for value in expand_glob_join(value_str, '')]
@@ -374,6 +380,8 @@ class CleanerML:
                 value_list = [value_list, ]
             else:
                 value_list = [value_str, ]
+            # An empty value, like an empty registry value, turns $$var$$/x into /x
+            value_list = [value for value in value_list if value]
             if var_name in self.vars:
                 # append
                 self.vars[var_name] = value_list + self.vars[var_name]
