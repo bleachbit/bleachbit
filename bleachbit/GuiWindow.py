@@ -11,6 +11,7 @@ import os
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 
 import bleachbit
 from bleachbit import APP_NAME, Cleaner, FileUtilities, GuiBasic, Language, SystemInformation, appicon_path, windows10_theme_path, IS_MAC, IS_WINDOWS
@@ -1502,20 +1503,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         return hbar
 
     def _reload_app_menu(self, app_menu_path=None):
-        """(Re)load app-menu.ui into self.menu_button.
-
-        Gtk.Builder translates the .ui file's own translatable strings
-        via the C locale set by locale.setlocale() (see the comment in
-        Language.setup_translation()), baked in at load time -- unlike
-        the rest of the headerbar, which re-reads its labels through
-        Python's own gettext calls on every call to
-        update_headerbar_labels() and so picks up a later language
-        change immediately, a Gtk.Builder-loaded menu stays frozen in
-        whatever language was active the one time it was originally
-        loaded unless it is explicitly reloaded like this.
-        """
-        # Keyed on setup_translation() runs rather than the language code:
-        # a rerun with the same code can still change the C locale.
+        """Rebuild the application menu once per translation change."""
         generation = Language.translation_generation
         if generation == self._app_menu_generation:
             return
@@ -1523,8 +1511,15 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             app_menu_path = bleachbit.get_share_path('app-menu.ui')
         if not app_menu_path:
             return
+        # Gtk.Builder ignores LANGUAGE in the C locale, which is the
+        # fallback when the selected locale is missing. Use the same
+        # catalog as the header bar and let ElementTree escape the text.
+        root = ET.parse(app_menu_path).getroot()
+        for label in root.iterfind(".//attribute[@name='label'][@translatable='yes']"):
+            label.text = _(label.text)
+            del label.attrib['translatable']
         builder = Gtk.Builder()
-        builder.add_from_file(app_menu_path)
+        builder.add_from_string(ET.tostring(root, encoding='unicode'))
         self.menu_button.set_menu_model(builder.get_object('app-menu'))
         self._app_menu_generation = generation
 
