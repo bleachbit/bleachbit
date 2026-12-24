@@ -237,6 +237,13 @@ class WinappTestCase(common.BleachbitTestCase):
                 self.assertEqual(expected, winapp_expand_vars(
                     r'%ProgramFiles%\Foo', skip_empty=True))
 
+    def test_detect_file_empty_var(self):
+        """A DetectFile with an empty variable detects nothing"""
+        with common.set_temporary_env('BLEACHBIT_TEST_EMPTY', ''):
+            self.assertTrue(detect_file(self.tempdir))
+            self.assertFalse(
+                detect_file('${BLEACHBIT_TEST_EMPTY}' + self.tempdir))
+
     @common.skipUnlessWindows
     def test_detect_file(self):
         """Test detect_file function"""

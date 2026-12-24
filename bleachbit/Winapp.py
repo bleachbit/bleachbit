@@ -175,7 +175,7 @@ def winapp_expand_vars(pathname, skip_empty=False):
 
 def detect_file(pathname):
     """Check whether a path exists for DetectFile#="""
-    for expanded in winapp_expand_vars(pathname):
+    for expanded in winapp_expand_vars(pathname, skip_empty=True):
         for _i in glob.iglob(expanded):
             return True
     return False
