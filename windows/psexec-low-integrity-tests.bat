@@ -43,6 +43,7 @@ REM -u keeps stdout in order with stderr when both are redirected to the log
     tests.TestWorker.WorkerTestCase.test_RuntimeError ^
     tests.TestWorker.WorkerTestCase.test_Truncate ^
     tests.TestWindows.WindowsTestCase.test_run_net_service_command_not_admin ^
+    tests.TestWindows.WindowsTestCase.test_claim_instance_refused_unelevated ^
     tests.TestWindows.WindowsTestCase.test_delete_updates ^
     tests.TestWindows.WindowsTestCase.test_delete_parent_lock_needed ^
     tests.TestWindows.WindowsTestCase.test_delete_with_parent_lock_reuses_handle ^

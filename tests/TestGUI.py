@@ -50,7 +50,8 @@ class GUITestCase(common.BleachbitTestCase):
     @classmethod
     def setUpClass(cls):
         from bleachbit.GuiApplication import Bleachbit
-        cls.app = Bleachbit(auto_exit=False, uac=False)
+        with common.no_instance_handover():
+            cls.app = Bleachbit(auto_exit=False, uac=False)
         cls._lang_env = common.set_temporary_env('LANGUAGE', 'en')
         cls._lang_env.__enter__()
         # reminder: the set up in the parent class creates a clean
@@ -941,12 +942,81 @@ class GUITestCase(common.BleachbitTestCase):
         from bleachbit.GuiApplication import Bleachbit
         with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
                         return_value=True), \
-                mock.patch.dict(os.environ, {}, clear=False):
+                mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch('bleachbit.Windows.hand_over_to_elevated_instance',
+                           return_value=False):
             os.environ.pop('DBUS_SESSION_BUS_ADDRESS', None)
             app = Bleachbit(uac=False)
             self.assertTrue(app.get_flags() & Gio.ApplicationFlags.NON_UNIQUE)
             self.assertEqual(os.environ.get('DBUS_SESSION_BUS_ADDRESS'),
                              'disabled:')
+
+    @common.skipUnlessWindows
+    def test_main_window_marked(self):
+        """Later launches can hand over to the main window"""
+        from bleachbit import Windows
+        hwnd = Windows._get_window_handle(self.get_window())
+        self.assertTrue(hwnd)
+        self.assertTrue(Windows._window_prop_api().GetPropW(
+            hwnd, Windows.INSTANCE_PROP))
+
+    @common.skipUnlessWindows
+    def test_elevated_instance_activates_running_one(self):
+        """A second elevated instance exits once the first one has focus"""
+        from bleachbit.GuiApplication import Bleachbit
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                        return_value=True), \
+                mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch('bleachbit.Windows.hand_over_to_elevated_instance',
+                           return_value=True) as hand_over:
+            os.environ.pop('PYTEST_XDIST_WORKER', None)
+            with self.assertRaises(SystemExit) as cm:
+                Bleachbit(uac=False)
+            self.assertEqual(cm.exception.code, 0)
+
+            # A fontconfig restart claims too
+            os.environ['BLEACHBIT_APP_INSTANCE_SUFFIX'] = 'Restart1'
+            with self.assertRaises(SystemExit):
+                Bleachbit(uac=False)
+
+            hand_over.reset_mock()
+            Bleachbit(uac=False, shred_paths=['x'])
+            Bleachbit(uac=False, auto_exit=True)
+            os.environ['PYTEST_XDIST_WORKER'] = 'gw0'
+            Bleachbit(uac=False)
+            os.environ.pop('PYTEST_XDIST_WORKER')
+            hand_over.assert_not_called()
+
+            hand_over.return_value = False
+            Bleachbit(uac=False)
+            hand_over.assert_called_once_with()
+
+    @common.skipUnlessWindows
+    def test_restart_unmarks_window(self):
+        """A fontconfig restart unmarks the window until the replacement runs"""
+        from bleachbit import Windows
+        for started in (True, False):
+            calls = mock.Mock()
+            with mock.patch('bleachbit.General.run_external_nowait',
+                            return_value=started) as run, \
+                    mock.patch.object(options, 'set'), \
+                    mock.patch.object(self.app, 'quit') as quit_app, \
+                    mock.patch.object(Windows, 'unmark_instance_window',
+                                      return_value=True) as unmark, \
+                    mock.patch.object(Windows, 'mark_instance_window') as mark:
+                calls.attach_mock(unmark, 'unmark')
+                calls.attach_mock(run, 'run')
+                self.app._restart_with_fontconfig_backend()
+            self.assertEqual([c[0] for c in calls.mock_calls],
+                             ['unmark', 'run'])
+            unmark.assert_called_once_with(self.app._window)
+            self.assertTrue(
+                run.call_args.kwargs['env']['BLEACHBIT_APP_INSTANCE_SUFFIX'])
+            self.assertEqual(quit_app.called, started)
+            if started:
+                mark.assert_not_called()
+            else:
+                mark.assert_called_once_with(self.app._window)
 
     def test_shred_paths_cancel_cleans_temporary_backend(self):
         """Test that shred_paths with cancel cleans up the temporary backend"""
