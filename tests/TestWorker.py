@@ -10,6 +10,7 @@ Test case for module Worker
 """
 
 import errno
+import json
 import os
 import sqlite3
 import tempfile
@@ -22,6 +23,7 @@ import bleachbit
 from bleachbit import CLI, Command, FileUtilities
 from bleachbit.Action import ActionProvider
 from bleachbit.Cleaner import backends
+from bleachbit.Constant import clean_file_label
 from bleachbit.Process import process_cache
 from bleachbit.Worker import Worker, format_minutes_remaining
 
@@ -488,6 +490,78 @@ class WorkerTestCase(common.BleachbitTestCase):
             Worker(CLI.CliCallback(), False, {'test': ['option1']})
             with self.assertRaisesRegex(RuntimeError, 'refusing to open'):
                 Worker(CLI.CliCallback(), True, {'test': ['option1']})
+
+    def test_json_actions_rewrite_once_per_option(self):
+        """Adjacent JSON actions on one file log one line per option"""
+        dirname = self.mkdtemp()
+        filename = self.write_file(os.path.join(dirname, 'merged.json'),
+                                   text='{"a": 1, "b": 2, "c": 3}')
+        other = self.write_file(os.path.join(dirname, 'other.json'),
+                                text='{"a": 1}')
+        cleaner = TestCleaner.actions_to_cleaner([
+            f'<action command="json" search="file" path="{filename}" address="a"/>',
+            f'<action command="json" search="file" path="{other}" address="a"/>',
+            f'<action command="json" search="file" path="{filename}" address="b"/>'],
+            one_option=True)
+        option2 = TestCleaner.action_to_cleaner(
+            f'<action command="json" search="file" path="{filename}" address="c"/>')
+        cleaner.add_action('option2', option2.actions[0][1])
+        cleaner.add_option('option2', 'name2', 'description2')
+        backends['test'] = cleaner
+        self.addCleanup(backends.pop, 'test', None)
+        operations = {'test': ['option1', 'option2']}
+        ui = CLI.CliCallback()
+        for really_delete in (False, True):
+            with mock.patch.object(ui, 'append_text') as append_text:
+                worker = Worker(ui, really_delete, operations)
+                for _ in worker.run():
+                    pass
+            self.assertEqual(worker.total_errors, 0)
+            self.assertEqual(worker.total_special, 3)
+            lines = [call.args[0] for call in append_text.call_args_list
+                     if call.args[0].startswith(clean_file_label())]
+            # one line per file in each option, not one per action
+            self.assertEqual(len(lines), 3)
+            self.assertEqual(2, sum(filename in line for line in lines))
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {})
+        with open(other, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {})
+
+    def test_ini_actions_rewrite_once(self):
+        """Adjacent INI actions on one file log one line"""
+        dirname = self.mkdtemp()
+        filename = self.write_file(
+            os.path.join(dirname, 'vlc-qt-interface.ini'),
+            text='[General]\nfiledialog-path=/x\nkeep=1\n\n'
+                 '[RecentsMRL]\nlist=a\n\n[OpenDialog]\nnetMRL=b\n')
+        other = self.write_file(os.path.join(dirname, 'other.ini'),
+                                text='[RecentsMRL]\nlist=a\n')
+        backends['test'] = TestCleaner.actions_to_cleaner([
+            f'<action command="ini" search="file" path="{filename}" section="General" parameter="filedialog-path"/>',
+            f'<action command="ini" search="file" path="{other}" section="RecentsMRL"/>',
+            f'<action command="ini" search="file" path="{filename}" section="RecentsMRL"/>',
+            f'<action command="ini" search="file" path="{filename}" section="OpenDialog" parameter="netMRL"/>'],
+            one_option=True)
+        self.addCleanup(backends.pop, 'test', None)
+        ui = CLI.CliCallback()
+        for really_delete in (False, True):
+            with mock.patch.object(ui, 'append_text') as append_text:
+                worker = Worker(ui, really_delete, {'test': ['option1']})
+                for _ in worker.run():
+                    pass
+            self.assertEqual(worker.total_errors, 0)
+            self.assertEqual(worker.total_special, 2)
+            lines = [call.args[0] for call in append_text.call_args_list
+                     if call.args[0].startswith(clean_file_label())]
+            # one line per file, not one per action
+            self.assertEqual(len(lines), 2)
+            self.assertEqual(1, sum(filename in line for line in lines))
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual(f.read().split(), ['[General]', 'keep', '=', '1',
+                                                '[OpenDialog]'])
+        with open(other, encoding='utf-8') as f:
+            self.assertEqual(f.read().strip(), '')
 
     def test_deep_scan(self):
         """Test for deep scan"""

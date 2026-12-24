@@ -47,8 +47,11 @@ def action_to_cleaner(action_str):
     return actions_to_cleaner([action_str])
 
 
-def actions_to_cleaner(action_strs):
-    """Given multiple action XML fragments, return one cleaner"""
+def actions_to_cleaner(action_strs, one_option=False):
+    """Given multiple action XML fragments, return one cleaner
+
+    Each action gets its own option, or with one_option all go in option1.
+    """
 
     cleaner = Cleaner()
     for count, action_str in enumerate(action_strs, start=1):
@@ -59,9 +62,11 @@ def actions_to_cleaner(action_strs):
         for actionplugin in ActionProvider.plugins:
             if actionplugin.action_key == command:
                 provider = actionplugin(action_node)
-        cleaner.add_action(f'option{count}', provider)
-        cleaner.add_option(
-            f'option{count}', f'name{count}', f'description{count}')
+        option_id = 'option1' if one_option else f'option{count}'
+        cleaner.add_action(option_id, provider)
+        if option_id not in cleaner.options:
+            cleaner.add_option(
+                option_id, f'name{count}', f'description{count}')
     return cleaner
 
 
@@ -495,6 +500,85 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         tmp_paths = get_files('tmp')
         for tmp_path in tmp_paths:
             self.assertNotIn(tmp_path, trash_paths)
+
+    def test_get_commands_merges_adjacent_json(self):
+        """Adjacent JSON actions on one file give one command"""
+        dirname = self.mkdtemp()
+        merged = self.write_file(os.path.join(dirname, 'merged.json'))
+        other = self.write_file(os.path.join(dirname, 'other.json'))
+        deleted = self.write_file(os.path.join(dirname, 'deleted'))
+        cleaner = actions_to_cleaner([
+            f'<action command="json" search="file" path="{merged}" address="a"/>',
+            f'<action command="json" search="file" path="{other}" address="a"/>',
+            f'<action command="json" search="file" path="{merged}" address="b"/>',
+            f'<action command="delete" search="file" path="{deleted}"/>',
+            f'<action command="json" search="file" path="{merged}" address="c"/>'],
+            one_option=True)
+        cmds = [(type(cmd).__name__, os.path.basename(cmd.path),
+                 getattr(cmd, 'addresses', None))
+                for cmd in cleaner.get_commands('option1')]
+        # the delete splits the run, so the last edit stays after it
+        self.assertEqual(cmds, [('Json', 'merged.json', ['a', 'b']),
+                                ('Json', 'other.json', ['a']),
+                                ('Delete', 'deleted', None),
+                                ('Json', 'merged.json', ['c'])])
+
+    def test_get_commands_merges_adjacent_ini(self):
+        """Adjacent INI actions on one file give one command"""
+        dirname = self.mkdtemp()
+        ini = self.write_file(os.path.join(dirname, 'vlc.ini'))
+        other = self.write_file(os.path.join(dirname, 'other.json'))
+        cleaner = actions_to_cleaner([
+            f'<action command="ini" search="file" path="{ini}" section="General" parameter="x"/>',
+            f'<action command="ini" search="file" path="{ini}" section="RecentsMRL"/>',
+            f'<action command="json" search="file" path="{other}" address="a"/>',
+            f'<action command="ini" search="file" path="{ini}" section="General" parameter="y"/>'],
+            one_option=True)
+        cmds = [(type(cmd).__name__, os.path.basename(cmd.path),
+                 getattr(cmd, 'entries', None) or cmd.addresses)
+                for cmd in cleaner.get_commands('option1')]
+        # the JSON action splits the run, so the last edit stays after it
+        self.assertEqual(cmds, [
+            ('Ini', 'vlc.ini', [('General', 'x'), ('RecentsMRL', None)]),
+            ('Json', 'other.json', ['a']),
+            ('Ini', 'vlc.ini', [('General', 'y')])])
+
+    def test_get_commands_keeps_json_apart(self):
+        """JSON globs and edits below other tops are not merged"""
+        filename = self.write_file(os.path.join(self.mkdtemp(), 'a.json'))
+        pattern = os.path.join(os.path.dirname(filename), '*.json')
+        cleaner = actions_to_cleaner([
+            f'<action command="json" search="glob" path="{pattern}" address="a"/>',
+            f'<action command="json" search="glob" path="{pattern}" address="b"/>'],
+            one_option=True)
+        self.assertEqual([cmd.addresses for cmd in cleaner.get_commands('option1')],
+                         [['a'], ['b']])
+        tops = [bleachbit.FileUtilities.WalkTop('/a') for _ in range(2)]
+        tops[0].ident = (1, 2)
+        tops[1].ident = (1, 3)
+        cleaner = actions_to_cleaner([
+            f'<action command="json" search="file" path="{filename}" address="{key}"/>'
+            for key in 'ab'], one_option=True)
+        with mock.patch.object(bleachbit.Action.Json, 'get_paths_with_top',
+                               side_effect=[[(filename, top)] for top in tops]):
+            cmds = list(cleaner.get_commands('option1'))
+        self.assertEqual([(cmd.addresses, cmd.top) for cmd in cmds],
+                         [(['a'], tops[0]), (['b'], tops[1])])
+
+    def test_get_commands_yields_json_before_an_error(self):
+        """A failing JSON action still lets the edits before it run"""
+        filename = self.write_file(os.path.join(self.mkdtemp(), 'a.json'))
+        cleaner = actions_to_cleaner([
+            f'<action command="json" search="file" path="{filename}" address="{key}"/>'
+            for key in 'ab'], one_option=True)
+        failing = cleaner.actions[1][1]
+        cmds = []
+        with mock.patch.object(failing, 'get_commands',
+                               side_effect=RuntimeError('broken')), \
+                self.assertRaisesRegex(RuntimeError, 'broken'):
+            for cmd in cleaner.get_commands('option1'):
+                cmds.append(cmd)
+        self.assertEqual([cmd.addresses for cmd in cmds], [['a']])
 
     def test_no_files_exist(self):
         """Verify only existing files are returned
