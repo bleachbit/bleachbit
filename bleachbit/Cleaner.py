@@ -74,6 +74,17 @@ def _lock_link_is_live(path):
     return match is not None and is_pid_running(int(match.group(1)), True)
 
 
+def _merge_json_edits(edits, commands):
+    """Fold each JSON command into an earlier one for the same file"""
+    for cmd in commands:
+        for edit in edits:
+            if edit.same_file(cmd):
+                edit.merge(cmd)
+                break
+        else:
+            edits.append(cmd)
+
+
 class Cleaner:
 
     """Base class for a cleaner"""
@@ -143,8 +154,22 @@ class Cleaner:
 
     def get_commands(self, option_id):
         """Get list of Command instances for option 'option_id'"""
+        # Adjacent JSON actions often edit the same file: merge them into
+        # one rewrite and one log line, run before the next action starts
+        edits = []
         for action in self._actions_for(option_id):
+            if isinstance(action, Action.Json) and action.search == 'file':
+                try:
+                    _merge_json_edits(edits, action.get_commands())
+                except Exception:
+                    # without the merge these edits would already have run
+                    yield from edits
+                    raise
+                continue
+            yield from edits
+            edits = []
             yield from action.get_commands()
+        yield from edits
         if option_id not in self.options:
             raise RuntimeError(f"Unknown option '{option_id}'")
 
