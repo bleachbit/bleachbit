@@ -475,9 +475,19 @@ def delete_mozilla_url_history(path):
         # For any remaining origins, reset the statistic.
         cmds += "update moz_origins set frecency=-1;"
 
+    # Pale Moon and older Firefox versions store folder usage as annotations.
+    if sqlite_table_exists(path, 'moz_anno_attributes'):
+        cmds += __shred_sqlite_char_columns(
+            'moz_items_annos', ('content',),
+            "where anno_attribute_id in (select id from moz_anno_attributes "
+            "where name = 'bookmarkPropertiesDialog/folderLastUsed')", path)
+
     if sqlite_table_exists(path, 'moz_meta'):
-        cmds += "delete from moz_meta where key like 'origin_frecency_%' " \
-            "or key = 'bookmarks/lastusedfolders';"
+        # Firefox migrated the annotation to a different key than it uses today.
+        cmds += __shred_sqlite_char_columns(
+            'moz_meta', ('value',),
+            "where key like 'origin_frecency_%' or key in "
+            "('bookmarks/lastusedfolders', 'places/bookmarks/edit/lastusedfolder')")
 
     # Delete all history visits.
     if sqlite_table_exists(path, "moz_historyvisits"):

@@ -365,51 +365,30 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
         setup_func (optional): a function to initialize the database before executing the SQL
         """
 
-        self.assertFalse(
-            sql and fn, "sql and fn are mutually exclusive ways to create the data")
+        if bool(fn) == bool(sql):
+            raise RuntimeError('Supply exactly one of fn and sql')
 
-        if fn and sql:
-            raise RuntimeError(
-                'sqlite_clean_helper: supply either fn or sql but not both')
         if fn:
             filename = os.path.normpath(os.path.join(self.dir_base, fn))
             self.assertExists(filename)
-        # create sqlite file
-        elif sql:
-            # create test file
-            filename = self.mkstemp(prefix='bleachbit-test-sqlite')
 
-            # additional setup
-            if setup_func:
-                setup_func(filename)
+        for shred in (False, True):
+            with self.subTest(shred=shred), mock.patch.dict(options.overrides):
+                options.set_override('shred', shred)
+                self.assertEqual(options.get('shred'), shred)
+                if sql:
+                    # Give each mode a fresh database with history to remove.
+                    filename = self.mkstemp(prefix='bleachbit-test-sqlite')
+                    if setup_func:
+                        setup_func(filename)
+                    with self.assertRaises(sqlite3.DatabaseError):
+                        clean_func(filename)
+                    FileUtilities.execute_sqlite3(filename, sql)
 
-            # before SQL creation executed, cleaning should fail
-            self.assertRaises(sqlite3.DatabaseError, clean_func, filename)
-            # create
-            FileUtilities.execute_sqlite3(filename, sql)
-            self.assertExists(filename)
-        else:
-            raise RuntimeError('neither fn nor sql supplied')
-
-        # clean the file
-        old_shred = options.get('shred')
-        # options.set('shred', False, commit=False)
-        options.set_override('shred', False)
-        self.assertFalse(options.get('shred'))
-        clean_func(filename)
-        options.set_override('shred', True)
-        self.assertTrue(options.get('shred'))
-        clean_func(filename)
-        options.set_override('shred', old_shred)
-        self.assertExists(filename)
-
-        # check
-        if check_func:
-            check_func(self, filename)
-
-        # tear down
-        # FileUtilities.delete(filename)
-        # self.assertNotExists(filename)
+                clean_func(filename)
+                self.assertExists(filename)
+                if check_func:
+                    check_func(self, filename)
 
     def test_delete_chrome_autofill(self):
         """Unit test for delete_chrome_autofill"""
@@ -536,8 +515,26 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
         re_palemoon = '(CREATE TABLE|INSERT INTO) moz_(meta|origins)'
         sql_palemoon = '\n'.join([line for line in FIREFOX78_PLACES_SQL.split(
             '\n') if not re.search(re_palemoon, line)])
+        sql_palemoon += """
+CREATE TABLE moz_anno_attributes (id INTEGER PRIMARY KEY, name TEXT);
+INSERT INTO moz_anno_attributes VALUES(1,'bookmarkPropertiesDialog/folderLastUsed');
+INSERT INTO moz_anno_attributes VALUES(2,'bookmarkProperties/description');
+CREATE TABLE moz_items_annos (item_id INTEGER, anno_attribute_id INTEGER, content);
+INSERT INTO moz_items_annos VALUES(1,1,1604681523951);
+INSERT INTO moz_items_annos VALUES(1,2,'Keep this description');
+"""
+
+        def check_palemoon(self, filename):
+            with contextlib.closing(sqlite3.connect(filename)) as conn:
+                self.assertEqual(conn.execute(
+                    'SELECT item_id, anno_attribute_id, content FROM moz_items_annos'
+                ).fetchall(), [(1, 2, 'Keep this description')])
+                self.assertEqual(conn.execute(
+                    'SELECT title FROM moz_bookmarks WHERE id=1'
+                ).fetchone(), ('Mozilla Firefox',))
+
         self.sqlite_clean_helper(
-            sql_palemoon, None, Special.delete_mozilla_url_history)
+            sql_palemoon, None, Special.delete_mozilla_url_history, check_palemoon)
 
     def test_delete_mozilla_url_history_bookmarks(self):
         """Test delete_mozilla_url_history removes bookmark-related history
@@ -548,6 +545,8 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
         sql = FIREFOX78_PLACES_SQL + """
 INSERT INTO moz_inputhistory VALUES(4,'*about',0.5);
 INSERT INTO moz_meta VALUES('bookmarks/lastusedfolders','data:application/json;base64,WyJoMWJTWE9oc1dIYXgiXQ==');
+INSERT INTO moz_meta VALUES('places/bookmarks/edit/lastusedfolder','legacy folder data');
+INSERT INTO moz_meta VALUES('unrelated','keep');
 """
 
         def check_func(self, filename):
@@ -555,8 +554,12 @@ INSERT INTO moz_meta VALUES('bookmarks/lastusedfolders','data:application/json;b
                 filename, 'select count(*) from moz_places where id=4'), [1])
             self.assertEqual(Special.get_sqlite_int(
                 filename, 'select count(*) from moz_inputhistory'), [0])
-            self.assertEqual(Special.get_sqlite_int(
-                filename, "select count(*) from moz_meta where key='bookmarks/lastusedfolders'"), [0])
+            with contextlib.closing(sqlite3.connect(filename)) as conn:
+                self.assertEqual(conn.execute(
+                    'SELECT title FROM moz_bookmarks WHERE fk=4'
+                ).fetchone(), ('About Us',))
+                self.assertEqual(conn.execute(
+                    'SELECT key, value FROM moz_meta').fetchall(), [('unrelated', 'keep')])
 
         self.sqlite_clean_helper(
             sql, None, Special.delete_mozilla_url_history, check_func)
