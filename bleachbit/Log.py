@@ -244,6 +244,9 @@ class DelayLog:
             self.queue.append(self.msg)
             self.msg = ''
 
+    def flush(self):
+        """Python flushes stderr at exit and returns 120 if it cannot"""
+
 
 def init_log():
     """Set up the root logger

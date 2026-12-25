@@ -237,3 +237,10 @@ class LogTestCase(common.BleachbitTestCase):
         self.assertEqual(list(delay_log.read()), ['early\n'])
         delay_log.write('late\n')
         self.assertEqual(delay_log.queue, [])
+
+    def test_delay_log_exit_code(self):
+        """Exiting before the GUI reads DelayLog keeps the exit code"""
+        code = ('import sys; from bleachbit.Log import DelayLog; '
+                'sys.stderr = DelayLog(); sys.exit(0)')
+        proc = subprocess.run([sys.executable, '-c', code], check=False)
+        self.assertEqual(proc.returncode, 0)
