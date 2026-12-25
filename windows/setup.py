@@ -641,8 +641,8 @@ def build():
     logger.info('Copying GTK helpers')
     for exe in glob.glob('gspawn-win*-helper*.exe', root_dir=GTK_LIBDIR):
         copy_file(os.path.join(GTK_LIBDIR, exe), os.path.join('dist', exe))
-    for exe in ('fc-cache.exe', 'gdbus.exe'):
-        copy_file(os.path.join(GTK_LIBDIR, exe), os.path.join('dist', exe))
+    copy_file(os.path.join(GTK_LIBDIR, 'fc-cache.exe'),
+              os.path.join('dist', 'fc-cache.exe'))
 
     logger.info('Copying GTK files and icon')
     for d in ('fonts', 'gtk-3.0'):

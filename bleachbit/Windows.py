@@ -376,25 +376,6 @@ def browse_folder(parent, title):
         return None
 
 
-def cleanup_nonce():
-    """On exit, clean up GTK junk files"""
-    if os.environ.get('BLEACHBIT_TEST_OPTIONS_DIR'):
-        # Under the test suite this runs at every worker and subprocess exit
-        # and deletes shared %TEMP% files with a %TEMP% parent lock, racing
-        # other workers.
-        return
-    # Like the tmp cleaner, keep recent ones another instance may still use
-    max_age_seconds = 7 * 24 * 60 * 60
-    for fn in glob.glob(os.path.expandvars(r'%TEMP%\gdbus-nonce-file-*')):
-        try:
-            if time.time() - os.stat(fn).st_mtime < max_age_seconds:
-                continue
-        except OSError:
-            continue
-        logger.debug('cleaning GTK nonce file: %s', fn)
-        FileUtilities.delete(fn)
-
-
 def csidl_to_environ(varname, csidl):
     """Define an environment variable from a CSIDL for use in CleanerML and Winapp2.ini"""
     try:

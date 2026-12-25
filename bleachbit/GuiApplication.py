@@ -111,13 +111,6 @@ class Bleachbit(Gtk.Application):
         if shred_paths:
             self._shred_paths = shred_paths
 
-        if IS_WINDOWS:
-            # clean up nonce files https://github.com/bleachbit/bleachbit/issues/858
-            import atexit
-            atexit.register(Windows.cleanup_nonce)
-            # atexit runs last in, first out
-            atexit.register(bleachbit.log_startup_time,
-                            'nonce cleanup started')
         bleachbit.log_startup_time('application created')
 
     def run(self, *args, **kwargs):
