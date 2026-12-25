@@ -24,7 +24,7 @@ import tempfile
 from tests.sandbox import make_sandbox
 
 
-# BleachBit's atexit handlers (delete-lock cleanup, GTK nonce cleanup) log
+# BleachBit's atexit handlers (such as the delete-lock cleanup) log
 # after pytest has closed its capture streams, printing harmless
 # "I/O operation on closed file" errors. Don't surface those.
 logging.raiseExceptions = False
