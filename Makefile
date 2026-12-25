@@ -8,7 +8,7 @@
 # On some systems if not explicitly given, make uses /bin/sh
 SHELL != command -v bash || echo /bin/sh
 
-.PHONY: clean install tests tests-pytest tests-nsis build tests-with-sudo lint require-lint-tools delete_non_linux_files delete_windows_files pretty stamp check-revision appimage clean-appimage install-deps install-deps-dev
+.PHONY: clean install tests tests-pytest tests-nsis build tests-with-sudo lint require-lint-tools delete_non_linux_files delete_windows_files pretty stamp check-revision appimage appimage-native clean-appimage install-deps install-deps-dev
 
 prefix ?= /usr/local
 bindir ?= $(prefix)/bin
@@ -334,8 +334,8 @@ check-revision:
 # AppImage build
 APPIMAGE_BUILD_DIR ?= appimage-build
 APPIMAGE_APPDIR := $(abspath $(APPIMAGE_BUILD_DIR))
-APPIMAGE_OUTPUT ?= BleachBit-$(shell $(PYTHON_CMD) -c "import sys; sys.path.insert(0,'.'); from bleachbit import APP_VERSION; print(APP_VERSION)" 2>/dev/null || echo "latest")-x86_64.AppImage
-APPIMAGE_OUTPUT_PATH := $(abspath $(APPIMAGE_OUTPUT))
+APPIMAGE_OUTPUT_DIR ?= .
+APPIMAGE_OUTPUT ?= $(APPIMAGE_OUTPUT_DIR)/BleachBit-$(shell $(PYTHON_CMD) -c "import sys; sys.path.insert(0,'.'); from bleachbit import APP_VERSION; print(APP_VERSION)" 2>/dev/null || echo "latest")-x86_64.AppImage
 # Host GVfs modules can require newer GLib symbols than the build system
 # provides. Keep the GLib family together with the host GIO's mount libraries.
 APPIMAGE_HOST_LIBS := libglib-2.0.so* libgobject-2.0.so* libgio-2.0.so* \
@@ -364,8 +364,13 @@ $(LINUXDEPLOY_GTK_PLUGIN):
 		{ rm -f $(LINUXDEPLOY_GTK_PLUGIN); exit 1; }
 	chmod +x $(LINUXDEPLOY_GTK_PLUGIN)
 
-appimage: $(LINUXDEPLOY) $(LINUXDEPLOY_GTK_PLUGIN)
-	@echo "* Building AppImage: $(APPIMAGE_OUTPUT)"
+# Release builds use the Ubuntu baseline even on a newer host.
+appimage:
+	./docker/build.sh appimage
+
+# Used inside Docker and for local development with the host libraries.
+appimage-native: $(LINUXDEPLOY) $(LINUXDEPLOY_GTK_PLUGIN)
+	@echo "* Building AppImage"
 	# The rules above run only when the files are missing
 	echo "$(LINUXDEPLOY_SHA256)  $(LINUXDEPLOY)" | sha256sum -c || \
 		{ rm -f $(LINUXDEPLOY); exit 1; }
@@ -405,43 +410,16 @@ appimage: $(LINUXDEPLOY) $(LINUXDEPLOY_GTK_PLUGIN)
 	# The GTK plugin already copied these libraries. Remove them and prevent
 	# linuxdeploy from adding them back when it resolves GTK dependencies.
 	rm -f $(foreach lib,$(APPIMAGE_HOST_LIBS),"$(APPIMAGE_APPDIR)/usr/lib/"$(lib))
-	./$(LINUXDEPLOY) \
+	# Stage on the destination filesystem so only the tested file is published.
+	@set -e; \
+	output="$(abspath $(APPIMAGE_OUTPUT))"; \
+	stage=$$(mktemp -d "$${output%/*}/.appimage-XXXXXXXX"); \
+	trap 'rm -rf -- "$$stage"' EXIT; \
+	image="$$stage/$${output##*/}"; \
+	LDAI_OUTPUT="$$image" ./$(LINUXDEPLOY) \
 		--appdir "$(APPIMAGE_APPDIR)" \
 		$(foreach lib,$(APPIMAGE_HOST_LIBS),--exclude-library='$(lib)') \
-		--output appimage
-	# linuxdeploy names output after the desktop file; rename to our convention
-	@if [ -f BleachBit-x86_64.AppImage ] && [ "$(abspath BleachBit-x86_64.AppImage)" != "$(APPIMAGE_OUTPUT_PATH)" ]; then \
-		mv BleachBit-x86_64.AppImage "$(APPIMAGE_OUTPUT_PATH)"; \
-	fi
-	# Test the AppImage to check it doesn't crash.
-	# --sysinfo does not import GTK, so open the GUI too. The private session bus
-	# keeps it from activating a running instance instead of opening a window.
-	@if [ -n "$${SKIP_APPIMAGE_TEST:-}" ]; then \
-		echo "SKIP_APPIMAGE_TEST is set, skipping AppImage test."; \
-	else \
-		"$(APPIMAGE_OUTPUT_PATH)" --sysinfo || exit 1; \
-		set -- timeout -k 10 60 "$(APPIMAGE_OUTPUT_PATH)" --gui --exit; \
-		if command -v dbus-run-session >/dev/null 2>&1; then \
-			set -- dbus-run-session -- "$$@"; \
-		fi; \
-		if command -v xvfb-run >/dev/null 2>&1; then \
-			set -- xvfb-run -a "$$@"; \
-		elif [ -n "$${REQUIRE_APPIMAGE_GUI_TEST:-}" ]; then \
-			echo "ERROR: xvfb-run is required for the --gui smoke test." >&2; \
-			exit 1; \
-		elif [ -z "$${DISPLAY:-}$${WAYLAND_DISPLAY:-}" ]; then \
-			echo "WARNING: Neither xvfb-run nor a display is available, skipping --gui smoke test."; \
-			exit 0; \
-		fi; \
-		log=$$(mktemp) || exit 1; \
-		"$$@" > "$$log" 2>&1; rc=$$?; \
-		cat "$$log"; \
-		grep -qx Success "$$log"; success=$$?; \
-		rm -f "$$log"; \
-		if [ $$rc -ne 0 ] || [ $$success -ne 0 ]; then \
-			echo "ERROR: the AppImage GUI did not start (exit code $$rc)." >&2; \
-			exit 1; \
-		fi; \
-	fi
-
-	@echo "* AppImage created: $(APPIMAGE_OUTPUT_PATH)"
+		--output appimage; \
+	./scripts/test_appimage.sh "$$image"; \
+	mv -T -- "$$image" "$$output"; \
+	echo "* AppImage created: $$output"

@@ -86,12 +86,7 @@ case "$DISTRO_NAME" in
         done
         ;;
     appimage)
-        #run_optional_tests
-        make appimage
-        shopt -s nullglob
-        for artifact in BleachBit-*.AppImage; do
-            cp -a "$artifact" /artifacts/
-        done
+        make appimage-native APPIMAGE_OUTPUT_DIR=/artifacts
         ;;
     py315-pytest)
         if [[ -n "${SKIP_TESTS:-}" ]]; then

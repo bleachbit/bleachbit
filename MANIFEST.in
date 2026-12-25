@@ -26,7 +26,11 @@ include org.bleachbit.BleachBit.metainfo.xml
 include org.bleachbit.policy
 include po/*po
 include po/Makefile
+include docker/build.sh
+include docker/inside_container.sh
+include docker/Dockerfile.appimage
 include scripts/prune_cleaners.py
+include scripts/test_appimage.sh
 include setup.py
 # openSUSE Build Service uses these tests.
 include tests/*.py

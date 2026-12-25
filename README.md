@@ -84,3 +84,14 @@ and builds packages for a selected distribution. Usage:
 ```
 
 Artifacts are copied to `./docker-artifacts/<distro>` on the host.
+
+### AppImage
+
+Run `make appimage` to build a release AppImage in Docker on Ubuntu 24.04.
+This runs `./docker/build.sh appimage` and requires Docker. The build writes
+the new file to `docker-artifacts/appimage/` only after `--sysinfo` and
+`--gui --exit` pass with temporary preferences.
+
+For local development, `make appimage-native` uses the host libraries and
+writes the AppImage to the source directory. A build on a newer host may
+require a newer glibc than the release supports.

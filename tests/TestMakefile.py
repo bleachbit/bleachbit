@@ -11,6 +11,7 @@ Test case for Makefile
 
 import os
 import subprocess
+from pathlib import Path
 
 from tests import common
 from bleachbit import APP_VERSION, IS_LINUX, IS_MAC, IS_WINDOWS
@@ -93,6 +94,57 @@ class MakefileTestCase(common.BleachbitTestCase):
             self.skipTest(
                 'Missing required build tools: ' + '; '.join(missing))
 
+    @common.skipUnlessLinux
+    def test_appimage_uses_docker(self):
+        """The release target must not run linuxdeploy on the host."""
+        proc = subprocess.run(
+            [self.make_exe, '-n', 'appimage'], cwd=self.src_base_dir,
+            capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn('./docker/build.sh appimage', proc.stdout)
+        self.assertNotIn('linuxdeploy', proc.stdout)
+
+    @common.skipUnlessLinux
+    def test_appimage_smoke_test(self):
+        """Both probes share disposable preferences, including on failure."""
+        script = os.path.join(self.src_base_dir, 'scripts', 'test_appimage.sh')
+        profile = Path(self.mkdtemp())
+        tmpdir = self.mkdtemp()
+        ini = profile / 'bleachbit.ini'
+        ini.write_bytes(b'original')
+        image = self.write_file('test.AppImage', text="""#!/bin/sh
+set -eu
+echo "$BLEACHBIT_TEST_OPTIONS_DIR" >> "$PROBE_LOG"
+echo changed > "$BLEACHBIT_TEST_OPTIONS_DIR/bleachbit.ini"
+case "$*" in
+    --sysinfo) exit "$SYSINFO_RC" ;;
+    "--gui --exit") echo "$GUI_OUTPUT"; exit "$GUI_RC" ;;
+    *) exit 2 ;;
+esac
+""")
+        os.chmod(image, 0o700)
+        for sysinfo_rc, gui_rc, output, expected_rc in (
+                (0, 0, 'Success', 0), (1, 0, 'Success', 1),
+                (0, 1, 'Success', 1), (0, 0, 'No Success', 1)):
+            with self.subTest(sysinfo=sysinfo_rc, gui=gui_rc, output=output):
+                log = profile / 'probes'
+                log.write_bytes(b'')
+                env = dict(os.environ, TMPDIR=tmpdir,
+                           BLEACHBIT_TEST_OPTIONS_DIR=str(profile),
+                           PROBE_LOG=str(log), SYSINFO_RC=str(sysinfo_rc),
+                           GUI_RC=str(gui_rc), GUI_OUTPUT=output,
+                           SKIP_APPIMAGE_TEST='', REQUIRE_APPIMAGE_GUI_TEST='',
+                           DISPLAY=':0')
+                proc = subprocess.run([script, image], env=env, timeout=30,
+                                      capture_output=True, text=True, check=False)
+                self.assertEqual(proc.returncode, expected_rc, proc.stderr)
+                dirs = log.read_text(encoding='utf-8').splitlines()
+                self.assertEqual(len(dirs), 1 if sysinfo_rc else 2)
+                self.assertEqual(dirs[0], dirs[-1])
+                self.assertNotExists(dirs[0])
+                self.assertEqual(os.listdir(tmpdir), [])
+                self.assertEqual(ini.read_bytes(), b'original')
+
     def test_make_source(self):
         """Test Makefile for source distribution"""
         src_base_dir = self.src_base_dir
@@ -129,6 +181,9 @@ class MakefileTestCase(common.BleachbitTestCase):
         self.assertEqual(rc, 0, stderr)
         extract_subdir = os.path.join(extract_dir, ver_name)
         self.assertExists(os.path.join(extract_subdir, 'Makefile'))
+        for name in ('docker/build.sh', 'docker/inside_container.sh',
+                     'docker/Dockerfile.appimage', 'scripts/test_appimage.sh'):
+            self.assertExists(os.path.join(extract_subdir, name))
 
         # Verify a cleaner is present in the source distribution
         self.assertExists(os.path.join(

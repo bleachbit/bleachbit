@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Andrew Ziem.
+
+# Smoke-test a freshly built AppImage before publishing it.
+set -euo pipefail
+
+image=$1
+if [[ -n ${SKIP_APPIMAGE_TEST:-} ]]; then
+    echo "SKIP_APPIMAGE_TEST is set, skipping AppImage test."
+    exit 0
+fi
+
+# Keep the extract-and-run cache, GUI log, and preferences private to this
+# test. The GUI saves its window geometry even when started with --exit.
+work_dir=$(mktemp -d)
+trap 'rm -rf -- "$work_dir"' EXIT
+export TMPDIR="$work_dir"
+export BLEACHBIT_TEST_OPTIONS_DIR="$work_dir/options"
+mkdir "$BLEACHBIT_TEST_OPTIONS_DIR"
+"$image" --sysinfo
+
+# --sysinfo can succeed without GTK. Start a new instance on a private bus
+# so an existing BleachBit window cannot handle the request.
+cmd=(timeout -k 10 60 "$image" --gui --exit)
+if command -v dbus-run-session >/dev/null; then
+    cmd=(dbus-run-session -- "${cmd[@]}")
+fi
+if command -v xvfb-run >/dev/null; then
+    cmd=(xvfb-run -a "${cmd[@]}")
+elif [[ -n ${REQUIRE_APPIMAGE_GUI_TEST:-} ]]; then
+    echo "ERROR: xvfb-run is required for the --gui smoke test." >&2
+    exit 1
+elif [[ -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+    echo "WARNING: Neither xvfb-run nor a display is available, skipping --gui smoke test."
+    exit 0
+fi
+
+log="$work_dir/gui.log"
+rc=0
+"${cmd[@]}" > "$log" 2>&1 || rc=$?
+cat "$log"
+if (( rc != 0 )) || ! grep -qx Success "$log"; then
+    echo "ERROR: the AppImage GUI did not start (exit code $rc)." >&2
+    exit 1
+fi
