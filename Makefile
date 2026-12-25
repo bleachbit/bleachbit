@@ -336,6 +336,10 @@ APPIMAGE_BUILD_DIR ?= appimage-build
 APPIMAGE_APPDIR := $(abspath $(APPIMAGE_BUILD_DIR))
 APPIMAGE_OUTPUT ?= BleachBit-$(shell $(PYTHON_CMD) -c "import sys; sys.path.insert(0,'.'); from bleachbit import APP_VERSION; print(APP_VERSION)" 2>/dev/null || echo "latest")-x86_64.AppImage
 APPIMAGE_OUTPUT_PATH := $(abspath $(APPIMAGE_OUTPUT))
+# Host GVfs modules can require newer GLib symbols than the build system
+# provides. Keep the GLib family together with the host GIO's mount libraries.
+APPIMAGE_HOST_LIBS := libglib-2.0.so* libgobject-2.0.so* libgio-2.0.so* \
+	libgmodule-2.0.so* libmount.so* libblkid.so*
 LINUXDEPLOY ?= linuxdeploy-x86_64.AppImage
 LINUXDEPLOY_GTK_PLUGIN ?= linuxdeploy-plugin-gtk.sh
 # Pinned release and commit, bump the hashes with them
@@ -398,9 +402,12 @@ appimage: $(LINUXDEPLOY) $(LINUXDEPLOY_GTK_PLUGIN)
 		"$(APPIMAGE_APPDIR)/apprun-hooks/linuxdeploy-plugin-gtk.sh"
 	echo 'export GDK_PIXBUF_MODULEDIR="$$APPDIR/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders"' \
 		>> "$(APPIMAGE_APPDIR)/apprun-hooks/linuxdeploy-plugin-gtk.sh"
-	# Package the AppDir into an AppImage
+	# The GTK plugin already copied these libraries. Remove them and prevent
+	# linuxdeploy from adding them back when it resolves GTK dependencies.
+	rm -f $(foreach lib,$(APPIMAGE_HOST_LIBS),"$(APPIMAGE_APPDIR)/usr/lib/"$(lib))
 	./$(LINUXDEPLOY) \
 		--appdir "$(APPIMAGE_APPDIR)" \
+		$(foreach lib,$(APPIMAGE_HOST_LIBS),--exclude-library='$(lib)') \
 		--output appimage
 	# linuxdeploy names output after the desktop file; rename to our convention
 	@if [ -f BleachBit-x86_64.AppImage ] && [ "$(abspath BleachBit-x86_64.AppImage)" != "$(APPIMAGE_OUTPUT_PATH)" ]; then \
