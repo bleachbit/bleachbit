@@ -59,8 +59,8 @@ later.  See the COPYING file in the top-level directory.
   <option id="temp">
     <label>Temporary files</label>
     <description>Delete the temporary files</description>
+    <!-- Vuze can store torrent metadata referenced by downloads.config in torrents/*.tmp. -->
     <action command="delete" search="walk.files" path="$$Profile$$/tmp/"/>
-    <action command="delete" search="glob" path="$$Profile$$/torrents/*.tmp"/>
     <action command="delete" search="glob" path="$$Profile$$/subs/*.results.bad*"/>
     <action command="delete" search="walk.files" path="$$Profile$$/subs/temp/"/>
     <action command="delete" search="glob" path="$$Profile$$/torrents/*.tmp._az"/>

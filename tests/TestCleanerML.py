@@ -1090,6 +1090,20 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     self.assertNotIn(mac_path, paths('win32', option))
                     self.assertNotIn(mac_path, paths('linux', option))
 
+    @common.skipIfWindows
+    def test_vuze_temp_preserves_torrent_metadata(self):
+        """Vuze can reference torrents/*.tmp in its persistent download queue."""
+        home = self.mkdtemp(prefix='bleachbit-vuze')
+        profile = os.path.join(home, 'Library', 'Application Support', 'Vuze')
+        metadata = os.path.join(profile, 'torrents', 'AZU123.tmp')
+        temporary = os.path.join(profile, 'tmp', 'AZU123.tmp')
+        common.touch_file(metadata)
+        common.touch_file(temporary)
+        with common.set_temporary_env('HOME', home):
+            paths = self._bundled_option_paths('vuze', 'temp', 'darwin')
+        self.assertNotIn(metadata, paths)
+        self.assertIn(temporary, paths)
+
     @common.skipUnlessWindows
     def test_vuze_program_files(self):
         """Vuze actions under Program Files stay in the Vuze folder"""
