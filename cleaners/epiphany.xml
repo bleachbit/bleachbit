@@ -13,6 +13,17 @@ later.  See the COPYING file in the top-level directory.
   <description>Web browser</description>
   <running type="exe" same_user="true">epiphany</running>
   <running type="pathname">~/.gnome2/epiphany/mozilla/epiphany/lock</running>
+  <!-- GNOME Web 3.32 moved the profile from XDG_CONFIG_HOME to XDG_DATA_HOME -->
+  <var name="profile">
+    <value>$XDG_DATA_HOME/epiphany</value>
+    <value search="glob">~/snap/epiphany/[0-9]*/.local/share/epiphany</value>
+    <value>~/.var/app/org.gnome.Epiphany/data/epiphany</value>
+  </var>
+  <var name="cachedir">
+    <value>$XDG_CACHE_HOME/epiphany</value>
+    <value>~/snap/epiphany/common/.cache/epiphany</value>
+    <value>~/.var/app/org.gnome.Epiphany/cache/epiphany</value>
+  </var>
   <option id="cache">
     <label>Cache</label>
     <description>Delete the web cache, which reduces time to display revisited pages</description>
@@ -20,6 +31,7 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="walk.files" path="~/.gnome2/epiphany/favicon_cache/"/>
     <action command="delete" search="walk.files" path="~/.gnome2/epiphany/mozilla/epiphany/Cache/"/>
     <action command="delete" search="walk.files" path="$XDG_CACHE_HOME/epiphany-browser/"/>
+    <action command="delete" search="walk.all" path="$$cachedir$$/"/>
   </option>
   <option id="cookies">
     <label>Cookies</label>
@@ -28,6 +40,7 @@ later.  See the COPYING file in the top-level directory.
     <action command="cookie" search="file" path="~/.gnome2/epiphany/mozilla/epiphany/cookies.sqlite"/>
     <action command="delete" search="file" path="~/.gnome2/epiphany/mozilla/epiphany/cookies.sqlite-journal"/>
     <action command="cookie" search="file" path="$XDG_CONFIG_HOME/epiphany/cookies.sqlite"/>
+    <action command="cookie" search="file" path="$$profile$$/cookies.sqlite"/>
   </option>
   <option id="passwords">
     <label>Passwords</label>
@@ -47,10 +60,26 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="file" path="$XDG_CONFIG_HOME/epiphany/ephy-history.db"/>
     <action command="delete" search="file" path="$XDG_CONFIG_HOME/epiphany/session_state.xml"/>
     <action command="delete" search="file" path="$XDG_CONFIG_HOME/epiphany/session_state.xml~"/>
+    <action command="delete" search="file" path="$$profile$$/bookmarks.gvdb"/>
+    <action command="delete" search="file" path="$$profile$$/ephy-history.db"/>
+    <action command="delete" search="file" path="$$profile$$/ephy-history.db-shm"/>
+    <action command="delete" search="file" path="$$profile$$/ephy-history.db-wal"/>
+    <action command="delete" search="file" path="$$profile$$/session_state.xml"/>
+    <action command="delete" search="file" path="$$profile$$/session_state.xml~"/>
+    <action command="delete" search="walk.all" path="$$profile$$/itp/"/>
+    <action command="delete" search="walk.all" path="$$cachedir$$/icondatabase/"/>
+    <action command="delete" search="walk.all" path="$$cachedir$$/thumbnails/"/>
   </option>
   <option id="site_data">
     <label>Site data</label>
     <description>Delete LocalStorage, IndexedDB, and other data stored by websites</description>
     <action command="delete" search="walk.files" path="$XDG_DATA_HOME/webkitgtk/localstorage/"/>
+    <action command="delete" search="walk.all" path="$$cachedir$$/CacheStorage/"/>
+    <action command="delete" search="walk.all" path="$$profile$$/deviceidhashsalts/"/>
+    <action command="delete" search="walk.all" path="$$profile$$/serviceworkers/"/>
+    <action command="delete" search="walk.all" path="$$profile$$/storage/"/>
+    <!-- GNOME Web 43 and earlier -->
+    <action command="delete" search="walk.all" path="$$profile$$/databases/"/>
+    <action command="delete" search="walk.all" path="$$profile$$/localstorage/"/>
   </option>
 </cleaner>
