@@ -69,8 +69,10 @@ _S2O_EDGE_UNDERSCORE = re.compile(r'(^_|_$)')
 _FNMATCH_END = re.compile(r'\\[Zz](\(\?ms\))?$')
 _EXCLUDEKEY_TRAILING_SEP = re.compile(r'\\\\((?:\))?)$')
 _WINAPP_VAR_SUBS = (
-    (re.compile('%ProgramFiles%', re.IGNORECASE), '%ProgramW6432%'),
-    (re.compile('%CommonProgramFiles%', re.IGNORECASE), '%CommonProgramW6432%'),
+    (re.compile('%ProgramFiles%', re.IGNORECASE),
+     ('%ProgramW6432%', '%ProgramFiles(x86)%')),
+    (re.compile('%CommonProgramFiles%', re.IGNORECASE),
+     ('%CommonProgramW6432%', '%CommonProgramFiles(x86)%')),
 )
 
 
@@ -150,14 +152,15 @@ def detectos(required_ver, mock=False):
 def winapp_expand_vars(pathname, skip_empty=False):
     """Expand environment variables using special Winapp2.ini rules
 
-    Returns the list of candidate paths to try, at most two long. With
+    Returns the list of candidate paths to try, at most three long. With
     skip_empty, a candidate that uses an empty variable is left out.
     """
     candidates = [pathname]
-    # Winapp2.ini expands %ProgramFiles% to %ProgramW6432%, etc.
-    for pattern, sub_repl in _WINAPP_VAR_SUBS:
+    # Winapp2.ini expands %ProgramFiles% to both Program Files folders
+    for pattern, sub_repls in _WINAPP_VAR_SUBS:
         if pattern.match(pathname):
-            candidates.append(pattern.sub(sub_repl, pathname))
+            candidates.extend(pattern.sub(sub_repl, pathname)
+                              for sub_repl in sub_repls)
             break
     expanded = []
     for candidate in candidates:
@@ -166,9 +169,12 @@ def winapp_expand_vars(pathname, skip_empty=False):
                          candidate)
             continue
         path = os.path.expandvars(candidate)
-        # A 64-bit process sees the same directory through both
-        if path not in expanded:
-            expanded.append(path)
+        # Skip a variable unset on 32-bit Windows, and the folder this
+        # process already sees as %ProgramFiles%
+        if path in expanded or \
+                (candidate != pathname and path.startswith('%')):
+            continue
+        expanded.append(path)
     return expanded
 
 
