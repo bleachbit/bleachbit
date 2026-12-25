@@ -776,6 +776,21 @@ class CLITestCase(common.BleachbitTestCase):
             launcher_globals['_add_posix_share_to_path']()
             self.assertEqual(sys.path, [os.path.join(prefix, 'share')])
 
+    @common.skipUnlessWindows
+    def test_windowed_launcher_gui_unavailable(self):
+        """A desktop launch reports GTK failure once and skips CLI help."""
+        main = runpy.run_path('bleachbit.py', run_name='launcher')['main']
+        with patch('sys.argv', ['bleachbit']), \
+                patch('sys.frozen', 'windows_exe', create=True), \
+                patch('bleachbit.Bootstrap.bootstrap'), \
+                patch('bleachbit.GtkShim.is_gtk_available', return_value=False), \
+                patch('bleachbit.GtkShim.get_gtk_unavailable_reason', return_value='missing GTK'), \
+                patch('bleachbit.GtkShim.report_gui_startup_error') as report, \
+                self.assertRaises(SystemExit) as cm:
+            main()
+        self.assertEqual(cm.exception.code, 1)
+        report.assert_called_once_with('missing GTK')
+
     @common.skipIfWindows
     def test_launcher_gui_unavailable(self):
         """Without arguments, the launcher explains why there is no GUI"""

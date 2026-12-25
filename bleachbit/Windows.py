@@ -95,8 +95,9 @@ FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 FILE_WRITE_ATTRIBUTES = 0x100
 INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
-# Name in the pygtkwin GTK bundle
+# Names in the pygtkwin GTK bundle
 GDK_DLL = 'gdk-3-vs17.dll'
+GTK_DLL = 'gtk-3-vs17.dll'
 GDK_TOPLEVEL_CLASS = 'gdkWindowToplevel'
 # On the windows later launches hand over to, not on a shred run's
 INSTANCE_PROP = 'BleachBit.Instance'

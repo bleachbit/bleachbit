@@ -518,7 +518,7 @@ There is NO WARRANTY, to the extent permitted by law.
             from bleachbit.GtkShim import report_gui_startup_error
             # Scripts can run --gui with a display and no terminal. Reserve
             # the blocking Zenity dialog for desktop launches without arguments.
-            report_gui_startup_error(e, show_dialog=False)
+            report_gui_startup_error(e, show_dialog=IS_WINDOWS)
             sys.exit(1)
         enable_uac = IS_WINDOWS and not options.no_uac
         app = bleachbit.GuiApplication.Bleachbit(

@@ -39,7 +39,7 @@ import bleachbit
 from setup import supported_languages
 from bleachbit.PruneCleaners import prune_cleaners
 from bleachbit.FileUtilities import children_in_directory
-from bleachbit.Windows import GDK_DLL
+from bleachbit.Windows import GDK_DLL, GTK_DLL
 from bleachbit.SystemInformation import get_version
 from windows.NsisUtilities import write_nsis_expressions_to_files
 
@@ -679,6 +679,7 @@ def build():
     assert_exist('dist\\python3.dll',
                  'python3.dll is required by the psutil abi3 wheel')
     assert_exist(os.path.join('dist', GDK_DLL))
+    assert_exist(os.path.join('dist', GTK_DLL))
 
     # Copy share files
     copy_file('share\\app-menu.ui', 'dist\\share\\app-menu.ui')

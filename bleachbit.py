@@ -44,10 +44,15 @@ def _report_gui_unavailable():
     Exit when there is no terminal to show the command line help, like
     when started from a desktop menu.
     """
-    if os.name != 'posix' or not (
+    if os.name == 'posix' and not (
             os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
         return
     from bleachbit.GtkShim import get_gtk_unavailable_reason, report_gui_startup_error
+    if os.name == 'nt':
+        report_gui_startup_error(get_gtk_unavailable_reason())
+        if getattr(sys, 'frozen', None) == 'windows_exe':
+            sys.exit(1)
+        return
     has_terminal = any(stream and stream.isatty()
                        for stream in (sys.stdin, sys.stdout, sys.stderr))
     report_gui_startup_error(

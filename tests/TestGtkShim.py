@@ -25,7 +25,6 @@ from bleachbit.General import get_executable
 from bleachbit.GtkShim import (
     _build_error_html,
     _fix_arg,
-    _handle_gtk_import_error,
     _patched_argv,
     _show_windows_error_dialog,
     path_has_lib_or_bin,
@@ -146,40 +145,47 @@ class ShowWindowsErrorDialogTestCase(unittest.TestCase):
             mock_open.assert_not_called()
 
 
-class HandleGtkImportErrorTestCase(unittest.TestCase):
-    """Tests for _handle_gtk_import_error()."""
+@common.skipUnlessWindows
+class WindowsStartupErrorTestCase(unittest.TestCase):
+    """GTK probes are silent until the launcher requests a GUI."""
 
-    @common.skipIfWindows
-    def test_noop_on_non_windows(self):
-        """Must do nothing on non-Windows platforms."""
-        with mock.patch('bleachbit.GtkShim._show_windows_error_dialog') as m:
-            _handle_gtk_import_error(ValueError('test'))
-            m.assert_not_called()
+    def test_report_once(self):
+        """Keep the cause and traceback for both early and deferred failures."""
+        import bleachbit.GtkShim as shim
 
-    @common.skipUnlessWindows
-    def test_unknown_error_includes_traceback_in_html(self):
-        """Unknown errors must produce HTML with traceback section."""
-        with mock.patch('bleachbit.GtkShim._show_windows_error_dialog') as m, \
-                mock.patch('sys.frozen', 'windows_exe', create=True), \
-                mock.patch('sys.executable', r'C:\Users\user\Apps\BleachBit\bleachbit.exe'):
-            try:
-                raise RuntimeError('something broke')
-            except RuntimeError as e:
-                _handle_gtk_import_error(e)
-            m.assert_called_once()
-            _title, html = m.call_args[0]
-            self.assertIn('Traceback', html)
-            self.assertIn('System information', html)
-
-    def test_no_dialog_in_console_build(self):
-        """Only the windowed build shows the blocking dialog"""
-        for frozen, expected in (('console_exe', False), ('windows_exe', True)):
-            with mock.patch('bleachbit.GtkShim.IS_WINDOWS', True), \
-                    mock.patch('bleachbit.GtkShim._build_error_html', return_value=''), \
-                    mock.patch('bleachbit.GtkShim._show_windows_error_dialog') as m, \
-                    mock.patch('sys.frozen', frozen, create=True):
-                _handle_gtk_import_error(ValueError('test'))
-            self.assertEqual(m.called, expected, frozen)
+        missing_typelib = mock.Mock()
+        missing_typelib.require_version.side_effect = ValueError(
+            'missing typelib')
+        for gi, reason in ((None, 'PyGObject (gi) module not installed'),
+                           (missing_typelib, 'missing typelib'),
+                           (mock.Mock(), 'missing DLL')):
+            for frozen in ('console_exe', 'windows_exe'):
+                with self.subTest(reason=reason, frozen=frozen), \
+                        mock.patch.multiple(shim, _gi=None, _gtk_preconditions_met=None,
+                                            _gtk_libraries_imported=False,
+                                            _gtk_libraries_available=False,
+                                            _gtk_import_traceback=None,
+                                            _gtk_unavailable_reason=None), \
+                        mock.patch.dict(sys.modules, {'gi': gi}), \
+                        mock.patch('sys.frozen', frozen, create=True), \
+                        mock.patch('ctypes.WinDLL', side_effect=OSError('missing DLL')), \
+                        mock.patch.object(shim, '_show_windows_error_dialog') as dialog, \
+                        self.assertLogs(shim.logger, level='ERROR') as logs:
+                    self.assertFalse(shim.is_gtk_available())
+                    dialog.assert_not_called()
+                    with self.assertRaises(RuntimeError) as cm:
+                        shim.require_gtk()
+                    shim.report_gui_startup_error(cm.exception)
+                    self.assertEqual(len(logs.records), 1)
+                    self.assertIn(reason, logs.output[0])
+                    if frozen == 'windows_exe':
+                        dialog.assert_called_once()
+                        html = dialog.call_args[0][1]
+                        self.assertIn(reason, html)
+                        self.assertIn('Traceback', html)
+                        self.assertIn('System information', html)
+                    else:
+                        dialog.assert_not_called()
 
 
 class FixArgTestCase(unittest.TestCase):

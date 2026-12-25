@@ -118,6 +118,7 @@ _gtk_preconditions_met = None
 
 # Reason that GTK is unavailable
 _gtk_unavailable_reason = None
+_gtk_import_traceback = None
 
 
 def _fix_arg(arg):
@@ -264,19 +265,13 @@ def _show_windows_error_dialog(title, html_content):
         logger.error('Failed to show Windows error dialog: %s', e)
 
 
-def _handle_gtk_import_error(error):
-    """On Windows, report a failed GTK import."""
-    if not IS_WINDOWS:
-        return
-
-    logger.error('GTK not available: %s\n%s', error, format_exc())
-    # Only the windowed build lacks a console to show the error, and a
-    # modal dialog would block scripted command-line runs.
-    if getattr(sys, 'frozen', None) != 'windows_exe':
-        return
-    html_content = _build_error_html(
-        error, traceback_text=format_exc())
-    _show_windows_error_dialog('BleachBit', html_content)
+def _gtk_import_failure(reason):
+    """Keep diagnostics for the Windows report without alerting during a probe."""
+    # pylint: disable-next=global-statement
+    global _gtk_import_traceback
+    if IS_WINDOWS:
+        _gtk_import_traceback = format_exc()
+    return False, reason
 
 
 def show_posix_error_dialog(title, message):
@@ -321,6 +316,13 @@ def report_gui_startup_error(error, show_dialog=True):
     """Log why the GUI cannot start, and optionally show it in a dialog."""
     logger.error('%s', error)
     if not show_dialog:
+        return
+    if IS_WINDOWS:
+        # A modal dialog would block scripted console runs.
+        if getattr(sys, 'frozen', None) == 'windows_exe':
+            html = _build_error_html(
+                error, traceback_text=_gtk_import_traceback)
+            _show_windows_error_dialog('BleachBit', html)
         return
     # Import here to avoid a circular import.
     from bleachbit.Language import get_text as _
@@ -380,8 +382,8 @@ def _check_gtk_available():
             import gi
         except ImportError as e:
             if isinstance(e, ModuleNotFoundError) and e.name == 'gi':
-                return False, 'PyGObject (gi) module not installed'
-            return False, f'Failed to load PyGObject (gi): {e}'
+                return _gtk_import_failure('PyGObject (gi) module not installed')
+            return _gtk_import_failure(f'Failed to load PyGObject (gi): {e}')
         _gi = gi
         log_startup_time('gi imported')
 
@@ -406,8 +408,7 @@ def _check_gtk_available():
         try:
             gi.require_version('Gtk', '3.0')
         except Exception as e:
-            _handle_gtk_import_error(e)
-            return False, f'GTK 3.0 not available: {e}'
+            return _gtk_import_failure(f'GTK 3.0 not available: {e}')
 
     return True, None
 
@@ -435,6 +436,14 @@ def _import_gtk_libraries():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
 
+        if IS_WINDOWS and hasattr(sys, 'frozen'):
+            # PyGObject can mask a missing DLL with "must be an interface".
+            from bleachbit.Windows import GTK_DLL
+            try:
+                ctypes.WinDLL(os.path.join(bleachbit_exe_path, GTK_DLL))
+            except OSError as e:
+                return _gtk_import_failure(f'Failed to load {GTK_DLL}: {e}')
+
         # Gdk.init_check() inside gi.overrides.Gdk reads sys.argv during
         # import and fails with UnicodeEncodeError if arguments contain
         # unpaired surrogates (e.g., Windows filenames). Sanitize argv
@@ -452,8 +461,7 @@ def _import_gtk_libraries():
                                     GLib=_GLib, Gio=_Gio)
 
         except (ImportError, RuntimeError, ValueError) as e:
-            _handle_gtk_import_error(e)
-            return False, f'Failed to import GTK libraries: {e}'
+            return _gtk_import_failure(f'Failed to import GTK libraries: {e}')
 
         # On POSIX, verify we can actually get a display.
         # macOS uses GDK Quartz and has no X11-style root window.
@@ -509,16 +517,8 @@ def _ensure_gtk_preconditions():
     # pylint: disable-next=global-statement
     global _gtk_preconditions_met, _gtk_unavailable_reason
     if _gtk_preconditions_met is None:
-        # Set first: the error report asks about GTK from inside the check
-        _gtk_preconditions_met = False
-        met = None
-        try:
-            met, _gtk_unavailable_reason = _check_gtk_available()
-        finally:
-            # Still None if the check raised: fail on every question,
-            # like the import of this module did
-            _gtk_preconditions_met = met
-        if not met and _gtk_unavailable_reason:
+        _gtk_preconditions_met, _gtk_unavailable_reason = _check_gtk_available()
+        if not _gtk_preconditions_met and _gtk_unavailable_reason:
             logger.debug('GTK not available: %s', _gtk_unavailable_reason)
     return _gtk_preconditions_met
 
