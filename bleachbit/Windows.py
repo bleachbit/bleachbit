@@ -1774,8 +1774,12 @@ def _current_user_sid():
         win32api.CloseHandle(token)
 
 
-def _process_image_path(process):
-    """Return the path of the exe a process handle runs, or None"""
+def _process_folder(process):
+    """Return the normalized folder of the exe a process runs, or None
+
+    It identifies an instance: bleachbit.exe and bleachbit_console.exe use
+    the same settings file, so only one of them may have a window.
+    """
     query = _kernel32.QueryFullProcessImageNameW
     query.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
                       wintypes.PDWORD]
@@ -1784,30 +1788,49 @@ def _process_image_path(process):
     buf = ctypes.create_unicode_buffer(size.value)
     if not query(int(process), 0, buf, ctypes.byref(size)):
         return None
-    return buf.value
+    return os.path.normcase(os.path.dirname(buf.value))
 
 
-def _is_elevated_instance(pid, image, user_sid):
-    """Return whether process pid runs image at High integrity as user_sid"""
+def _integrity_level(token):
+    """Return the integrity level of a token, such as 0x2000 for Medium"""
+    label = win32security.GetTokenInformation(
+        token, win32security.TokenIntegrityLevel)[0]
+    return label.GetSubAuthority(label.GetSubAuthorityCount() - 1)
+
+
+def _instance_level():
+    """Return the integrity level of the instances to hand over to
+
+    It is the level of this process, but an administrator never goes below
+    High.
+    """
+    token = win32security.OpenProcessToken(
+        win32api.GetCurrentProcess(), win32security.TOKEN_QUERY)
+    try:
+        level = _integrity_level(token)
+    finally:
+        win32api.CloseHandle(token)
+    if shell.IsUserAnAdmin():
+        return max(level, _SECURITY_MANDATORY_HIGH_RID)
+    return level
+
+
+def _is_same_instance(pid, folder, user_sid, level):
+    """Return whether process pid runs from folder at this level as user_sid"""
     try:
         process = win32api.OpenProcess(
             win32con.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         try:
-            path = _process_image_path(process)
-            if not path or os.path.normcase(path) != os.path.normcase(image):
+            if _process_folder(process) != folder:
                 return False
             token = win32security.OpenProcessToken(
                 process, win32security.TOKEN_QUERY)
         finally:
             win32api.CloseHandle(process)
         try:
-            label = win32security.GetTokenInformation(
-                token, win32security.TokenIntegrityLevel)[0]
-            if label.GetSubAuthority(label.GetSubAuthorityCount() - 1) < \
-                    _SECURITY_MANDATORY_HIGH_RID:
-                return False
-            return win32security.GetTokenInformation(
-                token, win32security.TokenUser)[0] == user_sid
+            return _integrity_level(token) == level and \
+                win32security.GetTokenInformation(
+                    token, win32security.TokenUser)[0] == user_sid
         finally:
             win32api.CloseHandle(token)
     except pywintypes.error:
@@ -1830,8 +1853,8 @@ def _window_prop_api():
 def mark_instance_window(window):
     """Let later launches hand over to this GTK window
 
-    SetProp needs the same or a higher integrity level, so unelevated code
-    cannot mark an elevated window.
+    SetProp needs the same or a higher integrity level, so code of a lower
+    one cannot mark it.
     """
     hwnd = _get_window_handle(window)
     if not hwnd:
@@ -1843,18 +1866,20 @@ def mark_instance_window(window):
                        lambda _window: user32.RemovePropW(hwnd, INSTANCE_PROP))
 
 
-def find_elevated_instance_window():
-    """Return a marked window of this exe running elevated as this user
+def find_instance_window():
+    """Return a marked window of this BleachBit running as this user
 
-    Unelevated processes can run the same exe and create the same kind of
-    window, so only an elevated process counts. Return None if none runs.
+    A process of a lower integrity level can run the same exe and create the
+    same kind of window, so only one of the same level counts. That also
+    keeps elevated and unelevated instances apart. Return None if none runs.
     """
-    image = _process_image_path(win32api.GetCurrentProcess())
-    if not image:
+    folder = _process_folder(win32api.GetCurrentProcess())
+    if not folder:
         return None
     hwnds = []
     try:
         user_sid = _current_user_sid()
+        level = _instance_level()
         win32gui.EnumWindows(lambda hwnd, _extra: hwnds.append(hwnd), None)
     except pywintypes.error:
         logger.debug('Cannot list the windows', exc_info=True)
@@ -1873,7 +1898,8 @@ def find_elevated_instance_window():
             # closed since EnumWindows
             continue
         if pid not in checked:
-            checked[pid] = _is_elevated_instance(pid, image, user_sid)
+            checked[pid] = _is_same_instance(
+                pid, folder, user_sid, level)
         if checked[pid]:
             return hwnd
     return None
@@ -1900,10 +1926,12 @@ def activate_window(hwnd):
 
 
 # An unelevated token holds Administrators as deny-only, so it cannot open
-# this mutex, nor create one that they own
-_INSTANCE_OWNER_SID = 'S-1-5-32-544'
-# Explicit owner: by policy it can be the user, who is enabled unelevated
-_INSTANCE_SDDL = 'O:BAD:P(A;;GA;;;BA)'
+# a mutex for them, nor create one that they own
+_ADMINISTRATORS_SID = 'S-1-5-32-544'
+# Owner and integrity level. Lower levels of the same user cannot open a
+# mutex with this label, nor create one. Explicit owner: by policy it can be
+# the user in an elevated process.
+_INSTANCE_SDDL = 'O:{0}D:P(A;;GA;;;{0})S:(ML;;NWNRNX;;;S-1-16-{1})'
 INSTANCE_WAIT_SECONDS = 30
 _ERROR_ALREADY_EXISTS = 183
 _WAIT_TIMEOUT = 0x102
@@ -1929,13 +1957,13 @@ def _instance_api():
     return kernel32
 
 
-def _instance_mutex_name(image):
-    """Return the name of the mutex for image and this user
+def _instance_mutex_name(folder, level):
+    """Return the name of the mutex for folder, this user and this level
 
     Local names are per session.
     """
     user_sid = win32security.ConvertSidToStringSid(_current_user_sid())
-    digest = hashlib.sha256(f'{user_sid}|{os.path.normcase(image)}'.encode(
+    digest = hashlib.sha256(f'{user_sid}|{level}|{folder}'.encode(
         'utf-16-le', 'surrogatepass')).hexdigest()
     return f'Local\\BleachBit-{digest}'
 
@@ -1967,21 +1995,38 @@ def _local_object_name(leaf):
     return ntpath.join(directory, leaf) if directory else None
 
 
-def _claim_instance(image):
-    """Create or open the claim on image for this user and session
+def _is_own_claim(mutex, name, owner, level):
+    """Return whether mutex has the name, owner and label of a claim"""
+    descriptor = win32security.GetKernelObjectSecurity(
+        mutex, win32security.OWNER_SECURITY_INFORMATION |
+        win32security.LABEL_SECURITY_INFORMATION)
+    sid_to_string = win32security.ConvertSidToStringSid
+    label = descriptor.GetSecurityDescriptorSacl()
+    return sid_to_string(descriptor.GetSecurityDescriptorOwner()) == owner \
+        and label is not None and label.GetAceCount() == 1 \
+        and sid_to_string(label.GetAce(0)[2]) == f'S-1-16-{level}' \
+        and _object_name(mutex) == _local_object_name(ntpath.basename(name))
+
+
+def _claim_instance(folder):
+    """Create or open the claim on folder for this user, session and level
 
     Return (mutex, owned), or None without a claim. The creator owns it.
-    Unelevated code can take the name first, but not as Administrators. It
-    can also link the name to a mutex of another elevated program, so check
-    which object was opened.
+    Code of a lower level can take the name first, but not with this owner
+    and label. It can also link the name to a mutex of another program, so
+    check which object was opened.
     """
     kernel32 = _instance_api()
+    level = _instance_level()
+    owner = _ADMINISTRATORS_SID if shell.IsUserAnAdmin() else \
+        win32security.ConvertSidToStringSid(_current_user_sid())
     descriptor = ctypes.create_string_buffer(bytes(
         win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
-            _INSTANCE_SDDL, win32security.SDDL_REVISION_1)))
+            _INSTANCE_SDDL.format(owner, level),
+            win32security.SDDL_REVISION_1)))
     attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes),
                                      ctypes.addressof(descriptor), False)
-    name = _instance_mutex_name(image)
+    name = _instance_mutex_name(folder, level)
     ctypes.set_last_error(0)
     mutex = kernel32.CreateMutexW(ctypes.byref(attributes), True, name)
     owned = ctypes.get_last_error() != _ERROR_ALREADY_EXISTS
@@ -1989,12 +2034,7 @@ def _claim_instance(image):
         return None
     trusted = False
     try:
-        owner = win32security.GetKernelObjectSecurity(
-            mutex, win32security.OWNER_SECURITY_INFORMATION
-        ).GetSecurityDescriptorOwner()
-        trusted = owner == win32security.ConvertStringSidToSid(
-            _INSTANCE_OWNER_SID) and \
-            _object_name(mutex) == _local_object_name(ntpath.basename(name))
+        trusted = _is_own_claim(mutex, name, owner, level)
     finally:
         if not trusted:
             win32api.CloseHandle(mutex)
@@ -2011,7 +2051,7 @@ def _wait_for_instance_window(mutex):
     kernel32 = _instance_api()
     deadline = time.monotonic() + INSTANCE_WAIT_SECONDS
     while time.monotonic() < deadline:
-        hwnd = find_elevated_instance_window()
+        hwnd = find_instance_window()
         if hwnd:
             return hwnd
         # Ours after the holder exits, even abandoned
@@ -2020,20 +2060,20 @@ def _wait_for_instance_window(mutex):
             _instance_owned = result in (0, 0x80)
             break
     # It can show up during the last wait, or right before its holder exits
-    return find_elevated_instance_window()
+    return find_instance_window()
 
 
-def claim_elevated_instance():
-    """Return the window of the running elevated instance, or None to start
+def claim_or_find_instance():
+    """Return the window of the running instance, or None to start
 
-    The first instance to claim this exe for this user starts, the others
+    The first instance to claim this folder for this user starts, the others
     wait for its window. Without a claim only a window found now counts.
     """
     global _instance_claim, _instance_owned  # pylint: disable=global-statement
     if _instance_claim is None:
-        image = _process_image_path(win32api.GetCurrentProcess())
+        folder = _process_folder(win32api.GetCurrentProcess())
         try:
-            claim = _claim_instance(image) if image else None
+            claim = _claim_instance(folder) if folder else None
         except pywintypes.error:
             claim = None
             logger.debug('Cannot claim the instance', exc_info=True)
@@ -2042,12 +2082,12 @@ def claim_elevated_instance():
             if not _instance_owned:
                 return _wait_for_instance_window(_instance_claim)
     # Also after a new claim: an instance can run without one
-    return find_elevated_instance_window()
+    return find_instance_window()
 
 
-def hand_over_to_elevated_instance():
-    """Return True after focusing the running elevated instance"""
-    hwnd = claim_elevated_instance()
+def hand_over_to_instance():
+    """Return True after focusing the running instance"""
+    hwnd = claim_or_find_instance()
     while hwnd:
         if activate_window(hwnd):
             return True
@@ -2056,7 +2096,7 @@ def hand_over_to_elevated_instance():
         if _instance_claim and not _instance_owned:
             hwnd = _wait_for_instance_window(_instance_claim)
         else:
-            hwnd = find_elevated_instance_window()
+            hwnd = find_instance_window()
     return False
 
 

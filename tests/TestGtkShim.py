@@ -325,9 +325,10 @@ print('OK')
 class GtkAvailabilityTestCase(unittest.TestCase):
     """Test actual and preflight GTK availability states."""
 
-    @unittest.skipUnless(IS_LINUX or IS_BSD, 'requires Linux or BSD')
+    @unittest.skipUnless(IS_LINUX or IS_BSD or IS_WINDOWS,
+                         'requires Linux, BSD or Windows')
     def test_session_bus_address_at_gtk_import(self):
-        """Root on Linux and BSD must ignore the session bus before GTK initializes."""
+        """Windows and root elsewhere must ignore the session bus before GTK initializes."""
         import bleachbit.GtkShim as shim
 
         def get_library(name):
@@ -344,11 +345,12 @@ class GtkAvailabilityTestCase(unittest.TestCase):
         for euid, inherited, expected in (
             (0, address, 'disabled:'),
             (0, None, 'disabled:'),
-            (1000, address, address),
+            (1000, address, 'disabled:' if IS_WINDOWS else address),
         ):
             with self.subTest(euid=euid, inherited=inherited):
                 gtk_modules = {}
-                with mock.patch.object(os, 'geteuid', return_value=euid), \
+                with mock.patch.object(os, 'geteuid', return_value=euid,
+                                       create=IS_WINDOWS), \
                         mock.patch.dict(os.environ), \
                         mock.patch.dict(sys.modules, {'gi.repository': repository}), \
                         mock.patch.multiple(shim, _gi=mock.Mock(),

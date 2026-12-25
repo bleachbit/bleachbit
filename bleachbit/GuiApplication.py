@@ -76,30 +76,25 @@ class Bleachbit(Gtk.Application):
 
     def __init__(self, uac=True, shred_paths=None, auto_exit=False):
 
-        application_id_suffix = self._init_windows_misc(
-            auto_exit, shred_paths, uac)
+        if IS_WINDOWS and Windows.elevate_privileges(uac):
+            # privileges escalated in other process
+            sys.exit(0)
+
         # Support pytest-xdist parallel workers by making application ID unique
         xdist_worker = os.environ.get('PYTEST_XDIST_WORKER', '')
-        if xdist_worker:
-            application_id_suffix += xdist_worker
-        application_id = '{}{}'.format(
-            'org.gnome.Bleachbit', application_id_suffix)
+        application_id = f'org.gnome.Bleachbit{xdist_worker}'
         flags = Gio.ApplicationFlags.FLAGS_NONE
         if shred_paths:
             # The paths would never reach an already running instance
             flags |= Gio.ApplicationFlags.NON_UNIQUE
         if IS_WINDOWS:
-            if Windows.shell.IsUserAnAdmin():
-                # The session bus is shared with unelevated processes:
-                # NON_UNIQUE drops only the well-known name, so keep the
-                # elevated instance off the bus altogether
-                flags |= Gio.ApplicationFlags.NON_UNIQUE
-                os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
-                # A fontconfig restart claims too: it waits for its parent
-                if not (shred_paths or auto_exit or xdist_worker):
-                    # Single instance without the bus
-                    if Windows.hand_over_to_elevated_instance():
-                        sys.exit(0)
+            # GtkShim blocks the session bus
+            flags |= Gio.ApplicationFlags.NON_UNIQUE
+            # A fontconfig restart claims too: it waits for its parent
+            if not (shred_paths or auto_exit or xdist_worker):
+                # Single instance without the bus
+                if Windows.hand_over_to_instance():
+                    sys.exit(0)
         Gtk.Application.__init__(
             self, application_id=application_id, flags=flags)
         GLib.set_prgname('org.bleachbit.BleachBit')
@@ -130,26 +125,6 @@ class Bleachbit(Gtk.Application):
         rc = Gtk.Application.run(self, *args, **kwargs)
         bleachbit.log_startup_time('main loop exited')
         return rc
-
-    def _init_windows_misc(self, auto_exit, shred_paths, uac):
-        application_id_suffix = ''
-        is_context_menu_executed = auto_exit and shred_paths
-        if not IS_WINDOWS:
-            return ''
-        env_suffix = os.environ.pop('BLEACHBIT_APP_INSTANCE_SUFFIX', '')
-        if env_suffix:
-            application_id_suffix = env_suffix
-        if Windows.elevate_privileges(uac):
-            # privileges escalated in other process
-            sys.exit(0)
-
-        if is_context_menu_executed:
-            # When we have a running application and executing the Windows
-            # context menu command we start a new process with new application_id.
-            # That is because the command line arguments of the context menu command
-            # are not passed to the already running instance.
-            application_id_suffix = 'ContextMenuShred'
-        return application_id_suffix
 
     def build_app_menu(self):
         """Register the actions used by the application menu
@@ -538,7 +513,6 @@ class Bleachbit(Gtk.Application):
         logger.info('Restarting BleachBit with fontconfig backend: %s', cmd)
         env = os.environ.copy()
         env['PANGOCAIRO_BACKEND'] = 'fc'
-        env['BLEACHBIT_APP_INSTANCE_SUFFIX'] = f'Restart{os.getpid()}'
         options.set('font_check_completed', True)
         options.set('use_fontconfig_backend', True)
         # The replacement waits for this one to exit, not hands over to it

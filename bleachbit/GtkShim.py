@@ -425,8 +425,9 @@ def _import_gtk_libraries():
     if not _gtk_preconditions_met or _gi is None:
         return False, _gtk_unavailable_reason or 'GTK preconditions not met'
 
-    if (IS_LINUX or IS_BSD) and os.geteuid() == 0:
+    if IS_WINDOWS or ((IS_LINUX or IS_BSD) and os.geteuid() == 0):
         # Security: keep privileged GUI actions off an unprivileged user's bus.
+        # On Windows, elevated and unelevated processes share it.
         # NON_UNIQUE does not prevent GApplication from exporting actions.
         # Block the bus before GTK or GIO can cache a connection. Unsetting
         # the address would allow GLib to discover a bus instead.

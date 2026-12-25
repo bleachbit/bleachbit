@@ -937,19 +937,18 @@ class GUITestCase(common.BleachbitTestCase):
             destroy.assert_called_once_with()
 
     @common.skipUnlessWindows
-    def test_elevated_instance_off_session_bus(self):
-        """An elevated instance connects to no session bus"""
+    def test_off_session_bus(self):
+        """No instance connects to a session bus, elevated or not"""
         from bleachbit.GuiApplication import Bleachbit
-        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
-                        return_value=True), \
-                mock.patch.dict(os.environ, {}, clear=False), \
-                mock.patch('bleachbit.Windows.hand_over_to_elevated_instance',
-                           return_value=False):
-            os.environ.pop('DBUS_SESSION_BUS_ADDRESS', None)
-            app = Bleachbit(uac=False)
-            self.assertTrue(app.get_flags() & Gio.ApplicationFlags.NON_UNIQUE)
-            self.assertEqual(os.environ.get('DBUS_SESSION_BUS_ADDRESS'),
-                             'disabled:')
+        for admin in (True, False):
+            with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                            return_value=admin), \
+                    common.no_instance_handover():
+                app = Bleachbit(uac=False)
+                self.assertTrue(
+                    app.get_flags() & Gio.ApplicationFlags.NON_UNIQUE)
+        with self.assertRaises(GLib.Error):
+            Gio.bus_get_sync(Gio.BusType.SESSION)
 
     @common.skipUnlessWindows
     def test_main_window_marked(self):
@@ -961,23 +960,16 @@ class GUITestCase(common.BleachbitTestCase):
             hwnd, Windows.INSTANCE_PROP))
 
     @common.skipUnlessWindows
-    def test_elevated_instance_activates_running_one(self):
-        """A second elevated instance exits once the first one has focus"""
+    def test_second_instance_activates_running_one(self):
+        """A second instance exits once the first one has focus"""
         from bleachbit.GuiApplication import Bleachbit
-        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
-                        return_value=True), \
-                mock.patch.dict(os.environ, {}, clear=False), \
-                mock.patch('bleachbit.Windows.hand_over_to_elevated_instance',
+        with mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch('bleachbit.Windows.hand_over_to_instance',
                            return_value=True) as hand_over:
             os.environ.pop('PYTEST_XDIST_WORKER', None)
             with self.assertRaises(SystemExit) as cm:
                 Bleachbit(uac=False)
             self.assertEqual(cm.exception.code, 0)
-
-            # A fontconfig restart claims too
-            os.environ['BLEACHBIT_APP_INSTANCE_SUFFIX'] = 'Restart1'
-            with self.assertRaises(SystemExit):
-                Bleachbit(uac=False)
 
             hand_over.reset_mock()
             Bleachbit(uac=False, shred_paths=['x'])
@@ -1010,8 +1002,8 @@ class GUITestCase(common.BleachbitTestCase):
             self.assertEqual([c[0] for c in calls.mock_calls],
                              ['unmark', 'run'])
             unmark.assert_called_once_with(self.app._window)
-            self.assertTrue(
-                run.call_args.kwargs['env']['BLEACHBIT_APP_INSTANCE_SUFFIX'])
+            self.assertEqual(
+                run.call_args.kwargs['env']['PANGOCAIRO_BACKEND'], 'fc')
             self.assertEqual(quit_app.called, started)
             if started:
                 mark.assert_not_called()
@@ -1634,7 +1626,8 @@ class GUITestCase(common.BleachbitTestCase):
                                         ('en', Gtk.TextDirection.LTR)):
                 with self.subTest(language=language):
                     options.set('forced_language', language)
-                    app = Bleachbit(uac=False)
+                    with common.no_instance_handover():
+                        app = Bleachbit(uac=False)
                     app.set_application_id(
                         f'{self.app.get_application_id()}.DirectionTest.{language}')
                     app.set_flags(app.get_flags() |

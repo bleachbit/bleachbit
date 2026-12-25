@@ -1793,8 +1793,8 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                     mock.patch('bleachbit.Windows.shell.ShellExecuteEx', side_effect=error):
                 self.assertFalse(elevate_privileges(True), winerror)
 
-    def test_find_elevated_instance_window(self):
-        """Only a visible, marked GDK window of an elevated instance counts"""
+    def test_find_instance_window(self):
+        """Only a visible, marked GDK window of the same kind of instance counts"""
         own_pid = os.getpid()
         gdk = Windows.GDK_TOPLEVEL_CLASS
         windows = {
@@ -1828,17 +1828,19 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                 mock.patch.object(Windows._user32, 'GetPropW', get_prop), \
                 mock.patch('bleachbit.Windows.win32process.GetWindowThreadProcessId',
                            lambda hwnd: (0, windows[hwnd][3])), \
-                mock.patch('bleachbit.Windows._is_elevated_instance',
-                           side_effect=lambda pid, image, sid: pid == 200) as check:
-            self.assertEqual(Windows.find_elevated_instance_window(), 8)
+                mock.patch('bleachbit.Windows._is_same_instance',
+                           side_effect=lambda pid, *_args: pid == 200) as check:
+            self.assertEqual(Windows.find_instance_window(), 8)
             self.assertEqual([c.args[0] for c in check.call_args_list],
                              [100, 200])
+            self.assertEqual(
+                check.call_args.args[3], Windows._instance_level())
             windows.pop(8)
-            self.assertIsNone(Windows.find_elevated_instance_window())
+            self.assertIsNone(Windows.find_instance_window())
         error = pywintypes.error(5, 'OpenProcessToken', 'Access is denied.')
         with mock.patch('bleachbit.Windows._current_user_sid',
                         side_effect=error):
-            self.assertIsNone(Windows.find_elevated_instance_window())
+            self.assertIsNone(Windows.find_instance_window())
 
     def test_mark_instance_window(self):
         """The mark goes on the window and comes off when it unrealizes"""
@@ -1863,31 +1865,58 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         set_prop.assert_not_called()
         window.connect.assert_not_called()
 
-    def test_is_elevated_instance(self):
-        """The current process counts only with its own image and user"""
+    def test_process_folder(self):
+        """The normal and the console exe are one instance, another copy is not"""
+        folders = []
+        for path in (r'C:\Program Files\BleachBit\bleachbit.exe',
+                     r'c:\program files\bleachbit\bleachbit_console.exe',
+                     r'C:\BleachBit-Portable\bleachbit.exe'):
+            def query(_process, _flags, buf, _size, path=path):
+                buf.value = path
+                return 1
+            with mock.patch.object(Windows._kernel32,
+                                   'QueryFullProcessImageNameW', query):
+                folders.append(Windows._process_folder(0))
+        self.assertEqual(folders[0], folders[1])
+        self.assertNotEqual(folders[0], folders[2])
+
+    def test_is_same_instance(self):
+        """The current process counts only with its own folder, user and level"""
         import win32security  # pylint: disable=import-outside-toplevel
-        image = Windows._process_image_path(win32api.GetCurrentProcess())
-        self.assertTrue(os.path.isabs(image))
+        folder = Windows._process_folder(win32api.GetCurrentProcess())
+        self.assertTrue(os.path.isabs(folder))
         sid = Windows._current_user_sid()
         token = win32security.OpenProcessToken(
             win32api.GetCurrentProcess(), win32security.TOKEN_QUERY)
         try:
-            label = win32security.GetTokenInformation(
-                token, win32security.TokenIntegrityLevel)[0]
-            elevated = label.GetSubAuthority(
-                label.GetSubAuthorityCount() - 1) >= 0x3000
+            level = Windows._integrity_level(token)
         finally:
             win32api.CloseHandle(token)
         pid = os.getpid()
-        self.assertEqual(Windows._is_elevated_instance(pid, image, sid),
-                         elevated)
-        self.assertFalse(Windows._is_elevated_instance(
-            pid, image + 'x', sid))
+        self.assertTrue(Windows._is_same_instance(pid, folder, sid, level))
+        for other in (level - 0x1000, level + 0x1000):
+            self.assertFalse(
+                Windows._is_same_instance(pid, folder, sid, other))
+        self.assertFalse(Windows._is_same_instance(
+            pid, folder + 'x', sid, level))
         system = win32security.CreateWellKnownSid(
             win32security.WinLocalSystemSid)
-        self.assertFalse(Windows._is_elevated_instance(pid, image, system))
+        self.assertFalse(
+            Windows._is_same_instance(pid, folder, system, level))
         # PID 0 is the idle process
-        self.assertFalse(Windows._is_elevated_instance(0, image, sid))
+        self.assertFalse(Windows._is_same_instance(0, folder, sid, level))
+
+    def test_instance_level(self):
+        """An administrator hands over to no window below High"""
+        for level, admin, expected in ((0x1000, False, 0x1000),
+                                       (0x2000, False, 0x2000),
+                                       (0x2000, True, 0x3000),
+                                       (0x3000, True, 0x3000)):
+            with mock.patch('bleachbit.Windows._integrity_level',
+                            return_value=level), \
+                    mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                               return_value=admin):
+                self.assertEqual(Windows._instance_level(), expected)
 
     def test_activate_window(self):
         """Only a minimized window is restored, a closed one is reported"""
@@ -1907,17 +1936,29 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                 show.assert_not_called()
             focus.assert_called_once_with(1234)
 
+    @staticmethod
+    def _create_mutex(name, sddl):
+        """Create a mutex with this security and return its handle or None"""
+        import win32security  # pylint: disable=import-outside-toplevel
+        descriptor = ctypes.create_string_buffer(bytes(
+            win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+                sddl, win32security.SDDL_REVISION_1)))
+        attributes = Windows._SecurityAttributes(
+            ctypes.sizeof(Windows._SecurityAttributes),
+            ctypes.addressof(descriptor), False)
+        return Windows._instance_api().CreateMutexW(
+            ctypes.byref(attributes), False, name)
+
     def test_claim_instance(self):
         """The claim outlives its creator while another launch holds it"""
-        self.skipUnlessAdmin()
-        image = f'claim-test-{os.getpid()}.exe'
+        folder = f'claim-test-{os.getpid()}'
         wait = Windows._instance_api().WaitForSingleObject
         claimed = threading.Event()
         release = threading.Event()
         first = []
 
         def hold():
-            first.append(Windows._claim_instance(image))
+            first.append(Windows._claim_instance(folder))
             claimed.set()
             release.wait(10)
 
@@ -1929,7 +1970,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             self.assertIsNotNone(first[0])
             handles.append(first[0][0])
             self.assertTrue(first[0][1])
-            second = Windows._claim_instance(image)
+            second = Windows._claim_instance(folder)
             self.assertIsNotNone(second)
             handles.append(second[0])
             self.assertFalse(second[1])
@@ -1941,7 +1982,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             # WAIT_ABANDONED
             self.assertEqual(wait(second[0], 10000), 0x80)
             # A third launch must reach the same mutex
-            third = Windows._claim_instance(image)
+            third = Windows._claim_instance(folder)
             self.assertIsNotNone(third)
             handles.append(third[0])
             self.assertFalse(third[1])
@@ -1958,33 +1999,32 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                 win32api.CloseHandle(handle)
 
     def test_claim_instance_squatted(self):
-        """A mutex that Administrators do not own is not a claim"""
-        self.skipUnlessAdmin()
+        """A mutex without the owner or label of a claim is not one"""
         import win32security  # pylint: disable=import-outside-toplevel
-        image = f'claim-squat-{os.getpid()}.exe'
+        folder = f'claim-squat-{os.getpid()}'
+        level = Windows._instance_level()
         user = win32security.ConvertSidToStringSid(Windows._current_user_sid())
-        descriptor = ctypes.create_string_buffer(bytes(
-            win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
-                f'O:{user}D:(A;;GA;;;WD)', win32security.SDDL_REVISION_1)))
-        attributes = Windows._SecurityAttributes(
-            ctypes.sizeof(Windows._SecurityAttributes),
-            ctypes.addressof(descriptor), False)
-        squat = Windows._instance_api().CreateMutexW(
-            ctypes.byref(attributes), False,
-            Windows._instance_mutex_name(image))
-        self.assertTrue(squat)
-        try:
-            self.assertIsNone(Windows._claim_instance(image))
-        finally:
-            win32api.CloseHandle(squat)
+        # The second is what a process of a lower level creates
+        squats = [f'O:{user}D:(A;;GA;;;WD)',
+                  f'O:{user}D:(A;;GA;;;WD)S:(ML;;NW;;;S-1-16-{level - 1})']
+        if shell.IsUserAnAdmin():
+            squats += ['O:BAD:(A;;GA;;;WD)',
+                       Windows._INSTANCE_SDDL.format(user, level)]
+        for sddl in squats:
+            squat = self._create_mutex(
+                Windows._instance_mutex_name(folder, level), sddl)
+            self.assertTrue(squat, sddl)
+            try:
+                self.assertIsNone(Windows._claim_instance(folder), sddl)
+            finally:
+                win32api.CloseHandle(squat)
 
     def test_claim_instance_redirected(self):
         """A name linked to another name or directory is not a claim"""
-        self.skipUnlessAdmin()
-        image = f'claim-link-{os.getpid()}.exe'
+        folder = f'claim-link-{os.getpid()}'
         ntdll = ctypes.WinDLL('ntdll')
         # Not redirected, the claim works
-        claim = Windows._claim_instance(image)
+        claim = Windows._claim_instance(folder)
         self.assertIsNotNone(claim)
         path = Windows._object_name(claim[0])
         win32api.CloseHandle(claim[0])
@@ -2013,28 +2053,38 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                           ctypes.byref(nt_name(target)))
             try:
                 opened = Windows._instance_api().CreateMutexW(
-                    None, False, Windows._instance_mutex_name(image))
+                    None, False, Windows._instance_mutex_name(
+                        folder, Windows._instance_level()))
                 self.assertEqual(Windows._object_name(opened), target)
                 win32api.CloseHandle(opened)
-                # The claim creates the target itself, owned by
-                # Administrators, so only the name can refuse it
-                self.assertIsNone(Windows._claim_instance(image), target)
+                # The claim creates the target itself, with its own owner
+                # and label, so only the name can refuse it
+                self.assertIsNone(Windows._claim_instance(folder), target)
             finally:
                 win32api.CloseHandle(link)
 
     def test_claim_instance_refused_unelevated(self):
-        """An unelevated process cannot create the claim"""
+        """An unelevated process cannot create the claim of an elevated one"""
         if shell.IsUserAnAdmin():
             self.skipTest('requires an unelevated token')
-        image = f'claim-test-{os.getpid()}.exe'
-        # The name itself is available, so only the owner can refuse
-        mutex = Windows._instance_api().CreateMutexW(
-            None, False, Windows._instance_mutex_name(image))
+        folder = f'claim-test-{os.getpid()}'
+        name = Windows._instance_mutex_name(folder, 0x3000)
+        # The name itself is available, so only the security can refuse
+        mutex = self._create_mutex(name, 'D:(A;;GA;;;WD)')
         self.assertTrue(mutex)
         win32api.CloseHandle(mutex)
-        self.assertIsNone(Windows._claim_instance(image))
+        # The owner and the label each do
+        for sddl in ('O:BAD:(A;;GA;;;WD)',
+                     'D:(A;;GA;;;WD)S:(ML;;NW;;;HI)'):
+            self.assertFalse(self._create_mutex(name, sddl), sddl)
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                        return_value=True):
+            self.assertIsNone(Windows._claim_instance(folder))
+        # Its own claim is another one
+        self.assertNotEqual(Windows._instance_mutex_name(
+            folder, Windows._instance_level()), name)
 
-    def test_claim_elevated_instance(self):
+    def test_claim_or_find_instance(self):
         """Only a claim held elsewhere waits, every other case looks once"""
         error = pywintypes.error(5, 'CreateMutexW', 'Access is denied.')
         for result, waits in ((None, False), (error, False),
@@ -2046,9 +2096,9 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                                side_effect=[result]) as claim, \
                     mock.patch('bleachbit.Windows._wait_for_instance_window',
                                return_value=7) as wait, \
-                    mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                    mock.patch('bleachbit.Windows.find_instance_window',
                                return_value=8) as find:
-                self.assertEqual(Windows.claim_elevated_instance(),
+                self.assertEqual(Windows.claim_or_find_instance(),
                                  7 if waits else 8, result)
                 if waits:
                     wait.assert_called_once_with(2)
@@ -2059,14 +2109,14 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                 if isinstance(result, tuple):
                     self.assertEqual(Windows._instance_owned, result[1])
                     # The claim stays, a second app only looks
-                    self.assertEqual(Windows.claim_elevated_instance(), 8)
+                    self.assertEqual(Windows.claim_or_find_instance(), 8)
                     claim.assert_called_once()
 
     def test_wait_for_instance_window(self):
         """The wait ends at a window, the claim or the deadline, after a last look"""
         kernel32 = Windows._instance_api()
         with mock.patch.object(Windows, '_instance_owned', False), \
-                mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                mock.patch('bleachbit.Windows.find_instance_window',
                            side_effect=[None, None, 9]), \
                 mock.patch.object(kernel32, 'WaitForSingleObject',
                                   return_value=Windows._WAIT_TIMEOUT) as wait:
@@ -2077,7 +2127,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         for result, owned in ((0x80, True), (0xFFFFFFFF, False)):
             for last in (None, 9):
                 with mock.patch.object(Windows, '_instance_owned', False), \
-                        mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                        mock.patch('bleachbit.Windows.find_instance_window',
                                    side_effect=[None, last]), \
                         mock.patch.object(kernel32, 'WaitForSingleObject',
                                           return_value=result):
@@ -2085,12 +2135,12 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                                      last)
                     self.assertEqual(Windows._instance_owned, owned)
         with mock.patch.object(Windows, 'INSTANCE_WAIT_SECONDS', 0), \
-                mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                mock.patch('bleachbit.Windows.find_instance_window',
                            return_value=9) as find:
             self.assertEqual(Windows._wait_for_instance_window(5), 9)
         find.assert_called_once_with()
 
-    def test_hand_over_to_elevated_instance(self):
+    def test_hand_over_to_instance(self):
         """A closed target sends a waiter back to waiting, an owner looks once"""
         for first, activations, owned, again, expected in (
                 (None, [], False, None, False),
@@ -2101,15 +2151,15 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                 (1, [False, True], True, 3, True)):
             with mock.patch.object(Windows, '_instance_claim', 2), \
                     mock.patch.object(Windows, '_instance_owned', owned), \
-                    mock.patch('bleachbit.Windows.claim_elevated_instance',
+                    mock.patch('bleachbit.Windows.claim_or_find_instance',
                                return_value=first), \
                     mock.patch('bleachbit.Windows.activate_window',
                                side_effect=activations) as activate, \
                     mock.patch('bleachbit.Windows._wait_for_instance_window',
                                return_value=again) as wait, \
-                    mock.patch('bleachbit.Windows.find_elevated_instance_window',
+                    mock.patch('bleachbit.Windows.find_instance_window',
                                return_value=again) as find:
-                self.assertEqual(Windows.hand_over_to_elevated_instance(),
+                self.assertEqual(Windows.hand_over_to_instance(),
                                  expected)
             self.assertEqual(activate.call_count, len(activations))
             retried = len(activations) > 1 or activations == [False]
