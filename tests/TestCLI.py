@@ -638,7 +638,7 @@ class CLITestCase(common.BleachbitTestCase):
         mock_app.run.assert_called_once()
 
     def test_process_cmd_line_gui_gtk_unavailable(self):
-        """--gui logs error, shows POSIX dialog, and exits 1 when GTK fails."""
+        """Explicit GUI requests must not wait for a dialog on GTK failure."""
         import builtins
         real_import = builtins.__import__
 
@@ -648,16 +648,18 @@ class CLITestCase(common.BleachbitTestCase):
                     'GTK is required but not available: GLIBC_2.43 not found')
             return real_import(name, *args, **kwargs)
 
-        with patch('bleachbit.Bootstrap.check_wayland_and_root', return_value=False), \
-                patch('bleachbit.GtkShim.show_posix_error_dialog') as mock_dialog, \
-                patch('builtins.__import__', side_effect=fake_import), \
-                patch('sys.argv', ['bleachbit', '--gui']):
-            with self.assertRaises(SystemExit) as cm:
-                process_cmd_line()
-            self.assertEqual(cm.exception.code, 1)
-        mock_dialog.assert_called_once()
-        self.assertEqual(mock_dialog.call_args[0][0], 'BleachBit')
-        self.assertIn('GLIBC_2.43 not found', mock_dialog.call_args[0][1])
+        for args in (['--gui'], ['--gui', '--exit']):
+            with self.subTest(args=args), \
+                    patch('bleachbit.Bootstrap.check_wayland_and_root', return_value=False), \
+                    patch('bleachbit.GtkShim.show_posix_error_dialog') as mock_dialog, \
+                    patch('builtins.__import__', side_effect=fake_import), \
+                    patch('sys.argv', ['bleachbit', *args]), \
+                    self.assertLogs('bleachbit.GtkShim', level='ERROR') as logs:
+                with self.assertRaises(SystemExit) as cm:
+                    process_cmd_line()
+                self.assertEqual(cm.exception.code, 1)
+                self.assertIn('GLIBC_2.43 not found', logs.output[0])
+                mock_dialog.assert_not_called()
 
     def test_process_cmd_line_no_command(self):
         """Unit test for process_cmd_line() with no command"""
