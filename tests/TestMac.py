@@ -547,6 +547,32 @@ class MacTestCase(common.BleachbitTestCase):
         self.assertEqual(Cookie.list_cookies(path), [('bleachbit.org',)])
 
     @common.skipUnlessMac
+    def test_vuze_cookie_keep_list(self):
+        """Vuze preserves kept domains in both macOS cookie locations."""
+        from bleachbit.CleanerML import CleanerML
+
+        records = [(domain, self._make_cookie_record(domain))
+                   for domain in ('keep.example', 'remove.example')]
+        data = _serialize_safari_cookie_records([{'records': records}])
+        paths = []
+        for folder in ('Cookies', 'HTTPStorages'):
+            directory = self.mkdir(os.path.join('Library', folder))
+            path = os.path.join(directory, 'com.azureus.vuze.binarycookies')
+            paths.append(self.write_file(path, data))
+
+        with common.set_temporary_env('HOME', self.tempdir), \
+                mock.patch('bleachbit.Action.load_keep_list',
+                           return_value={'keep.example'}):
+            cleaner = CleanerML('cleaners/vuze.xml').get_cleaner()
+            commands = list(cleaner.get_commands('cookies'))
+            self.assertCountEqual([cmd.path for cmd in commands], paths)
+            for cmd in commands:
+                with self.subTest(path=cmd.path):
+                    list(cmd.execute(True))
+                    self.assertEqual(
+                        list_safari_cookies(cmd.path), ['keep.example'])
+
+    @common.skipUnlessMac
     def test_real_safari_cookies_read_sanity(self):
         """Reading real Safari cookie files must not crash or yield garbage."""
         from bleachbit import Cookie

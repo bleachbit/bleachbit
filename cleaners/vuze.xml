@@ -35,8 +35,8 @@ later.  See the COPYING file in the top-level directory.
   <option id="cookies" os="macos">
     <label>Cookies</label>
     <description>Delete cookies, which store login information, website preferences, and tracking identifiers</description>
-    <action command="delete" search="file" path="~/Library/Cookies/com.azureus.vuze.binarycookies"/>
-    <action command="delete" search="file" path="~/Library/HTTPStorages/com.azureus.vuze.binarycookies"/>
+    <action command="cookie" search="file" path="~/Library/Cookies/com.azureus.vuze.binarycookies"/>
+    <action command="cookie" search="file" path="~/Library/HTTPStorages/com.azureus.vuze.binarycookies"/>
   </option>
   <option id="logs">
     <label>Logs</label>
