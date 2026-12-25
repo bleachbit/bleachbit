@@ -24,12 +24,15 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="walk.all" path="$$base$$/Code Cache"/>
     <action command="delete" search="walk.all" path="$$base$$/GPUCache"/>
     <action command="delete" search="file" path="$$base$$/Network Persistent State"/>
+    <action command="delete" search="file" path="$$base$$/Network/Network Persistent State" os="windows"/>
   </option>
   <option id="cookies">
     <label>Cookies</label>
     <description>Delete cookies, which store login information, website preferences, and tracking identifiers</description>
     <action command="delete" search="file" path="$$base$$/Cookies"/>
     <action command="delete" search="file" path="$$base$$/Cookies-journal"/>
+    <action command="delete" search="file" path="$$base$$/Network/Cookies" os="windows"/>
+    <action command="delete" search="file" path="$$base$$/Network/Cookies-journal" os="windows"/>
     <action command="delete" search="file" path="$$base$$/Preferences"/>
   </option>
   <option id="history">
@@ -45,6 +48,7 @@ later.  See the COPYING file in the top-level directory.
     <label>Vacuum</label>
     <description>Clean database fragmentation to reduce space and improve speed without removing any data</description>
     <action command="sqlite.vacuum" search="file" path="$$base$$/Cookies"/>
+    <action command="sqlite.vacuum" search="file" path="$$base$$/Network/Cookies" os="windows"/>
     <action command="sqlite.vacuum" search="file" path="$$base$$/Origin Bound Certs"/>
     <action command="sqlite.vacuum" search="file" path="$$base$$/QuotaManager"/>
     <action command="sqlite.vacuum" search="file" path="$$base$$/databases/Databases.db"/>

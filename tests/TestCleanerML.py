@@ -1345,6 +1345,41 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                         self.assertIn(nel, self._bundled_option_paths(
                             cleaner_id, 'history', 'linux'))
 
+    def test_slack_discord_network(self):
+        """Slack and Discord cover the Network/ subdirectory used on Windows"""
+        home = self.mkdtemp(prefix='bleachbit-slack-discord')
+        files = {
+            'cache': ('Network Persistent State',),
+            'cookies': ('Cookies', 'Cookies-journal'),
+            'vacuum': ('Cookies',),
+        }
+
+        def expandvars(path):
+            # Only Windows expands %UserProfile%
+            return path.replace('%UserProfile%', home).replace('\\', os.sep)
+
+        env = {'HOME': home, 'USERPROFILE': home}
+        for cleaner_id, platform, folder in (
+                ('slack', 'win32', 'AppData/Roaming/Slack'),
+                ('slack', 'linux', '.config/Slack'),
+                ('discord', 'win32', 'AppData/Roaming/discord'),
+                ('discord', 'linux', '.config/discord')):
+            base = os.path.join(home, os.path.normpath(folder))
+            for option_id, names in files.items():
+                expected = [os.path.join(base, name) for name in names]
+                network = [os.path.join(base, 'Network', name)
+                           for name in names]
+                for path in expected + network:
+                    common.touch_file(path)
+                if platform == 'win32':
+                    expected += network
+                with self.subTest(cleaner_id=cleaner_id, platform=platform,
+                                  option_id=option_id), \
+                        mock.patch.dict(os.environ, env), \
+                        mock.patch('os.path.expandvars', expandvars):
+                    self.assertEqual(expected, self._bundled_option_paths(
+                        cleaner_id, option_id, platform))
+
     def test_ie_history_keeps_feature_control(self):
         """IE history leaves the Internet Feature Control settings alone"""
         cleaner = self._load_real_cleaner_as('internet_explorer.xml', 'win32')
