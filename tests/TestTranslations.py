@@ -17,16 +17,19 @@ For format-string validation run ``make -C po tests``.
 
 import ast
 import os
-import re
+import sys
 import unittest
 import warnings
 
-_PO_DIR = os.path.join(os.path.dirname(__file__), '..', 'po')
+_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PO_DIR = os.path.join(_ROOT_DIR, 'po')
 
-# Matches ${name} placeholders and $(name) language string references used
-# in NSIS strings, e.g. ${prodname} and $(^NameDA).
-_NSIS_PLACEHOLDER = re.compile(
-    r'\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$\(\^?[A-Za-z_][A-Za-z0-9_]*\)')
+# Allow running this file directly as well as through unittest discovery.
+if __name__ == '__main__' and not __package__:
+    sys.path.insert(0, _ROOT_DIR)
+
+# pylint: disable-next=wrong-import-position
+from windows.nsis_translations import _check_filename_text, nsis_placeholders
 
 
 def _parse_po_string(token):
@@ -116,8 +119,8 @@ class TestTranslations(unittest.TestCase):
             for msgctxt, msgid, msgstr in self._po_entries(po_path, failures):
                 if not msgctxt or not msgctxt.startswith('nsis:'):
                     continue
-                expected = sorted(_NSIS_PLACEHOLDER.findall(msgid))
-                actual = sorted(_NSIS_PLACEHOLDER.findall(msgstr))
+                expected = nsis_placeholders(msgid)
+                actual = nsis_placeholders(msgstr)
                 if expected != actual:
                     failures.append(
                         f"{os.path.basename(po_path)}: msgctxt={msgctxt} "
@@ -128,14 +131,14 @@ class TestTranslations(unittest.TestCase):
 
     def test_nsis_shortcut_names_are_plain(self):
         """Shortcut translations become .lnk names, so no path separators"""
-        reject = re.compile(r'[\\/$\x00-\x1f]')
-        keys = ('nsis:SHORTCUT_NO_UAC', 'nsis:SHORTCUT_DEBUGGING_TERMINAL')
         failures = []
         for po_path in self._po_files():
             for msgctxt, _msgid, msgstr in self._po_entries(po_path, failures):
-                if msgctxt not in keys:
+                if not msgctxt or not msgctxt.startswith('nsis:'):
                     continue
-                if reject.search(_NSIS_PLACEHOLDER.sub('', msgstr)):
+                try:
+                    _check_filename_text(msgctxt[len('nsis:'):], msgstr)
+                except RuntimeError:
                     failures.append(
                         f"{os.path.basename(po_path)}: {msgctxt} {msgstr!r}")
         self.assertEqual([], failures,

@@ -241,10 +241,16 @@ def _parse_po_file(po_path, expected_msgids=None):
     return entries
 
 
-# ${name} placeholders and $(name) language string references, e.g.
-# ${prodname} and $(^NameDA).
-_PLACEHOLDER_RE = re.compile(
-    r'\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$\(\^?[A-Za-z_][A-Za-z0-9_]*\)')
+# Consume $$ as a pair so its second dollar cannot start a reference.
+# NSIS reads a LangString name through the first ')'. Keep an unterminated
+# reference too, so a stray '$(' triggers a mismatch.
+_NSIS_TOKEN_RE = re.compile(
+    r'\$\$|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$\([^)]*(?:\)|\Z)')
+
+
+def nsis_placeholders(text):
+    """Return sorted ${...} and $(...) references, preserving duplicates."""
+    return sorted(token for token in _NSIS_TOKEN_RE.findall(text) if token != '$$')
 
 
 def _checked_translation(locale, key, text, english):
@@ -255,8 +261,8 @@ def _checked_translation(locale, key, text, english):
     shows as empty), and tests/TestTranslations.py only reports it after
     the .po is on master. Fall back the way msgfmt does for fuzzy.
     """
-    expected = sorted(_PLACEHOLDER_RE.findall(english))
-    actual = sorted(_PLACEHOLDER_RE.findall(text))
+    expected = nsis_placeholders(english)
+    actual = nsis_placeholders(text)
     if expected == actual:
         return text
     print(f'WARNING: {locale} {key}: placeholders {actual} differ from '
@@ -507,7 +513,8 @@ class TestNsisEscaping(unittest.TestCase):
         _check_filename_text('SHORTCUT_NO_UAC', '${prodname} (Ei UAC:ta).')
         _check_filename_text('WELCOME_TEXT', r'..\$INSTDIR')
         for bad in (r'..\..\Startup\x', 'a/b', '$INSTDIR', 'a\nb',
-                    '${prodname}/x'):
+                    '${prodname}/x', '${prodname} $(extra/name)',
+                    '${prodname} $(extra)'):
             with self.assertRaises(RuntimeError):
                 _check_filename_text('SHORTCUT_NO_UAC', bad)
 
@@ -617,12 +624,21 @@ msgstr "Current translation"
         self.assertEqual(self._parse_po_text(content, expected),
                          {'nsis:CURRENT_KEY': 'Current translation'})
 
+    def test_nsis_placeholders(self):
+        """Dollar pairs are literal, and a third dollar starts a reference."""
+        self.assertEqual(nsis_placeholders('$$(^NameDA) $${prodname}'), [])
+        self.assertEqual(nsis_placeholders('$$$(^NameDA) $$${prodname}'),
+                         ['$(^NameDA)', '${prodname}'])
+        self.assertEqual(nsis_placeholders('$(extra-name) $(extra-name)'),
+                         ['$(extra-name)', '$(extra-name)'])
+
     def test_checked_translation_falls_back_on_placeholder_mismatch(self):
         """A translation missing or mangling a placeholder yields English"""
         english = '${prodname} is installed in ${VERSION}.'
         good = '${VERSION}: ${prodname} ok'
         self.assertEqual(_checked_translation('de', 'X', good, english), good)
         for bad in ('A(z) $ el lesz ${VERSION}', '${proname} ${VERSION}',
+                    '$${prodname} ${VERSION}',
                     '${prodname} ${prodname} ${VERSION}', 'no placeholders'):
             with self.subTest(bad=bad), \
                     unittest.mock.patch('sys.stderr', new=io.StringIO()) as err:
@@ -636,6 +652,10 @@ msgstr "Current translation"
         good = 'Remove $(^NameDA) for these users.'
         self.assertEqual(_checked_translation('ga', 'X', good, english), good)
         for bad in ('Remove $(^NameDA for these users).',
+                    'Remove $(^NameDA $(^NameDA) for these users.',
+                    'Remove $(^NameDA) for these users. $(',
+                    'Remove $(^NameDA) and $(extra-name).',
+                    'Remove $$(^NameDA) for these users.',
                     'Remove $(^Name) for these users.',
                     'Remove it for these users.'):
             with self.subTest(bad=bad), \
