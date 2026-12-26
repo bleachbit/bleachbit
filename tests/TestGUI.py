@@ -50,8 +50,7 @@ class GUITestCase(common.BleachbitTestCase):
     @classmethod
     def setUpClass(cls):
         from bleachbit.GuiApplication import Bleachbit
-        with common.no_instance_handover():
-            cls.app = Bleachbit(auto_exit=False, uac=False)
+        cls.app = Bleachbit(uac=False, instance_handover=False)
         cls._lang_env = common.set_temporary_env('LANGUAGE', 'en')
         cls._lang_env.__enter__()
         # reminder: the set up in the parent class creates a clean
@@ -972,13 +971,33 @@ class GUITestCase(common.BleachbitTestCase):
                              'disabled:')
 
     @common.skipUnlessWindows
-    def test_main_window_marked(self):
-        """Later launches can hand over to the main window"""
+    def test_instance_window_marking(self):
+        """Only participating elevated launches advertise their window."""
         from bleachbit import Windows
-        hwnd = Windows._get_window_handle(self.get_window())
+        from bleachbit.GuiApplication import Bleachbit
+        window = mock.Mock()
+        window.get_window.return_value = self.get_window().get_window()
+        hwnd = Windows._get_window_handle(window)
         self.assertTrue(hwnd)
-        self.assertTrue(Windows._window_prop_api().GetPropW(
-            hwnd, Windows.INSTANCE_PROP))
+        get_prop = Windows._window_prop_api().GetPropW
+        self.assertFalse(get_prop(hwnd, Windows.INSTANCE_PROP))
+        # Use a private property even when testing a participating launch.
+        with mock.patch.object(Windows, 'INSTANCE_PROP', f'BleachBit.Test.{os.getpid()}'), \
+                mock.patch.object(Windows.shell, 'IsUserAnAdmin', return_value=True), \
+                mock.patch.object(Windows, 'hand_over_to_elevated_instance',
+                                  return_value=False) as hand_over, \
+                mock.patch('bleachbit.GuiApplication.GUI', return_value=window), \
+                mock.patch.object(GLib, 'idle_add'), mock.patch.dict(os.environ):
+            try:
+                for worker, enabled in (('gw0', True), ('', False), ('', True)):
+                    os.environ['PYTEST_XDIST_WORKER'] = worker
+                    app = Bleachbit(uac=False, instance_handover=enabled)
+                    app.do_activate()
+                    self.assertEqual(bool(get_prop(hwnd, Windows.INSTANCE_PROP)),
+                                     enabled and not worker)
+                hand_over.assert_called_once_with()
+            finally:
+                Windows.unmark_instance_window(window)
 
     @common.skipUnlessWindows
     def test_elevated_instance_activates_running_one(self):
@@ -1756,7 +1775,7 @@ class GUITestCase(common.BleachbitTestCase):
                                         ('en', Gtk.TextDirection.LTR)):
                 with self.subTest(language=language):
                     options.set('forced_language', language)
-                    app = Bleachbit(uac=False)
+                    app = Bleachbit(uac=False, instance_handover=False)
                     app.set_application_id(
                         f'{self.app.get_application_id()}.DirectionTest.{language}')
                     app.set_flags(app.get_flags() |

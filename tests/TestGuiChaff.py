@@ -43,8 +43,7 @@ if HAVE_GTK:
 @pytest.mark.xdist_group('gui')
 class GuiChaffTestCase(common.BleachbitTestCase):
     """Test case for module GuiChaff"""
-    with common.no_instance_handover():
-        app = Bleachbit(auto_exit=False, uac=False) if HAVE_GTK else None
+    app = Bleachbit(uac=False, instance_handover=False) if HAVE_GTK else None
 
     @classmethod
     def setUpClass(cls):

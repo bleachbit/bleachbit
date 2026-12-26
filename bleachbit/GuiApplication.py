@@ -74,7 +74,8 @@ class Bleachbit(Gtk.Application):
     _shred_paths = None
     _auto_exit = False
 
-    def __init__(self, uac=True, shred_paths=None, auto_exit=False):
+    def __init__(self, uac=True, shred_paths=None, auto_exit=False,
+                 instance_handover=True):
 
         application_id_suffix = self._init_windows_misc(
             auto_exit, shred_paths, uac)
@@ -88,6 +89,7 @@ class Bleachbit(Gtk.Application):
         if shred_paths:
             # The paths would never reach an already running instance
             flags |= Gio.ApplicationFlags.NON_UNIQUE
+        self._accept_handover = False
         if IS_WINDOWS:
             if Windows.shell.IsUserAnAdmin():
                 # The session bus is shared with unelevated processes:
@@ -96,10 +98,11 @@ class Bleachbit(Gtk.Application):
                 flags |= Gio.ApplicationFlags.NON_UNIQUE
                 os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
                 # A fontconfig restart claims too: it waits for its parent
-                if not (shred_paths or auto_exit or xdist_worker):
+                if instance_handover and not (shred_paths or auto_exit or xdist_worker):
                     # Single instance without the bus
                     if Windows.hand_over_to_elevated_instance():
                         sys.exit(0)
+                    self._accept_handover = True
         Gtk.Application.__init__(
             self, application_id=application_id, flags=flags)
         GLib.set_prgname('org.bleachbit.BleachBit')
@@ -460,8 +463,7 @@ class Bleachbit(Gtk.Application):
                     window.destroy()
                 return
         self._window.present()
-        if IS_WINDOWS and is_first_activation and \
-                not (self._shred_paths or self._auto_exit):
+        if is_first_activation and self._accept_handover:
             Windows.mark_instance_window(self._window)
         if self._shred_paths:
             # A later activation must not shred the same paths again
