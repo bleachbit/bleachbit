@@ -340,6 +340,9 @@ APPIMAGE_OUTPUT ?= $(APPIMAGE_OUTPUT_DIR)/BleachBit-$(shell $(PYTHON_CMD) -c "im
 # provides. Keep the GLib family together with the host GIO's mount libraries.
 APPIMAGE_HOST_LIBS := libglib-2.0.so* libgobject-2.0.so* libgio-2.0.so* \
 	libgmodule-2.0.so* libmount.so* libblkid.so*
+# Bundle the pixbuf SVG loader, but use the desktop's librsvg. Including
+# its XML and ICU dependencies nearly doubles the size of the AppImage.
+APPIMAGE_HOST_LIBS += librsvg-2.so* libxml2.so* libicuuc.so* libicudata.so*
 LINUXDEPLOY ?= linuxdeploy-x86_64.AppImage
 LINUXDEPLOY_GTK_PLUGIN ?= linuxdeploy-plugin-gtk.sh
 # Pinned release and commit, bump the hashes with them

@@ -19,6 +19,7 @@ RUN apt-get update \
         gobject-introspection \
         libfuse2 \
         libgtk-3-0 \
+        librsvg2-common \
         libxml2-utils \
         locales \
         pkg-config \
