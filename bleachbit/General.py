@@ -163,7 +163,8 @@ def remove_appimage_env(env):
     bundled libraries, which can break programs of the host. Drop the path
     entries inside the AppImage. No-op outside of an AppImage.
     """
-    appdir = env.get('APPDIR')
+    # path_startswith() adds its own directory separator.
+    appdir = env.get('APPDIR', '').rstrip(os.sep)
     if not appdir:
         return env
     ret = {}

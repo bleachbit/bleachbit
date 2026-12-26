@@ -526,9 +526,10 @@ class ShowPosixErrorDialogTestCase(unittest.TestCase):
     def test_zenity_fails(self):
         """Return False when zenity cannot start"""
         # The dynamic linker exits 127
-        result, _mock_run = self._show(
+        result, mock_run = self._show(
             {'DISPLAY': ':0'}, return_value=mock.Mock(returncode=127))
         self.assertFalse(result)
+        self.assertEqual(mock_run.call_args[1]['errors'], 'replace')
         result, _mock_run = self._show(
             {'DISPLAY': ':0'}, side_effect=OSError('cannot execute'))
         self.assertFalse(result)

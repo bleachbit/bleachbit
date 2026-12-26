@@ -184,11 +184,18 @@ class GeneralTestCase(common.BleachbitTestCase):
                'SIBLING': f'{appdir}2/lib',
                'PATH': '/usr/bin::/bin',
                'HOME': '/home/u'}
-        self.assertEqual(remove_appimage_env(env),
-                         {'XDG_DATA_DIRS': '/usr/share:/opt/share',
-                          'SIBLING': f'{appdir}2/lib',
-                          'PATH': '/usr/bin::/bin',
-                          'HOME': '/home/u'})
+        for directory in (appdir, appdir + '/'):
+            with self.subTest(appdir=directory):
+                env['APPDIR'] = directory
+                self.assertEqual(remove_appimage_env(env),
+                                 {'XDG_DATA_DIRS': '/usr/share:/opt/share',
+                                  'SIBLING': f'{appdir}2/lib',
+                                  'PATH': '/usr/bin::/bin',
+                                  'HOME': '/home/u'})
+
+        # An empty prefix would match every absolute path.
+        env = dict(host_env, APPDIR='/')
+        self.assertEqual(remove_appimage_env(env), env)
 
     def test_sanitize_root_env_non_root(self):
         """Not running as root: environment is returned unchanged."""

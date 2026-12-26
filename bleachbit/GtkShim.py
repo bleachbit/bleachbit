@@ -287,6 +287,7 @@ def show_posix_error_dialog(title, message):
     from bleachbit.General import remove_appimage_env, resolve_exe, sanitize_root_env
     zenity = resolve_exe('zenity')
     if not os.path.isabs(zenity):
+        logger.debug('Zenity not found, cannot show the startup error')
         return False
     env = sanitize_root_env(remove_appimage_env(dict(os.environ)))
     if (IS_LINUX or IS_BSD) and os.geteuid() == 0:
@@ -299,6 +300,7 @@ def show_posix_error_dialog(title, message):
              '--title', title, '--text', message],
             env=env,
             stderr=subprocess.PIPE,
+            errors='replace',
             check=False,
         )
     except OSError as e:
