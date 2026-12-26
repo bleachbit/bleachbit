@@ -410,6 +410,11 @@ appimage-native: $(LINUXDEPLOY) $(LINUXDEPLOY_GTK_PLUGIN)
 		"$(APPIMAGE_APPDIR)/apprun-hooks/linuxdeploy-plugin-gtk.sh"
 	echo 'export GDK_PIXBUF_MODULEDIR="$$APPDIR/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders"' \
 		>> "$(APPIMAGE_APPDIR)/apprun-hooks/linuxdeploy-plugin-gtk.sh"
+	# Mint's XApp GTK module registers favorites:///. Search the host
+	# directory after the bundled modules only when XApp is installed.
+	echo 'if [ -f /usr/lib/x86_64-linux-gnu/gtk-3.0/modules/libxapp-gtk3-module.so ]; then' \
+		'export GTK_PATH="$$GTK_PATH:/usr/lib/x86_64-linux-gnu/gtk-3.0"; fi' \
+		>> "$(APPIMAGE_APPDIR)/apprun-hooks/linuxdeploy-plugin-gtk.sh"
 	# The GTK plugin already copied these libraries. Remove them and prevent
 	# linuxdeploy from adding them back when it resolves GTK dependencies.
 	rm -f $(foreach lib,$(APPIMAGE_HOST_LIBS),"$(APPIMAGE_APPDIR)/usr/lib/"$(lib))
