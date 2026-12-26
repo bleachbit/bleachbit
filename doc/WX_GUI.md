@@ -22,7 +22,9 @@ python3 bleachbit-wx.py
 ```
 
 Requires `wxPython >= 4.2` in addition to the usual BleachBit
-dependencies.  On Debian/Ubuntu:
+dependencies.  Windows builds bundle wxPython 4.4.0 (wxWidgets 3.4.0).
+
+On Debian/Ubuntu:
 
 ```
 sudo apt install python3-wxgtk4.0
@@ -341,12 +343,12 @@ The wx front-end aims to be usable by blind users via screen readers
 - `Accessibility.NoticeBar` (a `wx.InfoBar`) is an MSAA *alert* named
   after its message and raises `EVENT_SYSTEM_ALERT` when it shows one,
   so NVDA speaks the notice without moving the focus.  The main window
-  and the Preferences dialog use it for the GTK info bar messages.  It
-  behaves the same with the pinned wxPython 4.2 as wxPython 4.3 does by
-  itself: Tab goes to the close button instead of the bar (which NVDA
-  would read as "panel"), the close button is named after its tooltip
-  (*Hide this notification message.*), and when the bar hides while
-  its close button has the focus, the focus moves to the next control.
+  and the Preferences dialog use it for the GTK info bar messages.
+  On Windows, wxPython 4.4 raises the alert itself. BleachBit raises it
+  on older versions. Rapid repeats extend the timeout without another
+  announcement. Tab goes to the close button, named after its tooltip
+  (*Hide this notification message.*). If the button has focus when the
+  bar hides, focus moves to the next control.
 - Option groups are `wx.StaticBox`es whose controls are their
   children, so NVDA announces the group name.  Confirmation dialogs are
   `wx.RichMessageDialog`s, which are native task dialogs on Windows.

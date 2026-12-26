@@ -87,6 +87,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
             # widgets during app teardown.
             try:
                 app.ProcessPendingEvents()
+                # Destroy() defers top-level windows until idle. wxMSW 3.4
+                # warns if they still exist when it unregisters their classes.
+                if wx.Platform == '__WXMSW__':
+                    wx.Yield()
             except Exception:
                 pass
             # Exit the app's main loop if it is still running (e.g. after
@@ -1262,7 +1266,6 @@ class GUIwxTestCase(common.BleachbitTestCase):
             with mock.patch.object(wx.Accessible, 'NotifyEvent',
                                    create=True) as notify:
                 notice_bar.show_notice('Restart BleachBit for full effect.')
-                notice_bar.show_notice('Restart BleachBit for full effect.')
             self.assertEqual('Restart BleachBit for full effect.',
                              notice_bar.get_message())
             self.assertEqual('More details', checkbox.GetToolTipText())
@@ -1272,10 +1275,13 @@ class GUIwxTestCase(common.BleachbitTestCase):
             # Announced once, as an alert carrying the message.  The bar
             # itself is the alert, so the message is read as the context
             # of its close button.
-            notify.assert_called_once()
-            self.assertEqual(wx.ACC_EVENT_SYSTEM_ALERT,
-                             notify.call_args.args[0])
-            self.assertIs(notice_bar, notice_bar._alert_window)
+            if wx.VERSION >= (4, 4):
+                # ShowMessage already raised the alert in C++.
+                notify.assert_not_called()
+            else:
+                notify.assert_called_once_with(
+                    wx.ACC_EVENT_SYSTEM_ALERT, notice_bar,
+                    wx.OBJID_CLIENT, wx.ACC_SELF)
             acc = notice_bar._bb_accessible
             self.assertEqual((wx.ACC_OK, wx.ROLE_SYSTEM_ALERT),
                              acc.GetRole(wx.ACC_SELF))
@@ -1297,6 +1303,36 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 listbox._bb_accessible.GetName(wx.ACC_SELF))
         finally:
             frame.Destroy()
+
+    def test_notice_bar_repeated_alerts(self):
+        """Rapid repeats extend the timeout without another MSAA alert."""
+        acc_module = self.AccessibilityModule
+        if not acc_module._HAVE_MSAA:
+            self.skipTest('MSAA is only available on Windows')
+        frame = wx.Frame(None)
+        self.addCleanup(frame.Destroy)
+        notice_bar = acc_module.NoticeBar(frame)
+        with mock.patch.object(acc_module.time, 'monotonic') as clock, \
+                mock.patch.object(wx.Accessible, 'NotifyEvent') as notify, \
+                mock.patch.object(notice_bar, 'ShowMessage',
+                                  wraps=notice_bar.ShowMessage) as show:
+            # wxWidgets 3.4 emits one alert per ShowMessage call.
+            alert = show if wx.VERSION >= (4, 4) else notify
+            clock.return_value = 10.0
+            notice_bar.show_notice('Restart')
+            clock.return_value = 10.5
+            with mock.patch.object(notice_bar._timer, 'Restart') as restart:
+                notice_bar.show_notice('Restart')
+                restart.assert_called_once_with(acc_module.NOTICE_TIMEOUT_MS)
+            self.assertEqual(1, alert.call_count)
+            notice_bar.show_notice('Changed')
+            self.assertEqual(2, alert.call_count)
+            clock.return_value = 11.5
+            notice_bar.show_notice('Changed')
+            self.assertEqual(3, alert.call_count)
+            notice_bar.Dismiss()
+            notice_bar.show_notice('Changed')
+            self.assertEqual(4, alert.call_count)
 
     def test_notice_bar_focus(self):
         """Tab reaches the close button, and closing moves the focus on."""

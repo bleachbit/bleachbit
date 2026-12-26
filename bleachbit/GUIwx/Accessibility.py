@@ -32,6 +32,10 @@ import wx
 # ``wx.Accessible`` is only implemented on Windows (MSAA).
 _HAVE_MSAA = wx.Platform == '__WXMSW__' and hasattr(wx, 'Accessible')
 
+# On Windows wxWidgets 3.4 raises the alert in ShowMessage() and calls
+# Dismiss() from the close button. Earlier versions need both workarounds.
+_NATIVE_INFOBAR = _HAVE_MSAA and wx.VERSION >= (4, 4)
+
 # Milliseconds before a notice hides itself, as in the GTK GUI.
 NOTICE_TIMEOUT_MS = 15000
 
@@ -154,11 +158,9 @@ class NoticeBar(wx.InfoBar):
     an alert event is raised whenever a message is shown, so NVDA (and
     other screen readers) speak the message without moving the focus.
 
-    The bar works the same with wxPython 4.2 and 4.3, as wxPython 4.3
-    does by itself: Tab goes to the close button, not to the bar
-    (which NVDA reads as "panel"); the close button is named after its
-    tooltip, *Hide this notification message.*; and a screen reader
-    reads the message as the close button's context.
+    Tab goes to the close button. Its tooltip, *Hide this notification
+    message.*, gives the button its name, and a screen reader reads the
+    message as the button's context.
     """
 
     def __init__(self, parent):
@@ -166,12 +168,10 @@ class NoticeBar(wx.InfoBar):
         self._message = ''
         self._shown_at = 0.0
         self._timer = None
-        self._alert_window = None
         self._close_button = next(
             (child for child in self.GetChildren()
              if isinstance(child, wx.Button)), None)
         if _HAVE_MSAA:
-            self._alert_window = self
             acc = _accessible(self)
             acc.role = wx.ROLE_SYSTEM_ALERT
             acc.name = lambda: self._message
@@ -180,8 +180,8 @@ class NoticeBar(wx.InfoBar):
                 set_accessible_name(self._close_button,
                                     self._close_button.GetToolTipText())
         self.Bind(wx.EVT_SET_FOCUS, self._on_set_focus)
-        # The close button hides the bar without calling Dismiss().
-        self.Bind(wx.EVT_BUTTON, self._on_button)
+        if not _NATIVE_INFOBAR:
+            self.Bind(wx.EVT_BUTTON, self._on_button)
         self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
 
     def _on_set_focus(self, evt):
@@ -220,15 +220,16 @@ class NoticeBar(wx.InfoBar):
                     and now - self._shown_at < _REPEAT_SECONDS)
         self._message = message
         self._shown_at = now
-        self.ShowMessage(message, flags)
+        # Calling ShowMessage again would also repeat the native alert.
+        if not (_NATIVE_INFOBAR and repeated):
+            self.ShowMessage(message, flags)
         if self._timer is None:
             self._timer = wx.CallLater(NOTICE_TIMEOUT_MS, self._dismiss)
         else:
             self._timer.Restart(NOTICE_TIMEOUT_MS)
-        if self._alert_window is not None and not repeated:
+        if _HAVE_MSAA and not _NATIVE_INFOBAR and not repeated:
             wx.Accessible.NotifyEvent(
-                wx.ACC_EVENT_SYSTEM_ALERT, self._alert_window,
-                wx.OBJID_CLIENT, wx.ACC_SELF)
+                wx.ACC_EVENT_SYSTEM_ALERT, self, wx.OBJID_CLIENT, wx.ACC_SELF)
 
     def get_message(self):
         """Return the last message shown."""

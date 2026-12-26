@@ -6,5 +6,5 @@ py2exe
 pypiwin32
 pywin32
 winshell
-wxPython==4.2.5
+wxPython==4.4.0
 plyer
