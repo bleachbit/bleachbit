@@ -76,7 +76,13 @@ class NetworkTestCase(common.BleachbitTestCase):
 
     def test_point_certifi_at_frozen_bundle(self):
         """certifi returns the CA bundle next to the executable"""
-        import certifi
+        try:
+            import certifi
+        except ModuleNotFoundError as exc:
+            # Fedora's requests uses the system CA bundle without certifi.
+            if IS_WINDOWS or exc.name != 'certifi':
+                raise
+            self.skipTest("certifi is not installed")
         with patch.object(certifi, 'where'), \
                 patch.object(certifi.core, 'where'):
             _point_certifi_at_frozen_bundle()
