@@ -718,7 +718,8 @@ class CLITestCase(common.BleachbitTestCase):
     def test_shred(self):
         """Unit test for --shred"""
         suffixes = ['', '.', '.txt']
-        dirs = ['.', self.tempdir]
+        # Win32 strips a trailing dot on creation unless the path is extended.
+        dirs = ['.', FileUtilities.extended_path(self.tempdir)]
         for dir_ in dirs:
             for suffix in suffixes:
                 (fd, filename) = tempfile.mkstemp(
@@ -730,12 +731,13 @@ class CLITestCase(common.BleachbitTestCase):
                     # this cleanup.
                     self.addCleanup(
                         lambda f=filename: os.path.exists(f) and os.remove(f))
-                # not assertExists because something strange happens on Windows
-                self.assertTrue(os.path.exists(filename))
+                else:
+                    filename = FileUtilities.extended_path_undo(filename)
+                self.assertExists(filename)
                 args = [get_executable(), '-m',
                         'bleachbit.CLI', '--shred', filename]
                 output = run_external(args, timeout=RUN_EXTERNAL_TIMEOUT)
-                self.assertEqual(output[0], 0)
+                self.assertEqual(output[0], 0, output[2])
                 self.assertNotExists(filename)
 
     @common.also_with_sudo

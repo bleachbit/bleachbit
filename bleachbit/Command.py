@@ -81,6 +81,9 @@ class Delete:
         if size is None:
             try:
                 size = FileUtilities.getsize(self.path)
+            except FileNotFoundError:
+                # A missing file has a winerror too. Let the worker count it.
+                raise
             except PermissionError:
                 size = None
             except Exception as e:
