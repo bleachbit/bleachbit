@@ -126,16 +126,19 @@ class LanguageTestCase(common.BleachbitTestCase):
         self.assertIn('es', slangs)
 
     def test_get_supported_language_codes_damaged_catalog(self):
-        """A damaged catalog of one language is skipped, not raised"""
+        """Warn for damaged catalogs and silently skip missing ones."""
         locale_dir = self.mkdtemp()
+        self.mkdir(os.path.join(locale_dir, 'es', 'LC_MESSAGES'))
         for lang, content in (('de', b''), ('fr', b'not a catalog')):
             messages_dir = self.mkdir(
                 os.path.join(locale_dir, lang, 'LC_MESSAGES'))
             self.write_file(
                 os.path.join(messages_dir, 'bleachbit.mo'), content)
         with mock.patch('bleachbit.locale_dir', locale_dir), \
-                self.assertLogs('bleachbit.Language', level='WARNING'):
+                self.assertLogs('bleachbit.Language', level='DEBUG') as logs:
             self.assertEqual(['en', 'en_US'], get_supported_language_codes())
+        self.assertEqual(['WARNING', 'WARNING'],
+                         [record.levelname for record in logs.records])
 
     def test_find_supported_language_code(self):
         """Test find_supported_language_code()
