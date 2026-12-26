@@ -13,6 +13,8 @@ Test case for module GUI
 # pylint: disable=protected-access
 
 import os
+import subprocess
+import sys
 import unittest
 import time
 import types
@@ -998,6 +1000,58 @@ class GUITestCase(common.BleachbitTestCase):
                 hand_over.assert_called_once_with()
             finally:
                 Windows.unmark_instance_window(window)
+
+    @common.skipUnlessWindows
+    def test_instance_discovery_across_processes(self):
+        """A second process discovers the real GTK window only when elevated."""
+        from bleachbit import Windows
+
+        # Keep both names private to this test, including in parallel runs.
+        suffix = f'-test-{os.getpid()}'
+        prop = Windows.INSTANCE_PROP + suffix
+        elevated = Windows.shell.IsUserAnAdmin()
+        probe = """
+import sys
+from bleachbit import Windows
+Windows._CHECKOUT_SUFFIX += sys.argv[1]
+Windows.INSTANCE_PROP += sys.argv[1]
+Windows.INSTANCE_WAIT_SECONDS = 2
+hwnd = Windows.claim_elevated_instance()
+print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
+"""
+        with mock.patch.object(Windows, 'INSTANCE_PROP', prop), \
+                mock.patch.object(Windows, '_CHECKOUT_SUFFIX',
+                                  Windows._CHECKOUT_SUFFIX + suffix):
+            window = Gtk.Window()
+            try:
+                window.present()
+                Windows.mark_instance_window(window)
+                hwnd = Windows._get_window_handle(window)
+                self.assertTrue(hwnd)
+                self.assertTrue(Windows.win32gui.IsWindowVisible(hwnd))
+                self.assertEqual(Windows.win32gui.GetClassName(hwnd),
+                                 Windows.GDK_TOPLEVEL_CLASS)
+                self.assertTrue(
+                    Windows._window_prop_api().GetPropW(hwnd, prop))
+                image = Windows._process_image_path(
+                    Windows.win32api.GetCurrentProcess())
+                self.assertTrue(image)
+                claim = Windows._claim_instance(image)
+                if claim:
+                    self.addCleanup(Windows.win32api.CloseHandle, claim[0])
+                if elevated:
+                    self.assertTrue(claim and claim[1])
+                else:
+                    self.assertIsNone(claim)
+                result = subprocess.run([sys.executable, '-c', probe, suffix],
+                                        capture_output=True, text=True, timeout=30,
+                                        check=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = f'{hwnd} True False' if elevated else 'None False False'
+                self.assertEqual(
+                    result.stdout.strip().splitlines()[-1], expected)
+            finally:
+                window.destroy()
 
     @common.skipUnlessWindows
     def test_elevated_instance_activates_running_one(self):
