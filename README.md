@@ -89,7 +89,8 @@ Artifacts are copied to `./docker-artifacts/<distro>` on the host.
 
 Run `make appimage` to build a release AppImage in Docker on Ubuntu 24.04.
 This runs `./docker/build.sh appimage` and requires Docker. The build writes
-the new file to `docker-artifacts/appimage/` only after `--sysinfo` and
+the new file to `docker-artifacts/appimage/` after checking that bundled
+shared libraries require at most glibc 2.39 and that `--sysinfo` and
 `--gui --exit` pass with temporary preferences.
 
 For local development, `make appimage-native` uses the host libraries and

@@ -133,6 +133,7 @@ esac
                            BLEACHBIT_TEST_OPTIONS_DIR=str(profile),
                            PROBE_LOG=str(log), SYSINFO_RC=str(sysinfo_rc),
                            GUI_RC=str(gui_rc), GUI_OUTPUT=output,
+                           APPIMAGE_MAX_GLIBC='',
                            SKIP_APPIMAGE_TEST='', REQUIRE_APPIMAGE_GUI_TEST='',
                            DISPLAY=':0')
                 proc = subprocess.run([script, image], env=env, timeout=30,

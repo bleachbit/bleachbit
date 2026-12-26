@@ -83,6 +83,7 @@ case "$DISTRO" in
         RUN_ENV+=(--env APPIMAGE_EXTRACT_AND_RUN=1)
         RUN_ENV+=(--env NO_STRIP=1)
         RUN_ENV+=(--env REQUIRE_APPIMAGE_GUI_TEST=1)
+        RUN_ENV+=(--env APPIMAGE_MAX_GLIBC=2.39)  # Ubuntu 24.04
         ;;
     py315-pytest)
         IMAGE=bleachbit-test:py315-pytest

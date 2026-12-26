@@ -18,6 +18,32 @@ trap 'rm -rf -- "$work_dir"' EXIT
 export TMPDIR="$work_dir"
 export BLEACHBIT_TEST_OPTIONS_DIR="$work_dir/options"
 mkdir "$BLEACHBIT_TEST_OPTIONS_DIR"
+
+# A successful startup can miss a library loaded only by a particular
+# feature. Check the packaged libraries against the release baseline.
+if [[ -n ${APPIMAGE_MAX_GLIBC:-} ]]; then
+    image=$(realpath -- "$image")
+    (
+        cd "$work_dir"
+        "$image" --appimage-extract >/dev/null
+        export LC_ALL=C
+        highest=$(find squashfs-root -type f \( -name '*.so' -o -name '*.so.*' \) \
+            -exec readelf -W --version-info {} + |
+            awk '/^File:/ {file = $2}
+                 $2 == "Name:" && $3 ~ /^GLIBC_[0-9]/ {print substr($3, 7), file}' |
+            sort -k1,1V | tail -n 1)
+        if [[ -z $highest ]]; then
+            echo "ERROR: No glibc requirements found in the AppImage." >&2
+            exit 1
+        fi
+        echo "Highest glibc requirement: $highest"
+        if ! printf '%s\n' "${highest%% *}" "$APPIMAGE_MAX_GLIBC" | sort -VC; then
+            echo "ERROR: AppImage exceeds glibc $APPIMAGE_MAX_GLIBC." >&2
+            exit 1
+        fi
+    )
+fi
+
 "$image" --sysinfo
 
 # --sysinfo can succeed without GTK. Start a new instance on a private bus
