@@ -1793,6 +1793,22 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                     mock.patch('bleachbit.Windows.shell.ShellExecuteEx', side_effect=error):
                 self.assertFalse(elevate_privileges(True), winerror)
 
+    def test_instance_checkout_identity(self):
+        """A shared interpreter must not merge independent source trees."""
+        suffix = Windows._checkout_suffix()
+        self.assertTrue(suffix)
+        self.assertTrue(Windows.INSTANCE_PROP.endswith(suffix))
+        mutex = Windows._instance_mutex_name('python.exe')
+        self.assertTrue(mutex.endswith(suffix))
+        package = bleachbit.bleachbit_package_path
+        with mock.patch.object(bleachbit, 'bleachbit_package_path',
+                               os.path.join(package, '.').swapcase()):
+            self.assertEqual(Windows._checkout_suffix(), suffix)
+        with mock.patch.object(bleachbit, 'bleachbit_package_path', self.tempdir):
+            self.assertNotEqual(Windows._checkout_suffix(), suffix)
+        with mock.patch.object(Windows.sys, 'frozen', True, create=True):
+            self.assertEqual(Windows._checkout_suffix(), '')
+
     def test_find_elevated_instance_window(self):
         """Only a visible, marked GDK window of an elevated instance counts"""
         own_pid = os.getpid()

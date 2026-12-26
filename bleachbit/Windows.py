@@ -99,8 +99,6 @@ INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 GDK_DLL = 'gdk-3-vs17.dll'
 GTK_DLL = 'gtk-3-vs17.dll'
 GDK_TOPLEVEL_CLASS = 'gdkWindowToplevel'
-# On the windows later launches hand over to, not on a shred run's
-INSTANCE_PROP = 'BleachBit.Instance'
 
 SPLASH_ICON_SIZE_PX = 256  # 256x256 pixels
 SPLASH_CLOSE_TIMEOUT_MS = 1000
@@ -1828,6 +1826,19 @@ def _window_prop_api():
     return user32
 
 
+def _checkout_suffix():
+    """Distinguish source checkouts that share the same Python executable."""
+    if getattr(sys, 'frozen', False):
+        return ''
+    path = os.path.normcase(os.path.realpath(bleachbit.bleachbit_package_path))
+    return '-' + hashlib.sha256(path.encode('utf-16-le', 'surrogatepass')).hexdigest()
+
+
+# Discovery also runs without a mutex, so both names need the same suffix.
+_CHECKOUT_SUFFIX = _checkout_suffix() if IS_WINDOWS else ''
+INSTANCE_PROP = 'BleachBit.Instance' + _CHECKOUT_SUFFIX
+
+
 def mark_instance_window(window):
     """Let later launches hand over to this GTK window
 
@@ -1938,7 +1949,7 @@ def _instance_mutex_name(image):
     user_sid = win32security.ConvertSidToStringSid(_current_user_sid())
     digest = hashlib.sha256(f'{user_sid}|{os.path.normcase(image)}'.encode(
         'utf-16-le', 'surrogatepass')).hexdigest()
-    return f'Local\\BleachBit-{digest}'
+    return f'Local\\BleachBit-{digest}{_CHECKOUT_SUFFIX}'
 
 
 def _object_name(handle):
