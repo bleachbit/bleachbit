@@ -242,19 +242,20 @@ def _parse_po_file(po_path, expected_msgids=None):
 
 
 # Consume $$ as a pair so its second dollar cannot start a reference.
+# Do not count the braces in $${name} as a bare runtime placeholder.
 # NSIS reads a LangString name through the first ')'. Keep an unterminated
 # reference too, so a stray '$(' triggers a mismatch.
 _NSIS_TOKEN_RE = re.compile(
-    r'\$\$|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$\([^)]*(?:\)|\Z)')
+    r'\$\$|(?:\$|(?<!\$))\{[A-Za-z_][A-Za-z0-9_]*\}|\$\([^)]*(?:\)|\Z)')
 
 
 def nsis_placeholders(text):
-    """Return sorted ${...} and $(...) references, preserving duplicates."""
+    """Return sorted {...}, ${...}, and $(...) references, preserving duplicates."""
     return sorted(token for token in _NSIS_TOKEN_RE.findall(text) if token != '$$')
 
 
 def _checked_translation(locale, key, text, english):
-    """Return text, or english when its ${...} or $(...) placeholders differ.
+    """Return text, or english when the placeholders differ.
 
     A translator can drop or mangle a placeholder (Hungarian once shipped
     "$" for "${prodname}", and Irish "$(^NameDA a bhaint ...)", which NSIS
@@ -631,6 +632,16 @@ msgstr "Current translation"
                          ['$(^NameDA)', '${prodname}'])
         self.assertEqual(nsis_placeholders('$(extra-name) $(extra-name)'),
                          ['$(extra-name)', '$(extra-name)'])
+
+    def test_runtime_placeholders(self):
+        """Keep runtime replacements distinct from NSIS references."""
+        self.assertEqual(nsis_placeholders('{VERSION} ${VERSION} {USER}'),
+                         ['${VERSION}', '{USER}', '{VERSION}'])
+        english = 'For me ({USER})'
+        with unittest.mock.patch('sys.stderr', new=io.StringIO()):
+            result = _checked_translation(
+                'ro', 'MULTIUSER_CURRENT_USER_UMUI', 'Pentru mine', english)
+        self.assertEqual(result, english)
 
     def test_checked_translation_falls_back_on_placeholder_mismatch(self):
         """A translation missing or mangling a placeholder yields English"""

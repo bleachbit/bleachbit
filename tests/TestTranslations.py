@@ -109,7 +109,7 @@ class TestTranslations(unittest.TestCase):
                 for f in os.listdir(po_dir) if f.endswith('.po')]
 
     def test_nsis_placeholders_match(self):
-        """NSIS translations must keep the same ${...} and $(...) as msgid.
+        """NSIS translations must keep the same {...}, ${...}, and $(...) as msgid.
 
         Regression test for commit 104a6211 (Italian ${proname} typo) and
         the Irish "$(^NameDA a bhaint ...)" typo, which NSIS shows as empty.
