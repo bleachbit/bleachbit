@@ -1070,6 +1070,22 @@ def _open_nofollow_fd(path, flags, mode=0o600, dir_fd=None):
     return fd
 
 
+def keep_mode_and_owner(fd, path, old_stat=None):
+    """Give a new file the mode and, as root, the owner of the one it replaces
+
+    old_stat is the fstat() of the old file when its content was read from
+    a descriptor: the name may point to another file by now.
+    """
+    if old_stat is None:
+        old_stat = os.lstat(path)
+        if stat.S_ISLNK(old_stat.st_mode):
+            raise OSError(errno.ELOOP, 'refusing to replace a link', path)
+    # No setuid, setgid or sticky bit from whatever sits there
+    os.fchmod(fd, stat.S_IMODE(old_stat.st_mode) & 0o777)
+    if os.geteuid() == 0:
+        os.fchown(fd, old_stat.st_uid, old_stat.st_gid)
+
+
 def open_for_overwrite(path, mode='w', **kwargs):
     """Open path for overwriting without following a final symlink."""
     fd = _open_nofollow_fd(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)

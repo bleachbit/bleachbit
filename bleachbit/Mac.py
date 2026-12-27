@@ -15,6 +15,7 @@ import logging
 import os
 import platform
 import plistlib
+import stat
 import subprocess
 import xml.parsers.expat
 from pathlib import Path
@@ -428,17 +429,35 @@ def _safari_cookie_checksum(pages):
     return sum(sum(page[::4]) for page in pages) & 0xffffffff
 
 
-def _read_safari_cookie_records(path):
+def _read_cookie_file(path):
+    """Return the content and fstat() of a regular file, following no link"""
+    # pylint: disable-next=protected-access
+    fd = FileUtilities._open_nofollow_fd(path, os.O_RDONLY)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(errno.EINVAL, 'not a regular file', path)
+        f = os.fdopen(fd, 'rb')
+    except BaseException:
+        os.close(fd)
+        raise
+    with f:
+        return f.read(), st
+
+
+def _read_safari_cookie_records(path, data=None):
     """Read Safari BinaryCookies and return pages with cookie records.
 
     Returns (pages, trailer). The trailer is what follows the pages: a
     checksum, a footer and a metadata plist. It is b'' when absent and
     None when its checksum does not match, so it cannot be rewritten.
+    data is the content of the file when the caller has read it.
     """
     import struct
 
-    with open(path, 'rb') as f:
-        data = f.read()
+    if data is None:
+        with open(path, 'rb') as f:
+            data = f.read()
 
     if len(data) < 8 or data[:4] != b'cook':
         raise ValueError(f"invalid Safari cookies file: {path}")
@@ -612,8 +631,11 @@ def _serialize_safari_cookie_records(pages, trailer=b''):
     return bytes(data)
 
 
-def _write_safari_cookie_records(path, pages, trailer=b''):
-    """Rewrite a Safari BinaryCookies database with selected records."""
+def _write_safari_cookie_records(path, pages, trailer=b'', old_stat=None):
+    """Rewrite a Safari BinaryCookies database with selected records.
+
+    old_stat is the fstat() of the file the records were read from.
+    """
     import tempfile
 
     data = _serialize_safari_cookie_records(pages, trailer)
@@ -629,6 +651,9 @@ def _write_safari_cookie_records(path, pages, trailer=b''):
         with open(fd, 'wb', closefd=True) as f:
             f.write(data)
             f.flush()
+            # Safari could not read a file owned by root
+            if old_stat is not None or os.path.lexists(path):
+                FileUtilities.keep_mode_and_owner(fd, path, old_stat)
             os.fsync(f.fileno())
 
         os.replace(temp_path, path)
@@ -722,7 +747,8 @@ def _preview_safari_cookie_deletion(deleted_count, kept_count, total_before,
 
 
 def _apply_safari_cookie_deletion(path, new_pages, kept_count, deleted_count,
-                                  original_size, shred_enabled, trailer):
+                                  original_size, shred_enabled, trailer,
+                                  old_stat=None):
     """Perform real deletion and return a result dict."""
     if deleted_count == 0:
         return _cookie_result(
@@ -744,7 +770,7 @@ def _apply_safari_cookie_deletion(path, new_pages, kept_count, deleted_count,
             file_size_reduction=original_size,
         )
 
-    _write_safari_cookie_records(path, new_pages, trailer)
+    _write_safari_cookie_records(path, new_pages, trailer, old_stat)
 
     new_size = _get_cookie_disk_size(path)
     return _cookie_result(
@@ -783,7 +809,10 @@ def delete_safari_cookies(path, keep_list, really_delete=False):
         raise RuntimeError(
             f"cookies database is empty: {path}")
 
-    pages, trailer = _read_safari_cookie_records(path)
+    # The name may point to another file by the time of the rewrite, which
+    # as root takes the owner of the file these records came from
+    data, old_stat = _read_cookie_file(path)
+    pages, trailer = _read_safari_cookie_records(path, data)
     keep_domains = [str(d).lstrip('.').lower() for d in keep_list]
 
     new_pages, total_before, kept_count, deleted_count = \
@@ -799,4 +828,4 @@ def delete_safari_cookies(path, keep_list, really_delete=False):
 
     return _apply_safari_cookie_deletion(
         path, new_pages, kept_count, deleted_count,
-        original_size, shred_enabled, trailer)
+        original_size, shred_enabled, trailer, old_stat)

@@ -12,6 +12,7 @@ import errno
 import glob
 import os
 import plistlib
+import stat
 import struct
 import subprocess
 from unittest import mock
@@ -25,6 +26,7 @@ from bleachbit.Mac import (
     is_safari_binarycookies,
     list_safari_cookies,
     notify_macos,
+    _filter_safari_cookie_records,
     _read_safari_cookie_records,
     _serialize_safari_cookie_records,
     _write_safari_cookie_records,
@@ -401,6 +403,56 @@ class MacTestCase(common.BleachbitTestCase):
         self.assertFalse(res['skipped'])
         self.assertFalse(res['whole_file_deleted'])
         self.assertEqual(list_safari_cookies(path), ['github.com'])
+
+    @common.skipIfWindows
+    def test_write_safari_cookies_keeps_owner(self):
+        """A rewrite keeps the mode and, as root, the owner"""
+        path = self._create_binarycookies_file([
+            ('github.com', self._make_cookie_record('github.com'))])
+        os.chmod(path, 0o700)
+        pages = [{'records': [
+            ('webkit.org', self._make_cookie_record('webkit.org'))]}]
+        with mock.patch('os.geteuid', return_value=0), \
+                mock.patch('os.fchown') as fchown:
+            _write_safari_cookie_records(path, pages)
+        st = os.stat(path)
+        self.assertEqual(0o700, stat.S_IMODE(st.st_mode))
+        fchown.assert_called_once_with(mock.ANY, st.st_uid, st.st_gid)
+        self.assertEqual(['webkit.org'], list_safari_cookies(path))
+
+    @common.skipIfWindows
+    def test_delete_safari_cookies_swapped_file(self):
+        """A rewrite takes its mode and owner from the file that was read"""
+        path = self._create_binarycookies_file([
+            ('git.webkit.org', self._make_cookie_record('git.webkit.org')),
+            ('github.com', self._make_cookie_record('github.com'))])
+        other = self._create_binarycookies_file([])
+        os.chmod(other, 0o700)
+
+        def swap(*_args):
+            os.replace(other, path)
+            return mock.DEFAULT
+        with mock.patch('bleachbit.Mac._filter_safari_cookie_records',
+                        wraps=_filter_safari_cookie_records,
+                        side_effect=swap), \
+                mock.patch('bleachbit.Mac._get_cookie_disk_size',
+                           return_value=4096):
+            delete_safari_cookies(path, {'github.com'}, really_delete=True)
+        self.assertEqual(0o600, stat.S_IMODE(os.stat(path).st_mode))
+        self.assertEqual(['github.com'], list_safari_cookies(path))
+
+    @common.skipIfWindows
+    def test_delete_safari_cookies_link(self):
+        """A link in place of the cookie file is not read"""
+        target = self._create_binarycookies_file([
+            ('git.webkit.org', self._make_cookie_record('git.webkit.org')),
+            ('github.com', self._make_cookie_record('github.com'))])
+        link = os.path.join(self.mkdtemp(), 'Cookies.binarycookies')
+        os.symlink(target, link)
+        with mock.patch('bleachbit.Mac._get_cookie_disk_size',
+                        return_value=4096), \
+                self.assertRaises(OSError):
+            delete_safari_cookies(link, {'github.com'}, really_delete=False)
 
     @common.skipUnlessMac
     def test_delete_safari_cookies_delete_all(self):
