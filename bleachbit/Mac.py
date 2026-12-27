@@ -631,7 +631,8 @@ def _serialize_safari_cookie_records(pages, trailer=b''):
     return bytes(data)
 
 
-def _write_safari_cookie_records(path, pages, trailer=b'', old_stat=None):
+def _write_safari_cookie_records(path, pages, trailer=b'', shred=False,
+                                 old_stat=None):
     """Rewrite a Safari BinaryCookies database with selected records.
 
     old_stat is the fstat() of the file the records were read from.
@@ -656,14 +657,24 @@ def _write_safari_cookie_records(path, pages, trailer=b'', old_stat=None):
                 FileUtilities.keep_mode_and_owner(fd, path, old_stat)
             os.fsync(f.fileno())
 
-        os.replace(temp_path, path)
-
+        if not shred:
+            os.replace(temp_path, path)
+            return
+        # Overwrite the old cookies only once the new file is in place
+        old_path = temp_path + '.old'
+        os.rename(path, old_path)
+        try:
+            os.replace(temp_path, path)
+        except OSError:
+            os.rename(old_path, path)
+            raise
     except Exception:
         try:
             os.unlink(temp_path)
         except OSError:
             pass  # best-effort cleanup, original error takes priority
         raise
+    FileUtilities.delete(old_path, shred=True)
 
 
 def _cookie_result(total_deleted, total_kept, skipped, whole_file_deleted,
@@ -746,10 +757,22 @@ def _preview_safari_cookie_deletion(deleted_count, kept_count, total_before,
     )
 
 
+def _shred_old_cookie_files(path):
+    """Shred the old cookies that a rewrite left behind when it was stopped"""
+    directory = os.path.dirname(path)
+    for name in os.listdir(directory):
+        # As _write_safari_cookie_records() names the file it replaces
+        if name.startswith('.Cookies.binarycookies.') and \
+                name.endswith('.old'):
+            FileUtilities.delete(os.path.join(directory, name), shred=True,
+                                 ignore_missing=True)
+
+
 def _apply_safari_cookie_deletion(path, new_pages, kept_count, deleted_count,
                                   original_size, shred_enabled, trailer,
                                   old_stat=None):
     """Perform real deletion and return a result dict."""
+    _shred_old_cookie_files(path)
     if deleted_count == 0:
         return _cookie_result(
             total_deleted=0,
@@ -770,7 +793,8 @@ def _apply_safari_cookie_deletion(path, new_pages, kept_count, deleted_count,
             file_size_reduction=original_size,
         )
 
-    _write_safari_cookie_records(path, new_pages, trailer, old_stat)
+    _write_safari_cookie_records(
+        path, new_pages, trailer, shred_enabled, old_stat)
 
     new_size = _get_cookie_disk_size(path)
     return _cookie_result(

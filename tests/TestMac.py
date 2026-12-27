@@ -12,13 +12,14 @@ import errno
 import glob
 import os
 import plistlib
+import shutil
 import stat
 import struct
 import subprocess
 from unittest import mock
 
 from tests import common
-from bleachbit import IS_MAC
+from bleachbit import FileUtilities, IS_MAC
 from bleachbit.Mac import (
     delete_safari_cookies,
     get_macos_locale,
@@ -453,6 +454,49 @@ class MacTestCase(common.BleachbitTestCase):
                         return_value=4096), \
                 self.assertRaises(OSError):
             delete_safari_cookies(link, {'github.com'}, really_delete=False)
+
+    @common.skipIfWindows
+    def test_delete_safari_cookies_old_file_left_behind(self):
+        """The old cookies of a rewrite that was stopped are shredded later"""
+        dirname = self.mkdtemp()
+        path = os.path.join(dirname, 'Cookies.binarycookies')
+        shutil.copyfile(self._create_binarycookies_file([
+            ('git.webkit.org', self._make_cookie_record('git.webkit.org')),
+            ('github.com', self._make_cookie_record('github.com'))]), path)
+        left = self.write_file(
+            os.path.join(dirname, '.Cookies.binarycookies.abcd1234.old'),
+            b'old cookies')
+        with mock.patch('bleachbit.Mac._get_cookie_disk_size',
+                        return_value=4096):
+            delete_safari_cookies(path, {'github.com'}, really_delete=False)
+            self.assertExists(left)
+            delete_safari_cookies(path, {'github.com'}, really_delete=True)
+        self.assertEqual([os.path.basename(path)], os.listdir(dirname))
+        self.assertEqual(['github.com'], list_safari_cookies(path))
+
+    @common.skipIfWindows
+    def test_write_safari_cookies_shred(self):
+        """With shred, a rewrite overwrites the old file or puts it back"""
+        pages = [{'records': [
+            ('webkit.org', self._make_cookie_record('webkit.org'))]}]
+        dirname = self.mkdtemp()
+        path = os.path.join(dirname, 'Cookies.binarycookies')
+        source = self._create_binarycookies_file([
+            ('github.com', self._make_cookie_record('github.com'))])
+        shutil.copyfile(source, path)
+
+        with mock.patch('os.replace', side_effect=OSError(errno.EACCES, 'x')), \
+                self.assertRaises(OSError):
+            _write_safari_cookie_records(path, pages, shred=True)
+        self.assertEqual(['github.com'], list_safari_cookies(path))
+        self.assertEqual([os.path.basename(path)], os.listdir(dirname))
+
+        with mock.patch('bleachbit.FileUtilities.wipe_contents',
+                        wraps=FileUtilities.wipe_contents) as wipe:
+            _write_safari_cookie_records(path, pages, shred=True)
+        wipe.assert_called_once()
+        self.assertEqual(['webkit.org'], list_safari_cookies(path))
+        self.assertEqual([os.path.basename(path)], os.listdir(dirname))
 
     @common.skipUnlessMac
     def test_delete_safari_cookies_delete_all(self):
