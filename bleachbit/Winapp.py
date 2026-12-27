@@ -617,7 +617,8 @@ class Winapp:
         """Parse a RegKey# option"""
         elements = self.parser.get(
             ini_section, ini_option).strip().split('|')
-        path = elements[0]
+        # A trailing backslash would keep the subkeys from matching below
+        path = elements[0].rstrip('\\')
 
         # Check if this registry key is excluded (exact match or starts with exclusion)
         normalized_path = path.upper().replace('\\', '\\\\')
