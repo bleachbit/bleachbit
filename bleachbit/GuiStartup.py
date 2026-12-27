@@ -405,16 +405,9 @@ def get_startup_messages(auto_exit):
     # Show information for first start.
     # (The first start flag is set also for each new version.)
     if options.get("first_start") and not auto_exit:
-        if IS_POSIX:
-            ret_msgs.append((
-                # TRANSLATORS: First-start hint for Linux users shown in
-                # the log on the main screen.
-                _('Access the application menu by clicking the hamburger icon on the title bar.'), False))
-        elif IS_WINDOWS:
-            ret_msgs.append((
-                # TRANSLATORS: First-start hint for Windows users shown in
-                # the log on the main screen.
-                _('Access the application menu by clicking the logo on the title bar.'), False))
+        ret_msgs.append((
+            # TRANSLATORS: First-start hint shown in the log on the main screen.
+            _('Access the application menu by clicking the hamburger icon on the title bar.'), False))
         options.set('first_start', False)
 
     # Show notice about admin privileges.

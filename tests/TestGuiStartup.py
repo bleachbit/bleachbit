@@ -59,8 +59,9 @@ class GuiStartupTestCase(common.BleachbitTestCase):
                 mock.patch.object(GuiStartup, 'unset_sslkeylogfile', return_value=False):
             messages = GuiStartup.get_startup_messages(auto_exit=False)
 
-        self.assertTrue(
-            any('Access the application menu' in msg for msg, _ in messages))
+        self.assertIn(
+            ('Access the application menu by clicking the hamburger icon on the title bar.', False),
+            messages)
         self.assertFalse(stub_options.get('first_start'))
 
     def test_outdated_build_notice_when_check_disabled(self):
