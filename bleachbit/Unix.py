@@ -1094,12 +1094,12 @@ def pacman_cache():
     (rc, stdout, stderr) = General.run_external(cmd)
     if rc > 0:
         raise RuntimeError(f'paccache raised error {rc}: {stderr}')
-    # parse line like this: "==> finished: 3 packages removed (42.31 MiB freed)"
+    # parse line like this: "==> finished: 3 packages removed (disk space saved: 42.31 MiB)"
     cregex = re.compile(
-        r"==> finished: ([\d.]+) packages removed \(([\d.]+\s+(?:[KMGT]iB|[BkMG])) freed\)")
+        r"==> finished: \d+ packages removed \(disk space saved: ([\d.]+\s+(?:[KMGT]iB|B))\)")
     match = cregex.search(stdout)
     if match:
-        return parse_size(match.group(2))
+        return parse_size(match.group(1))
     return 0
 
 

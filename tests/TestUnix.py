@@ -1520,24 +1520,19 @@ PrefersNonDefaultGPU=false""")
         mock_exe_exists.return_value = True
         mock_run.return_value = (
             0,
-            "==> finished: 3 packages removed (42.31 M freed)\n",
+            "==> finished: 3 packages removed (disk space saved: 42.31 MiB)\n",
             ''
         )
 
         bytes_freed = pacman_cache()
-        self.assertEqual(bytes_freed, 42310000)
+        self.assertEqual(bytes_freed, 44365250)
 
         mock_run.assert_called_once_with(
             [General.resolve_exe('paccache'), '-rk0'])
 
-        # real paccache reports binary units (MiB), not decimal (M)
         mock_run.return_value = (
-            0,
-            "==> finished: 3 packages removed (42.31 MiB freed)\n",
-            ''
-        )
-        bytes_freed = pacman_cache()
-        self.assertEqual(bytes_freed, 44365250)
+            0, "==> finished: 1 packages removed (disk space saved: 512 B)\n", '')
+        self.assertEqual(pacman_cache(), 512)
 
     def test_snapd_is_active_no_snap(self):
         """Unit test for snapd_is_active() when snap is not installed"""
