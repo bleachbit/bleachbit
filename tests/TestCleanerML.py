@@ -12,6 +12,7 @@ Test cases for module CleanerML
 import glob
 import json
 import os
+import re
 import shutil
 import sys
 from unittest import mock
@@ -312,6 +313,19 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     {'command': 'delete', 'search': 'walk.all',
                      'path': f'$$profile$$/{name}'}
                     for name in ('Sessions', 'Sessions_Encrypted')], actions)
+
+    def test_file_search_has_no_wildcard(self):
+        """search="file" takes the name literally"""
+        found = []
+        for name in sorted(os.listdir('cleaners')):
+            if not name.endswith('.xml'):
+                continue
+            root = ElementTree.parse(os.path.join('cleaners', name)).getroot()
+            found.extend(
+                (name, action.get('path')) for action in root.iter('action')
+                if action.get('search') == 'file'
+                and re.search('[*?]', action.get('path', '')))
+        self.assertEqual([], found)
 
     def test_load_cleaners_bad_id(self):
         """A cleaner whose id cannot be a configuration key is skipped"""
