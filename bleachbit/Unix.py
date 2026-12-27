@@ -442,7 +442,7 @@ def get_mount_points():
     try:
         for partition in psutil.disk_partitions():
             mountpoint = partition.mountpoint
-            if re.match(r'^/(proc|sys|dev|run|boot)', mountpoint):
+            if re.match(r'^/(proc|sys|dev|run|boot)(/|$)', mountpoint):
                 continue
             if 'ro' in partition.opts.split(','):
                 continue

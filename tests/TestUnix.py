@@ -43,6 +43,7 @@ from bleachbit.Unix import (
     get_distribution_name_version_platform_freedesktop,
     get_distribution_name_version,
     get_globs_size,
+    get_mount_points,
     get_purgeable_locales,
     get_trash_paths,
     is_broken_xdg_desktop,
@@ -687,6 +688,13 @@ PrefersNonDefaultGPU=false""")
             sticky_file: sticky,
             good_file: good,
         })
+
+    def test_get_mount_points_names(self):
+        """Only the system folders are skipped, not names that start alike"""
+        parts = [mock.Mock(mountpoint=path, opts='rw') for path in (
+            '/', '/boot', '/boot/efi', '/dev/shm', '/devel', '/run/media/x', '/system')]
+        with mock.patch('psutil.disk_partitions', return_value=parts):
+            self.assertEqual(['/', '/devel', '/system'], get_mount_points())
 
     @common.skipIfWindows
     def test_get_trash_paths_snap_link(self):
