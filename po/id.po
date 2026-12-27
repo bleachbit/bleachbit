@@ -6,9 +6,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-11-12 00:51+0000\n"
+"PO-Revision-Date: 2026-12-27 17:06+0000\n"
 "Last-Translator: Arif Budiman <arifpedia@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Indonesian <https://hosted.weblate.org/projects/bleachbit/"
 "main/id/>\n"
@@ -17,7 +17,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 2026.11.2.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 "X-Launchpad-Export-Date: 2021-10-26 02:44+0000\n"
 
 #. Cleaner description: the category of application.
@@ -501,13 +501,14 @@ msgstr "Asisten AI"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Cache percakapan lokal"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Hapus salinan lokal percakapan, draf, custom GPT, dan item yang disematkan"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -516,6 +517,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"Draf, custom GPT, dan item yang disematkan yang hanya disimpan di Mac ini "
+"akan hilang. Anda memerlukan koneksi internet untuk memuat ulang percakapan "
+"dari akun Anda."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -578,12 +582,8 @@ msgstr "Penyinkronan"
 #: ../cleaners/vivaldi.xml ../cleaners/helium.xml ../cleaners/chromium.xml
 #: ../cleaners/brave.xml ../cleaners/google_chrome.xml
 #: ../cleaners/microsoft_edge.xml
-#, fuzzy
-#| msgid ""
-#| "Delete the sync data (including web apps) and sign out of the browser"
 msgid "Delete the sync data and sign out of the browser"
-msgstr ""
-"Hapus data sinkronisasi (termasuk aplikasi web) dan keluar dari peramban"
+msgstr "Hapus data sinkronisasi dan keluar dari browser"
 
 #: ../cleaners/helium.xml ../cleaners/chromium.xml ../cleaners/brave.xml
 #: ../cleaners/google_chrome.xml ../cleaners/microsoft_edge.xml
@@ -1419,6 +1419,10 @@ msgid ""
 "Run BleachBit without administrator privileges, or select the folder the "
 "link points to."
 msgstr ""
+"Pemindaian tautan folder ini dilewati saat berjalan sebagai administrator: "
+"%s\n"
+"Jalankan BleachBit tanpa hak istimewa administrator, atau pilih folder yang "
+"dituju oleh tautan tersebut."
 
 #. TRANSLATORS: This is a lint-style warning that there seems to be a
 #. mild mistake in the CleanerML file because walk.all is expected to
@@ -1716,10 +1720,9 @@ msgstr "Karakter wildcard tidak diizinkan dalam --except: %s"
 #. such as firefox. All options for this cleaner are skipped.
 #. Do not translate variables.
 #: ../bleachbit/CLI.py
-#, fuzzy, python-format
-#| msgid "Error reading cleaner: %s"
+#, python-format
 msgid "Skipping cleaner %s"
-msgstr "Gagal membaca pembersih: %s"
+msgstr "Melewati cleaner %s"
 
 #. TRANSLATORS: This is the command line usage.  Don't translate
 #. %prog, but do translate options, cleaner, and option.
@@ -1885,6 +1888,8 @@ msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
 msgstr ""
+"Berkas sedang digunakan. Program yang berjalan dalam sandbox dapat menulis "
+"ke foldernya, sehingga berkas tidak ditandai untuk dihapus saat reboot."
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1896,6 +1901,8 @@ msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
 msgstr ""
+"Berkas sedang digunakan. Berkas berada di luar profil pengguna Anda, "
+"sehingga tidak ditandai untuk dihapus saat reboot."
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
@@ -1991,6 +1998,8 @@ msgid ""
 "Could not restore the folder's original name after deletion failed. The "
 "folder is now at: %s"
 msgstr ""
+"Tidak dapat memulihkan nama asli folder setelah penghapusan gagal. Folder "
+"sekarang berada di: %s"
 
 #. TRANSLATORS: Log message where %s is the pathname.
 #: ../bleachbit/FileUtilities.py
@@ -2066,6 +2075,9 @@ msgid ""
 "Skipped shredding the settings because this path is a folder link: %s\n"
 "Restart BleachBit without administrator privileges and try again."
 msgstr ""
+"Penghapusan permanen (shredding) pengaturan dilewati karena jalur ini adalah "
+"tautan folder: %s\n"
+"Mulai ulang BleachBit tanpa hak istimewa administrator lalu coba lagi."
 
 #. TRANSLATORS: Title of a folder chooser dialog.
 #: ../bleachbit/GuiApplication.py ../bleachbit/GuiPreferences.py
@@ -2415,6 +2427,8 @@ msgid ""
 "The list of cookies to keep could not be read, so cookies will not be "
 "deleted. Change the selection to save a new list."
 msgstr ""
+"Daftar cookie yang dipertahankan tidak dapat dibaca, sehingga cookie tidak "
+"akan dihapus. Ubah pilihan untuk menyimpan daftar baru."
 
 #. TRANSLATORS: Column header in the manage cookies dialog.
 #. 'Host' is a noun meaning the website hostname (domain name) of the cookie.
@@ -2438,7 +2452,7 @@ msgstr "Batal Memilih Semua"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
+msgstr[0] "%(selected)d dari %(total)d cookie dipertahankan (%(visible)d terlihat)"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2446,7 +2460,7 @@ msgstr[0] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
+msgstr[0] "%(selected)d dari %(total)d cookie dipertahankan"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
@@ -2949,13 +2963,13 @@ msgstr "%(cleaner)s - %(option)s"
 #, python-format
 msgid ""
 "Removed invalid values from the configuration file %(file)s: %(options)s"
-msgstr ""
+msgstr "Nilai tidak valid dihapus dari berkas konfigurasi %(file)s: %(options)s"
 
 #. TRANSLATORS: Title of the dialog shown when the settings
 #. file could not be read and the user tries to clean.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings could not be read"
-msgstr ""
+msgstr "Pengaturan tidak dapat dibaca"
 
 #. TRANSLATORS: "Keep list" is the Preferences page for files and
 #. folders to preserve. Use the translations of "_Reset settings"
@@ -2978,31 +2992,50 @@ msgid ""
 "\n"
 "If you repair the settings file yourself, restart BleachBit to load it."
 msgstr ""
+"BleachBit tidak dapat membaca berkas pengaturan, sehingga pembersihan "
+"dijeda.\n"
+"\n"
+"Jika Anda menambahkan berkas atau folder ke daftar yang dipertahankan (item "
+"yang tidak boleh dihapus), pembersihan sekarang dapat menghapusnya. Jika "
+"Anda tidak pernah mengatur daftar yang dipertahankan, peringatan ini tidak "
+"berlaku bagi Anda.\n"
+"\n"
+"Klik tombol \"Reset settings\" untuk mengganti nama berkas pengaturan saat "
+"ini dan memulihkan pengaturan default. Ini tidak memulai pembersihan.\n"
+"\n"
+"Klik tombol \"Clean for now\" untuk mengizinkan pembersihan pada sesi ini "
+"tanpa mengatur ulang pengaturan Anda. Pengaturan default berlaku untuk "
+"pengaturan yang tidak dapat dibaca. Jika berkas masih tidak dapat dibaca "
+"setelah Anda memulai ulang BleachBit, peringatan ini akan muncul lagi saat "
+"Anda mencoba membersihkan berikutnya.\n"
+"\n"
+"Jika Anda memperbaiki berkas pengaturan sendiri, mulai ulang BleachBit untuk "
+"memuatnya."
 
 #. TRANSLATORS: Button that restores defaults and keeps the old
 #. settings file under a new name. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Reset settings"
-msgstr ""
+msgstr "Atur ulang setelan"
 
 #. TRANSLATORS: Button that allows cleaning for the current session
 #. without resetting settings. The underscore marks a shortcut key.
 #: ../bleachbit/GuiWindow.py
 msgid "_Clean for now"
-msgstr ""
+msgstr "Bersihkan untuk saat ini"
 
 #. TRANSLATORS: %s is the error that prevented the reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not reset the settings: %s"
-msgstr ""
+msgstr "Tidak dapat mengatur ulang pengaturan: %s"
 
 #. TRANSLATORS: %s is the error from reading the settings
 #. after attempting a reset.
 #: ../bleachbit/GuiWindow.py
 #, python-format
 msgid "Could not read the settings file after the reset: %s"
-msgstr ""
+msgstr "Tidak dapat membaca berkas pengaturan setelah reset: %s"
 
 #. TRANSLATORS: %s is the new path of the previous settings file.
 #: ../bleachbit/GuiWindow.py
@@ -3012,12 +3045,15 @@ msgid ""
 "renamed to:\n"
 "%s"
 msgstr ""
+"Pengaturan telah dikembalikan ke nilai default. Berkas pengaturan sebelumnya "
+"diganti namanya menjadi:\n"
+"%s"
 
 #. TRANSLATORS: Reset confirmation when there was no previous
 #. settings file to rename.
 #: ../bleachbit/GuiWindow.py
 msgid "Settings were reset to the default values."
-msgstr ""
+msgstr "Pengaturan telah dikembalikan ke nilai default."
 
 #. TRANSLATORS: Error message shown in the infobar when the user
 #. starts an operation while another one is running.
@@ -3374,7 +3410,7 @@ msgstr ""
 #: ../bleachbit/Unix.py
 #, python-format
 msgid "%s cannot be cleaned without root privileges."
-msgstr ""
+msgstr "%s tidak dapat dibersihkan tanpa hak istimewa root."
 
 #. TRANSLATORS: Status message after a successful winapp2.ini update.
 #: ../bleachbit/Update.py
@@ -3540,6 +3576,9 @@ msgid ""
 "%(error)s\n"
 "To reset the settings, rename or delete this file: %(file)s"
 msgstr ""
+"Pembersihan tidak dimulai karena berkas pengaturan tidak dapat dibaca: %"
+"(error)s\n"
+"Untuk mengatur ulang pengaturan, ganti nama atau hapus berkas ini: %(file)s"
 
 #. TRANSLATORS: This indicates an error.  The special keyword
 #. %(operation)s will be replaced by 'firefox' or 'opera' or
@@ -3558,6 +3597,9 @@ msgid ""
 "Skipped deleting %s because its folder path could not be verified. If the "
 "path includes a folder link, use the item's path in the target folder."
 msgstr ""
+"Penghapusan %s dilewati karena jalur foldernya tidak dapat diverifikasi. "
+"Jika jalur tersebut menyertakan tautan folder, gunakan jalur item di folder "
+"target."
 
 #: ../bleachbit/Worker.py
 #, python-format
