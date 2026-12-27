@@ -46,7 +46,7 @@ later.  See the COPYING file in the top-level directory.
     <label translate="false">__pycache__</label>
     <description>Delete the files</description>
     <warning>This option is slow.</warning>
-    <action command="delete" search="deep" wholeregex="[/\\]__pycache__"/>
+    <action command="delete" search="deep" wholeregex="[/\\]__pycache__[/\\]"/>
   </option>
   <option id="thumbs_db">
     <label translate="false">Thumbs.db</label>

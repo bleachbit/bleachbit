@@ -380,6 +380,19 @@ class DeepScanTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                     cs.match(dirpath, filename),
                     f"Should exclude {dirpath}/{filename}")
 
+    def test_pycache_matches_only_cache_dir(self):
+        """Match files inside __pycache__ directories, including nested files."""
+        cs = self._get_compiled_search('__pycache__')
+        cache = os.path.join('project', '__pycache__')
+        self.assertIsNotNone(cs.match(cache, 'module.pyc'))
+        self.assertIsNotNone(cs.match(os.path.join(cache, 'sub'), 'file'))
+        for dirname in ('__pycache__notes', 'my__pycache__'):
+            with self.subTest(dirname=dirname):
+                self.assertIsNone(
+                    cs.match(os.path.join('project', dirname), 'mine.txt'))
+        self.assertIsNone(cs.match('project', '__pycache__'))
+        self.assertIsNone(cs.match('project', '__pycache__.txt'))
+
     def test_node_modules_excludes_dot_dirs(self):
         """node_modules option should exclude system/cache/editor directories."""
         cs = self._get_compiled_search('node_modules')
