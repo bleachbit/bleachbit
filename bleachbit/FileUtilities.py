@@ -2262,8 +2262,11 @@ def whitelisted_windows(path):
     """Check whether this Windows path is whitelisted"""
     if not isinstance(path, str):
         raise TypeError(f"Expected str, got {type(path)}")
-    if _windows_preserved_temp_dir(path):
-        return True
+    return _windows_preserved_temp_dir(path) or in_windows_keep_list(path)
+
+
+def in_windows_keep_list(path):
+    """Check whether the user keeps this Windows path"""
     from bleachbit.Options import options
     keep_paths = options.get_whitelist_paths()
     if not keep_paths:
@@ -2284,10 +2287,13 @@ def whitelisted_windows(path):
     return False
 
 
+# whitelisted() also protects the temp folders themselves, not their contents
 if IS_WINDOWS:
     whitelisted = whitelisted_windows
+    in_keep_list = in_windows_keep_list
 else:
     whitelisted = whitelisted_posix
+    in_keep_list = whitelisted_posix
 
 
 def vacuum_sqlite3(path):
