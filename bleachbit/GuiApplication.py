@@ -239,6 +239,12 @@ class Bleachbit(Gtk.Application):
             # left behind if a save was interrupted
             for f in glob.glob(glob.escape(bleachbit.options_file) + '.*.tmp'):
                 paths.append(f)
+            # Imported here to keep it off the startup path
+            from bleachbit.Cookie import COOKIE_KEEP_LIST_FILENAME
+            keep_list = os.path.join(
+                bleachbit.options_dir, COOKIE_KEEP_LIST_FILENAME)
+            if os.path.lexists(keep_list):
+                paths.append(keep_list)
             if os.path.isdir(bleachbit.personal_cleaners_dir):
                 paths.extend(_settings_paths(bleachbit.personal_cleaners_dir))
             for f in glob.glob(os.path.join(bleachbit.options_dir, "*.bz2")):

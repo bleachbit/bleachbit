@@ -912,6 +912,26 @@ class GUITestCase(common.BleachbitTestCase):
                 self.assertEqual(_protect_settings_links(), protect)
 
     @common.skipUnlessWindows
+    def test_shred_quit_portable_cookie_keep_list(self):
+        """The portable app shreds the cookie keep list with its settings"""
+        from bleachbit.Cookie import COOKIE_KEEP_LIST_FILENAME
+        base = self.mkdtemp()
+        ini = os.path.join(base, 'BleachBit.ini')
+        keep_list = os.path.join(base, COOKIE_KEEP_LIST_FILENAME)
+        with mock.patch('bleachbit.GuiApplication.portable_mode', True), \
+                mock.patch.object(bleachbit, 'options_dir', base), \
+                mock.patch.object(bleachbit, 'options_file', ini), \
+                mock.patch.object(bleachbit, 'personal_cleaners_dir',
+                                  os.path.join(base, 'cleaners')), \
+                mock.patch('bleachbit.GuiApplication.GUI.shred_paths',
+                           return_value=False) as shred:
+            self.app.cb_shred_quit(None, None)
+            self.assertEqual([ini], shred.call_args.args[1])
+            self.write_file(keep_list, text='["example.org"]')
+            self.app.cb_shred_quit(None, None)
+            self.assertEqual([ini, keep_list], shred.call_args.args[1])
+
+    @common.skipUnlessWindows
     def test_shred_quit_windows_settings_junction(self):
         """An ambiguous elevated launch refuses to shred or rebuild through a junction."""
         from _winapi import CreateJunction
