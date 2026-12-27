@@ -227,7 +227,10 @@ def download_models(models_dir=DEFAULT_MODELS_DIR,
         this_file_success = False
         for url_template in URL_TEMPLATES:
             url = url_template % basename
-            if download_url_to_fn(url, fn, expected_sha512=MODEL_SHA512[basename], on_error=on_error):
+            # Another mirror may still work
+            is_last = url_template == URL_TEMPLATES[-1]
+            if download_url_to_fn(url, fn, expected_sha512=MODEL_SHA512[basename],
+                                  on_error=on_error if is_last else None):
                 this_file_success = True
                 break
         if not this_file_success:
