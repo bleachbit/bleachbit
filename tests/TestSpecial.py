@@ -437,6 +437,32 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
         self.sqlite_clean_helper(None, "google-chrome/Default/History",
                                  Special.delete_chrome_history, check_chrome_history)
 
+    def test_delete_chrome_history_annotations(self):
+        """The per-visit tables of newer versions are emptied too"""
+        rows = {
+            'content_annotations': "1, 'example search'",
+            'context_annotations': '1, 0',
+            'clusters': "1, 'example label'",
+            'clusters_and_visits': "1, 'https://example.com/'",
+            'cluster_keywords': "1, 'example keyword'",
+            'cluster_visit_duplicates': '1, 2',
+            'visited_links': "1, 'https://example.com/'",
+            'visit_source': '1, 0'}
+        sql = CHROME_HISTORY_SQL + ''.join(
+            f'CREATE TABLE {table}(id INTEGER, value);'
+            f'INSERT INTO {table} VALUES({values});'
+            for table, values in rows.items())
+        for shred in (False, True):
+            with self.subTest(shred=shred), mock.patch.dict(options.overrides):
+                options.set_override('shred', shred)
+                filename = os.path.join(self.mkdtemp(), 'History')
+                FileUtilities.execute_sqlite3(filename, sql)
+                Special.delete_chrome_history(filename)
+                self.assertTablesAreEmpty(filename, list(rows))
+                if shred:
+                    with open(filename, 'rb') as f:
+                        self.assertNotIn(b'example', f.read())
+
     def test_delete_chrome_keywords(self):
         """Unit test for delete_chrome_keywords"""
 

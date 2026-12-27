@@ -369,6 +369,12 @@ def delete_chrome_history(path):
                 'downloads', ('full_path', 'url'), path=path)
         cmds += __shred_sqlite_char_columns('segments', ('name',), path=path)
         cmds += __shred_sqlite_char_columns('segment_usage', path=path)
+    # Search terms, URLs and labels stored per visit. No column names, since
+    # they differ between versions.
+    for table in ('content_annotations', 'context_annotations', 'clusters',
+                  'clusters_and_visits', 'cluster_keywords',
+                  'cluster_visit_duplicates', 'visited_links', 'visit_source'):
+        cmds += __shred_sqlite_char_columns(table, path=path)
     FileUtilities.execute_sqlite3(path, cmds)
 
 
