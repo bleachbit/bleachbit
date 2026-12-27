@@ -816,6 +816,22 @@ PrefersNonDefaultGPU=false""")
         mock_exe_exists.assert_called_with(
             '/home/user/Applications/Converter NOW')
 
+    @common.skipIfWindows
+    def test_desktop_exe_outside_path(self):
+        """A program is found even if cron's short PATH lacks its folder"""
+        home = self.mkdtemp()
+        self.mkdir(os.path.join(home, '.local', 'bin'))
+        self.write_file(os.path.join(home, '.local', 'bin', 'bb-test-app'))
+        fake_config = FakeConfig({"Desktop Entry": {"Exec": "bb-test-app %u"}})
+        with mock.patch.dict(os.environ, {'PATH': '/usr/bin:/bin'}), \
+                mock.patch('os.path.expanduser',
+                           side_effect=lambda p: p.replace('~', home, 1)):
+            self.assertFalse(_is_broken_xdg_desktop_application(
+                fake_config, "foo.desktop"))
+            os.remove(os.path.join(home, '.local', 'bin', 'bb-test-app'))
+            self.assertTrue(_is_broken_xdg_desktop_application(
+                fake_config, "foo.desktop"))
+
     def test_desktop_dbus_activatable(self):
         """Exec is optional for a launcher started over D-Bus"""
         for value, broken in (('true', False), ('false', True)):
@@ -861,8 +877,9 @@ PrefersNonDefaultGPU=false""")
                 fake_config, "foo.desktop")
             self.assertFalse(result, exec_val)
 
+    @mock.patch('os.path.exists', return_value=False)
     @mock.patch('bleachbit.FileUtilities.exe_exists')
-    def test_desktop_missing_wine(self, mock_exe_exists):
+    def test_desktop_missing_wine(self, mock_exe_exists, _mock_path_exists):
         """Unit test for .desktop file without Wine installed"""
         mock_exe_exists.side_effect = [
             True, False]  # First True for 'env', then False for 'wine'

@@ -186,6 +186,20 @@ class Locales:
                     yield path
 
 
+# A desktop session has these in its PATH, but cron and sudo may not
+_LAUNCHER_EXE_DIRS = ('/usr/local/bin', '/usr/bin', '/bin', '/usr/games',
+                      '/usr/local/games', '/snap/bin', '~/.local/bin')
+
+
+def _launcher_exe_exists(exe):
+    """Whether a desktop session would find the executable"""
+    if FileUtilities.exe_exists(exe):
+        return True
+    return not os.path.isabs(exe) and any(
+        os.path.exists(os.path.join(os.path.expanduser(dirname), exe))
+        for dirname in _LAUNCHER_EXE_DIRS)
+
+
 def _is_broken_xdg_desktop_application(config, desktop_pathname):
     """Returns whether application .desktop file is critically broken
 
@@ -218,7 +232,7 @@ def _is_broken_xdg_desktop_application(config, desktop_pathname):
     if not os.path.isabs(exe) and not os.environ.get('PATH'):
         raise RuntimeError(
             f"Cannot find executable '{exe}' because PATH environment variable is not set")
-    if not FileUtilities.exe_exists(exe):
+    if not _launcher_exe_exists(exe):
         logger.info(
             "is_broken_xdg_menu: executable '%s' does not exist in '%s'", exe, desktop_pathname)
         return True
@@ -240,7 +254,7 @@ def _is_broken_xdg_desktop_application(config, desktop_pathname):
         if not execs:
             # env with only assignments, no command; keep the launcher
             return False
-        if not FileUtilities.exe_exists(execs[0]):
+        if not _launcher_exe_exists(execs[0]):
             logger.info(
                 "is_broken_xdg_menu: executable '%s' does not exist in '%s'", execs[0], desktop_pathname)
             return True
