@@ -147,6 +147,7 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="file" path="$$profile$$/Last Session"/>
     <action command="delete" search="file" path="$$profile$$/Last Tabs"/>
     <action command="delete" search="walk.all" path="$$profile$$/Sessions"/>
+    <action command="delete" search="walk.all" path="$$profile$$/Sessions_Encrypted"/>
   </option>
   <option id="site_data">
     <label>Site data</label>

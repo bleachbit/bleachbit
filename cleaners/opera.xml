@@ -208,6 +208,7 @@ Unlike Chromium, Opera does not support multiple profiles.
     <action command="delete" search="file" path="$$profile$$/Last Session"/>
     <action command="delete" search="file" path="$$profile$$/Last Tabs"/>
     <action command="delete" search="walk.all" path="$$profile$$/Sessions/"/>
+    <action command="delete" search="walk.all" path="$$profile$$/Sessions_Encrypted/"/>
     <!-- Before Opera 15 -->
     <action command="delete" search="glob" path="%AppData%\Opera\Opera*\sessions\autosave.win"/>
     <action command="delete" search="glob" path="%AppData%\Opera\Opera*\sessions\autosave.win.bak"/>

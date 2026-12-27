@@ -296,6 +296,23 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     [action.attrib for action in option.findall('action')
                      if '/logins' in action.get('path')])
 
+    def test_chromium_encrypted_sessions(self):
+        """Chromium-based browsers can keep the sessions in a second folder"""
+        for cleaner_id in ('brave', 'chromium', 'google_chrome', 'helium',
+                           'microsoft_edge', 'opera', 'vivaldi'):
+            with self.subTest(cleaner_id=cleaner_id):
+                option = self._bundled_option(cleaner_id, 'session')
+                self.assertNotIn('os', option.attrib)
+                actions = [
+                    {**action.attrib, 'path': action.get('path').rstrip('/')}
+                    for action in option.findall('action')
+                    if '/Sessions' in action.get('path')]
+                # no os attribute, so they run on every platform
+                self.assertEqual([
+                    {'command': 'delete', 'search': 'walk.all',
+                     'path': f'$$profile$$/{name}'}
+                    for name in ('Sessions', 'Sessions_Encrypted')], actions)
+
     def test_load_cleaners_bad_id(self):
         """A cleaner whose id cannot be a configuration key is skipped"""
         xml_str = ('<cleaner id="{cid}"><label>L</label>'
@@ -809,8 +826,6 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             paths = option_paths(platform, 'cache')
             self.assertNotIn(mac_cache, paths)
             self.assertFalse(any(bundle_cache in path for path in paths))
-            self.assertFalse(any('Sessions_Encrypted' in path
-                                 for path in option_paths(platform, 'session')))
 
     def test_chatgpt_classic_options_by_platform(self):
         """The ChatGPT Classic cleaner is only for macOS and has its options there"""
