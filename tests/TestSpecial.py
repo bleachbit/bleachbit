@@ -466,11 +466,18 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
             '</oor:items>\n')
         fn = os.path.join(self.mkdtemp(prefix='bleachbit-office-xcu'),
                           'registrymodifications.xcu')
-        self.write_file(fn, text=xml_str)
-        Special.delete_office_registrymodifications(fn)
-        with open(fn, encoding='utf-8') as f:
-            contents = f.read()
-        self.assertNotIn('PickList', contents)
+        for shred in (False, True):
+            with self.subTest(shred=shred), mock.patch.dict(options.overrides), \
+                    mock.patch('bleachbit.FileUtilities.wipe_contents',
+                               wraps=FileUtilities.wipe_contents) as wipe:
+                options.set_override('shred', shred)
+                self.write_file(fn, text=xml_str)
+                Special.delete_office_registrymodifications(fn)
+                with open(fn, encoding='utf-8') as f:
+                    contents = f.read()
+                self.assertNotIn('PickList', contents)
+                self.assertIn('oor:items', contents)
+                self.assertEqual(shred, wipe.called)
 
     def test_delete_office_registrymodifications_rejects_dtd(self):
         """A registrymodifications.xcu with a DTD is rejected (entity-expansion defense)"""
