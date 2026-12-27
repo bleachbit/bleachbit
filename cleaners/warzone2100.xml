@@ -17,6 +17,6 @@ later.  See the COPYING file in the top-level directory.
     <label>Logs</label>
     <description>Delete the logs</description>
     <action command="delete" search="walk.all" os="linux" path="~/.warzone2100*/logs/"/>
-    <action command="delete" search="walk.all" os="windows" path="$USERPROFILE\My Documents\Warzone 2100*\logs\"/>
+    <action command="delete" search="walk.all" os="windows" path="%Documents%\Warzone 2100*\logs\"/>
   </option>
 </cleaner>
