@@ -816,6 +816,24 @@ PrefersNonDefaultGPU=false""")
         mock_exe_exists.assert_called_with(
             '/home/user/Applications/Converter NOW')
 
+    def test_desktop_dbus_activatable(self):
+        """Exec is optional for a launcher started over D-Bus"""
+        for value, broken in (('true', False), ('false', True)):
+            fake_config = FakeConfig(
+                {"Desktop Entry": {"DBusActivatable": value}})
+            self.assertEqual(broken, _is_broken_xdg_desktop_application(
+                fake_config, "foo.desktop"), value)
+
+    @mock.patch('bleachbit.FileUtilities.exe_exists', return_value=True)
+    def test_is_broken_xdg_desktop_repeated(self, _mock_exe_exists):
+        """A repeated key or group does not make a launcher broken"""
+        entry = '[Desktop Entry]\nType=Application\nName=Test\nExec=foo\n'
+        for text in (entry + 'Name=Other\n', entry + entry,
+                     entry + 'Comment: not in the specification\n'):
+            path = os.path.join(self.mkdtemp(), 'repeated.desktop')
+            self.write_file(path, text=text)
+            self.assertFalse(is_broken_xdg_desktop(path), text)
+
     def test_desktop_empty_exec(self):
         """Whitespace-only Exec is treated as broken."""
         fake_config = FakeConfig({"Desktop Entry": {"Exec": "   "}})
@@ -877,6 +895,19 @@ PrefersNonDefaultGPU=false""")
         self.assertTrue(result)
         mock_path_exists.assert_called_once_with(
             os.path.join('/some/path', 'drive_c/does_not_exist.exe'))
+
+    @mock.patch('os.path.exists')
+    @mock.patch('bleachbit.FileUtilities.exe_exists')
+    def test_desktop_wine_escaped_space(self, mock_exe_exists, mock_path_exists):
+        """A Windows path with an escaped space is looked up whole"""
+        fake_config = FakeConfig({"Desktop Entry": {
+                                 "Exec": r"env WINEPREFIX=/some/path wine C:\\\\Program\\ Files\\\\Foo\\\\foo.exe"}})
+        mock_exe_exists.return_value = True  # for env and wine
+        mock_path_exists.return_value = True  # for foo.exe
+        self.assertFalse(_is_broken_xdg_desktop_application(
+            fake_config, "foo.desktop"))
+        mock_path_exists.assert_called_once_with(
+            os.path.join('/some/path', 'drive_c/Program Files/Foo/foo.exe'))
 
     @mock.patch('os.path.exists')
     @mock.patch('bleachbit.FileUtilities.exe_exists')

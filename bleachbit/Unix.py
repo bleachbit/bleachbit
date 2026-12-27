@@ -192,10 +192,15 @@ def _is_broken_xdg_desktop_application(config, desktop_pathname):
     This function tests only .desktop files with Type=Application.
     """
     if not config.has_option('Desktop Entry', 'Exec'):
+        # Started over D-Bus, so Exec is optional
+        if config.has_option('Desktop Entry', 'DBusActivatable') and \
+                config.get('Desktop Entry', 'DBusActivatable').strip().lower() == 'true':
+            return False
         logger.info(
             "is_broken_xdg_menu: missing required option 'Exec' in '%s'", desktop_pathname)
         return True
-    exec_val = config.get('Desktop Entry', 'Exec')
+    # A backslash is escaped once as a string and again as an argument
+    exec_val = config.get('Desktop Entry', 'Exec').replace('\\\\', '\\')
     try:
         exec_parts = shlex.split(exec_val)
     except ValueError as e:
@@ -566,7 +571,8 @@ def is_unregistered_mime(mimetype):
 def is_broken_xdg_desktop(pathname):
     """Returns whether the given XDG .desktop file is critically broken.
     Reference: https://specifications.freedesktop.org/desktop-entry/latest/"""
-    config = configparser.RawConfigParser()
+    # A key or group may repeat: launchers use the last value
+    config = configparser.RawConfigParser(strict=False)
     # read() would hide whether the file failed to open or to read, so open
     # it here, with the same locale encoding read() uses.
     opened = False
