@@ -237,6 +237,8 @@ class CLITestCase(common.BleachbitTestCase):
             os.remove(log_path)
             self.assertNotExists(log_path)
 
+    # system.tmp previews /tmp, where other xdist workers delete their files
+    @pytest.mark.no_xdist
     @common.skipIfWindows
     def test_encoding(self):
         """Unit test for encoding"""
@@ -268,6 +270,8 @@ class CLITestCase(common.BleachbitTestCase):
         self.assertEqual(common.get_env('LANG'), old_lang)
         self.assertEqual(locale.getlocale(locale.LC_NUMERIC), original_locale)
 
+    # As test_encoding()
+    @pytest.mark.no_xdist
     def test_preview(self):
         """Unit test for --preview option"""
         env = os.environ.copy()
@@ -281,6 +285,12 @@ class CLITestCase(common.BleachbitTestCase):
                 env.pop(variable, None)
             cache_dir = self.mkdir(os.path.join(env['HOME'], '.cache'))
             self.write_file(os.path.join(cache_dir, 'cached-file'))
+        else:
+            # Only xdist workers have a private %TEMP%
+            temp_dir = self.mkdtemp(prefix='preview-temp-')
+            self.write_file(os.path.join(temp_dir, 'temp-file'))
+            for variable in ('TEMP', 'TMP', 'TMPDIR'):
+                env[variable] = temp_dir
         args_list = []
         module = 'bleachbit.CLI'
         big_args = [get_executable(), '-m', module, '--preview', ]
