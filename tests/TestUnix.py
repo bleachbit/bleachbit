@@ -1806,6 +1806,14 @@ class LocalizationsTestCase(common.BleachbitTestCase):
         self.assertIn('/usr/share/X11/locale/zh_TW', recognized)
         self.assertNotIn('/usr/share/X11/locale/en_US.UTF-8', recognized)
 
+    def test_localization_keeps_i18n_sources(self):
+        """locale-gen builds en_IN from hi_IN, so keep every source"""
+        vfs = DotVFS(['/usr/share/i18n/locales/hi_IN',
+                      '/usr/share/foo/locales/hi_IN'])
+        recognized = {posixpath.normpath(path)
+                      for path in self._get_recognized_paths(vfs)}
+        self.assertEqual({'/usr/share/foo/locales/hi_IN'}, recognized)
+
     def test_localization_paths_unreadable_dir(self):
         """A directory that cannot be listed is skipped, not fatal
 
