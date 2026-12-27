@@ -39,11 +39,13 @@ class CommonTestCase(common.BleachbitTestCase):
         'POSIX',
         'ru_RU.KOI8-R',
         'zh_Hant',
+        'hi_Latn_IN',
         'be_BY.utf8@latin',
 
     ]
 
     _invalid_language_codes = ['e', 'en_', 'english', 'en_US_', '123',
+                               'en_US_GB', 'zh_Hant_',
                                'en_us', 'en_US.',
                                'en_us.utf8',
                                'en_us.UTF-8',

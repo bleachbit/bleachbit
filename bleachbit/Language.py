@@ -410,6 +410,22 @@ def _get_locale_fallback():
     return _locale_fallback
 
 
+def _get_windows_locale():
+    """Return the user's locale on Windows, like 'en_US', or ''"""
+    import ctypes
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    lcid = kernel32.GetUserDefaultLCID()
+    # Convert Windows LCID (e.g., 1033) to RFC1766 (e.g., en-US).
+    if lcid in locale.windows_locale:
+        return locale.windows_locale[lcid]
+    # Regions such as German (Italy) share a placeholder LCID
+    get_name = kernel32.GetUserDefaultLocaleName
+    get_name.argtypes = [ctypes.c_wchar_p, ctypes.c_int]
+    get_name.restype = ctypes.c_int
+    name = ctypes.create_unicode_buffer(85)  # LOCALE_NAME_MAX_LENGTH
+    return name.value if get_name(name, len(name)) else ''
+
+
 def normalize_locale_code(code):
     """Return the language code normalized like 'en_US'.
 
@@ -442,12 +458,7 @@ def get_active_language_code():
     # However, on Windows, getlocale() may return values like
     # 'English_United States' instead of RFC1766 codes.
     if IS_WINDOWS:
-        import ctypes
-        kernel32 = ctypes.windll.kernel32
-        lcid = kernel32.GetUserDefaultLCID()
-        # Convert Windows LCID (e.g., 1033) to RFC1766 (e.g., en-US).
-        user_locale = normalize_locale_code(
-            locale.windows_locale.get(lcid, ''))
+        user_locale = normalize_locale_code(_get_windows_locale())
     else:
         # On macOS, locale.getlocale() always returns *something* (e.g.
         # a built-in default) even with no LANG/LC_ALL in the
