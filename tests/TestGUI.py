@@ -61,9 +61,6 @@ class GUITestCase(common.BleachbitTestCase):
         super().setUpClass()
         options.get_tree = types.MethodType(
             lambda self, parent, child: False, options)
-        # override, not set(): a plain set() is reverted by the per-test
-        # tearDown reload after the first test in the class
-        options.set_override('font_check_completed', True)
         try:
             cls.app.register()
         except GLib.GError as e:
@@ -1067,11 +1064,7 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
             with self.assertRaises(SystemExit) as cm:
                 Bleachbit(uac=False)
             self.assertEqual(cm.exception.code, 0)
-
-            # A fontconfig restart claims too
-            os.environ['BLEACHBIT_APP_INSTANCE_SUFFIX'] = 'Restart1'
-            with self.assertRaises(SystemExit):
-                Bleachbit(uac=False)
+            hand_over.assert_called_once_with()
 
             hand_over.reset_mock()
             Bleachbit(uac=False, shred_paths=['x'])
@@ -1084,33 +1077,6 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
             hand_over.return_value = False
             Bleachbit(uac=False)
             hand_over.assert_called_once_with()
-
-    @common.skipUnlessWindows
-    def test_restart_unmarks_window(self):
-        """A fontconfig restart unmarks the window until the replacement runs"""
-        from bleachbit import Windows
-        for started in (True, False):
-            calls = mock.Mock()
-            with mock.patch('bleachbit.General.run_external_nowait',
-                            return_value=started) as run, \
-                    mock.patch.object(options, 'set'), \
-                    mock.patch.object(self.app, 'quit') as quit_app, \
-                    mock.patch.object(Windows, 'unmark_instance_window',
-                                      return_value=True) as unmark, \
-                    mock.patch.object(Windows, 'mark_instance_window') as mark:
-                calls.attach_mock(unmark, 'unmark')
-                calls.attach_mock(run, 'run')
-                self.app._restart_with_fontconfig_backend()
-            self.assertEqual([c[0] for c in calls.mock_calls],
-                             ['unmark', 'run'])
-            unmark.assert_called_once_with(self.app._window)
-            self.assertTrue(
-                run.call_args.kwargs['env']['BLEACHBIT_APP_INSTANCE_SUFFIX'])
-            self.assertEqual(quit_app.called, started)
-            if started:
-                mark.assert_not_called()
-            else:
-                mark.assert_called_once_with(self.app._window)
 
     def test_shred_paths_cancel_cleans_temporary_backend(self):
         """Test that shred_paths with cancel cleans up the temporary backend"""

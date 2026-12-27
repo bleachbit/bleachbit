@@ -19,7 +19,7 @@ from bleachbit.GtkShim import (
 from bleachbit.GUI import logger
 from bleachbit.GuiUtil import apply_dark_mode, get_clipboard_paths
 from bleachbit.GuiWindow import GUI
-from bleachbit.Language import get_text as _, get_active_language_code, setup_translation
+from bleachbit.Language import get_text as _, setup_translation
 from bleachbit.Options import options
 
 # Ensure GTK is available for this GUI module
@@ -31,11 +31,6 @@ RESPONSE_COPY = 100
 
 if IS_WINDOWS:
     from bleachbit import Windows
-    from bleachbit.FontCheckDialog import (
-        create_font_check_dialog,
-        RESPONSE_TEXT_BLURRY,
-        RESPONSE_TEXT_UNREADABLE,
-    )
 
 bleachbit.log_startup_time('GuiApplication imported')
 
@@ -97,7 +92,6 @@ class Bleachbit(Gtk.Application):
                 # elevated instance off the bus altogether
                 flags |= Gio.ApplicationFlags.NON_UNIQUE
                 os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
-                # A fontconfig restart claims too: it waits for its parent
                 if instance_handover and not (shred_paths or auto_exit or xdist_worker):
                     # Single instance without the bus
                     if Windows.hand_over_to_elevated_instance():
@@ -108,8 +102,6 @@ class Bleachbit(Gtk.Application):
         GLib.set_prgname('org.bleachbit.BleachBit')
         # Before any widget exists, so nothing gets styled twice
         apply_dark_mode(options.get('dark_mode'))
-
-        self._font_check_prompt_scheduled = False
 
         if auto_exit:
             # This is used for automated testing of whether the GUI can start.
@@ -135,24 +127,19 @@ class Bleachbit(Gtk.Application):
         return rc
 
     def _init_windows_misc(self, auto_exit, shred_paths, uac):
-        application_id_suffix = ''
-        is_context_menu_executed = auto_exit and shred_paths
         if not IS_WINDOWS:
             return ''
-        env_suffix = os.environ.pop('BLEACHBIT_APP_INSTANCE_SUFFIX', '')
-        if env_suffix:
-            application_id_suffix = env_suffix
         if Windows.elevate_privileges(uac):
             # privileges escalated in other process
             sys.exit(0)
 
-        if is_context_menu_executed:
+        if auto_exit and shred_paths:
             # When we have a running application and executing the Windows
             # context menu command we start a new process with new application_id.
             # That is because the command line arguments of the context menu command
             # are not passed to the already running instance.
-            application_id_suffix = 'ContextMenuShred'
-        return application_id_suffix
+            return 'ContextMenuShred'
+        return ''
 
     def build_app_menu(self):
         """Register the actions used by the application menu
@@ -482,83 +469,3 @@ class Bleachbit(Gtk.Application):
             if IS_WINDOWS:
                 GLib.idle_add(self._window.check_appdata_permissions,
                               priority=GLib.PRIORITY_LOW)
-
-        self._maybe_prompt_font_check()
-
-    def _should_show_font_check_dialog(self):
-        """Determine whether to show the font check dialog on Windows."""
-        if not IS_WINDOWS:
-            return False
-        if self._auto_exit:
-            return False
-        if self._shred_paths:
-            return False
-        # User made an explicit choice of a backend.
-        if os.environ.get('PANGOCAIRO_BACKEND', ''):
-            return False
-        if options.get('use_fontconfig_backend'):
-            return False
-        if options.get('font_check_completed'):
-            return False
-        # Skip for CJK languages (Chinese, Japanese, Korean).
-        # They do not support Arial font, and they seem not to
-        # be affected by the font bug.
-        lang = get_active_language_code()
-        if lang.startswith(('zh', 'ja', 'ko')):
-            return False
-        return True
-
-    def _maybe_prompt_font_check(self):
-        """Schedule the font check dialog if needed."""
-        if not self._should_show_font_check_dialog():
-            return
-        if self._font_check_prompt_scheduled:
-            return
-        self._font_check_prompt_scheduled = True
-        GLib.idle_add(self._show_font_check_dialog,
-                      priority=GLib.PRIORITY_DEFAULT_IDLE)
-
-    def _show_font_check_dialog(self):
-        """Show the font check dialog and handle the response."""
-        if not IS_WINDOWS:
-            return False
-        if not self._window:
-            return False
-        # pylint: disable-next=possibly-used-before-assignment
-        dialog = create_font_check_dialog(self._window)
-        response = dialog.run()
-        dialog.destroy()
-        if response == Gtk.ResponseType.YES:
-            options.set('font_check_completed', True)
-        # pylint: disable-next=possibly-used-before-assignment
-        elif response in (RESPONSE_TEXT_BLURRY, RESPONSE_TEXT_UNREADABLE):
-            self._restart_with_fontconfig_backend()
-        # If user dismisses the dialog, ask again next time.
-        return False
-
-    def _restart_with_fontconfig_backend(self):
-        """Restart BleachBit with the fontconfig Pango backend."""
-        from bleachbit import General
-        executable = General.get_executable()
-        if getattr(sys, 'frozen', False):
-            cmd = [executable] + sys.argv[1:]
-        else:
-            script_path = os.path.abspath(sys.argv[0])
-            cmd = [executable, script_path] + sys.argv[1:]
-        logger.info('Restarting BleachBit with fontconfig backend: %s', cmd)
-        env = os.environ.copy()
-        env['PANGOCAIRO_BACKEND'] = 'fc'
-        env['BLEACHBIT_APP_INSTANCE_SUFFIX'] = f'Restart{os.getpid()}'
-        options.set('font_check_completed', True)
-        options.set('use_fontconfig_backend', True)
-        # The replacement waits for this one to exit, not hands over to it
-        marked = IS_WINDOWS and Windows.unmark_instance_window(self._window)
-        if General.run_external_nowait(cmd, env=env):
-            self.quit()
-        else:
-            if marked:
-                Windows.mark_instance_window(self._window)
-            # This logs to the main application window
-            logger.error('Failed to restart BleachBit with fontconfig backend')
-            options.set('font_check_completed', False)
-            options.set('use_fontconfig_backend', False)

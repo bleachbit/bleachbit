@@ -302,6 +302,20 @@ auto_hide = True
         finally:
             o2.close()
 
+    @common.skipUnlessWindows
+    def test_fontconfig_after_upgrade(self):
+        """Keep the rendering backend chosen in the old font dialog."""
+        from bleachbit.Bootstrap import _apply_fontconfig_backend_preference
+
+        self._write_private_options_file(
+            '[bleachbit]\nversion = 6.0.6\nfont_check_completed = True\n'
+            'use_fontconfig_backend = True\n')
+        bleachbit.Options.options.restore()
+        with mock.patch.dict(os.environ):
+            os.environ.pop('PANGOCAIRO_BACKEND', None)
+            _apply_fontconfig_backend_preference()
+            self.assertEqual(os.environ.get('PANGOCAIRO_BACKEND'), 'fc')
+
     def test_Options(self):
         """Unit test for class Options"""
         o = bleachbit.Options.options

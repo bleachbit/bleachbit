@@ -25,7 +25,6 @@ from tests import common
 from tests.common import pytest
 
 from bleachbit.GtkShim import Gtk, GLib, Gio, is_gtk_available
-from bleachbit.Options import options
 
 HAVE_GTK = is_gtk_available()
 if HAVE_GTK:
@@ -48,9 +47,6 @@ class GuiChaffTestCase(common.BleachbitTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        # override, not set(): a plain set() is reverted by the per-test
-        # tearDown reload after the first test in the class
-        options.set_override('font_check_completed', True)
 
         # Try to register the application, catch the error if already registered
         glib_errors = []
