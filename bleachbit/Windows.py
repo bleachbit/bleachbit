@@ -321,8 +321,18 @@ def _get_open_file_name(parent, title, flags=0, **kwargs):
               | win32con.OFN_FILEMUSTEXIST
               | win32con.OFN_HIDEREADONLY
               | win32con.OFN_DONTADDTORECENT)
-    return win32gui.GetOpenFileNameW(
-        _get_window_handle(parent), Flags=flags, Title=title, **kwargs)
+    # The dialog moves to the picked folder, which could then not be deleted.
+    # OFN_NOCHANGEDIR has no effect here.
+    cwd = os.getcwd()
+    try:
+        return win32gui.GetOpenFileNameW(
+            _get_window_handle(parent), Flags=flags, Title=title, **kwargs)
+    finally:
+        try:
+            os.chdir(cwd)
+        except OSError as e:
+            # Deleted in the meantime, keep what the user picked
+            logger.warning('Cannot return to the folder %s: %s', cwd, e)
 
 
 def browse_file(parent, title, dereference=False):
