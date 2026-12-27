@@ -3627,6 +3627,12 @@ State=AAAA/wA...
                           if 'appdata' in call.args[0].lower()]
             self.assertEqual(5, len(temp_calls), temp_calls)
 
+    def _link_directory(self, target, link):
+        if IS_WINDOWS:
+            self._create_win_junction(target, link)
+        else:
+            os.symlink(target, link)
+
     def test_whitelisted_linked_parent(self):
         """A directory link on either side must not bypass a keep entry."""
         from bleachbit.Command import Delete
@@ -3635,10 +3641,7 @@ State=AAAA/wA...
         base = self.mkdtemp()
         real = self.mkdir(os.path.join(base, 'real'))
         link = os.path.join(base, 'link')
-        if IS_WINDOWS:
-            self._create_win_junction(real, link)
-        else:
-            os.symlink(real, link)
+        self._link_directory(real, link)
         self.write_file(os.path.join(real, 'file'))
         folder = self.mkdir(os.path.join(real, 'folder'))
         self.write_file(os.path.join(folder, 'child'))
@@ -3663,6 +3666,31 @@ State=AAAA/wA...
                 self.assertFalse(whitelisted(other))
                 self.assertFalse(whitelisted(other, top=top))
 
+    def test_whitelisted_linked_folder(self):
+        """Keeping a junction or directory symlink protects its target tree."""
+        from bleachbit.Command import Delete
+
+        self.addCleanup(clear_path_spellings)
+        base = self.mkdtemp()
+        real = self.mkdir(os.path.join(base, 'target'))
+        link = os.path.join(base, 'link')
+        self._link_directory(real, link)
+        nested = self.mkdir(os.path.join(real, 'nested'))
+        child = self.write_file(os.path.join(nested, 'child'))
+        sibling = self.mkdir(real + '2')
+        other = self.write_file(os.path.join(sibling, 'child'))
+        options.set_whitelist_paths([('folder', link)])
+        top = pin_top(real)
+        self.assertIsNotNone(top)
+        self.assertTrue(whitelisted(real))
+        self.assertFalse(whitelisted(other))
+        for path in (nested, child):
+            self.assertTrue(whitelisted(path))
+            for clean in (False, True):
+                result = next(Delete(path, top=top).execute(clean))
+                self.assertEqual(0, result['n_deleted'])
+                self.assertExists(path)
+
     @common.skipIfWindows
     def test_whitelisted_link_before_dotdot(self):
         """The parent of a link target can differ from the link's parent."""
@@ -3676,30 +3704,95 @@ State=AAAA/wA...
             options.set_whitelist_paths([('file', keep)])
             self.assertTrue(whitelisted(scan))
 
-    @common.skipIfWindows
     def test_whitelisted_parent_retarget(self):
-        """Recheck both parents after a directory symlink changes target."""
+        """Recheck both sides when a junction or directory symlink changes."""
         self.addCleanup(clear_path_spellings)
         base = self.mkdtemp()
         first = self.mkdir(os.path.join(base, 'first'))
         second = self.mkdir(os.path.join(base, 'second'))
-        link = os.path.join(base, 'link')
         one = self.write_file(os.path.join(first, 'file'))
         two = self.write_file(os.path.join(second, 'file'))
-        alias = os.path.join(link, 'file')
-        os.symlink(first, link)
-        options.set_whitelist_paths([('file', alias)])
+        unlink = os.rmdir if IS_WINDOWS else os.unlink
+        for kind in ('file', 'folder'):
+            with self.subTest(kind=kind):
+                link = os.path.join(base, kind + '-link')
+                alias = os.path.join(link, 'file')
+                self._link_directory(first, link)
+                keep = alias if kind == 'file' else link
+                options.set_whitelist_paths([(kind, keep)])
+                self.assertTrue(whitelisted(one))
+                self.assertFalse(whitelisted(two))
+                unlink(link)
+                self._link_directory(second, link)
+                self.assertFalse(whitelisted(one))
+                self.assertTrue(whitelisted(two))
+                keep = two if kind == 'file' else second
+                options.set_whitelist_paths([(kind, keep)])
+                self.assertTrue(whitelisted(alias))
+                unlink(link)
+                self._link_directory(first, link)
+                self.assertFalse(whitelisted(alias))
+
+    @common.skipUnlessWindows
+    def test_whitelisted_ordinary_folder_lookups(self):
+        """An unrelated Cache folder should not cost a stat per scanned file."""
+        self.addCleanup(clear_path_spellings)
+        base = os.path.realpath(self.mkdtemp())
+        app = self.mkdir(os.path.join(base, 'app'))
+        keep = self.mkdir(os.path.join(app, 'Cache'))
+        scan = self.mkdir(os.path.join(base, 'Cache'))
+        top = pin_top(scan)
+        self.assertIsNotNone(top)
+        options.set_whitelist_paths([('folder', keep)])
+        self.assertFalse(whitelisted(os.path.join(scan, 'first'), top=top))
+        with unittest.mock.patch('os.stat', wraps=os.stat) as stat_call:
+            for i in range(10):
+                path = os.path.join(scan, str(i))
+                self.assertFalse(whitelisted(path, top=top))
+            stat_call.assert_not_called()
+
+    def test_whitelisted_folder_parent_retarget(self):
+        """A plain kept folder below a junction follows its changing parent."""
+        self.addCleanup(clear_path_spellings)
+        base = self.mkdtemp()
+        first = self.mkdir(os.path.join(base, 'first'))
+        second = self.mkdir(os.path.join(base, 'second'))
+        one = self.mkdir(os.path.join(first, 'Cache'))
+        two = self.mkdir(os.path.join(second, 'Cache'))
+        link = os.path.join(base, 'link')
+        self._link_directory(first, link)
+        options.set_whitelist_paths([('folder', os.path.join(link, 'Cache'))])
         self.assertTrue(whitelisted(one))
         self.assertFalse(whitelisted(two))
-        os.unlink(link)
-        os.symlink(second, link)
+        if IS_WINDOWS:
+            os.rmdir(link)
+        else:
+            os.unlink(link)
+        self._link_directory(second, link)
         self.assertFalse(whitelisted(one))
         self.assertTrue(whitelisted(two))
-        options.set_whitelist_paths([('file', two)])
-        self.assertTrue(whitelisted(alias))
-        os.unlink(link)
-        os.symlink(first, link)
-        self.assertFalse(whitelisted(alias))
+
+    def test_whitelisted_folder_replaced_between_runs(self):
+        """A kept folder or its parent may become a link by the next run."""
+        self.addCleanup(clear_path_spellings)
+        for parent in (False, True):
+            with self.subTest(parent=parent):
+                base = os.path.realpath(self.mkdtemp())
+                folder = self.mkdir(os.path.join(base, 'folder'))
+                target = self.mkdir(os.path.join(base, 'target'))
+                keep, scan = folder, target
+                if parent:
+                    keep = self.mkdir(os.path.join(folder, 'Cache'))
+                    scan = self.mkdir(os.path.join(target, 'Cache'))
+                child = self.write_file(os.path.join(scan, 'child'))
+                options.set_whitelist_paths([('folder', keep)])
+                self.assertFalse(whitelisted(child))
+                if parent:
+                    os.rmdir(keep)
+                os.rmdir(folder)
+                self._link_directory(target, folder)
+                clear_path_spellings()
+                self.assertTrue(whitelisted(child))
 
     @common.skipIfWindows
     def test_whitelisted_posix_symlink(self):

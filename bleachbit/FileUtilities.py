@@ -2063,6 +2063,8 @@ def _posix_keep_list(keep_paths):
     """Cache normalized spellings for the current POSIX keep list."""
     entries = tuple(keep_paths)
     if entries != _posix_keep_list_cache['entries']:
+        _linked_keep_folder.cache_clear()
+        _ordinary_keep_parent.cache_clear()
         spellings = []
         for keep_type, keep_path in entries:
             # normpath('') is '.', but an empty folder entry matches everything
@@ -2095,11 +2097,8 @@ def _resolved_directory(directory, _device, _inode):
     return _posix_keep_list_spelling(resolved)
 
 
-def _resolve_parent(path):
-    """Resolve links on the way to an entry, leaving the entry itself alone."""
-    directory, name = os.path.split(path)
-    if not name or not os.path.isabs(directory):
-        return path
+def _directory_for_lookup(directory):
+    """Use the native Windows directory for keep list lookups."""
     if IS_WINDOWS:
         # _windows_spelling calls the native directory System32. Look it
         # up through Sysnative in a 32-bit build to avoid WOW64 redirection.
@@ -2107,13 +2106,44 @@ def _resolve_parent(path):
         if directory.lower() == system32 or path_startswith(directory, system32):
             native = bleachbit.Windows.get_windows_system_paths()
             if native:
-                directory = native[0] + directory[len(system32):]
+                return native[0] + directory[len(system32):]
+    return directory
+
+
+@functools.lru_cache(maxsize=1024)
+def _linked_keep_folder(folder):
+    """Check the folder type once per run, but recheck a link's target."""
+    return os.path.islink(extended_path(_directory_for_lookup(folder)))
+
+
+def _resolve_directory(directory):
+    """Follow directory links, or return None if the lookup failed."""
+    lookup = _directory_for_lookup(directory)
     try:
-        st = os.stat(extended_path(directory))
-        resolved = _resolved_directory(directory, st.st_dev, st.st_ino)
+        st = os.stat(extended_path(lookup))
+        return _resolved_directory(lookup, st.st_dev, st.st_ino)
     except (OSError, ValueError):
+        return None
+
+
+@functools.lru_cache(maxsize=1024)
+def _ordinary_keep_parent(folder):
+    """Only skip repeat lookups for a parent that resolves to itself.
+
+    A linked or unreadable parent still needs a fresh identity check.
+    """
+    directory = os.path.dirname(folder)
+    resolved = _resolve_directory(directory)
+    return resolved is not None and path_equal(directory, resolved)
+
+
+def _resolve_parent(path):
+    """Resolve links on the way to an entry, leaving the entry itself alone."""
+    directory, name = os.path.split(path)
+    if not name or not os.path.isabs(directory):
         return path
-    if resolved == directory:
+    resolved = _resolve_directory(directory)
+    if resolved is None or resolved == directory:
         return path
     return os.path.join(resolved, name)
 
@@ -2167,13 +2197,23 @@ def _matches_keep_list(path, entries, top, followed_link=False):
             resolved = _walk_spelling(path, top)
             if IS_WINDOWS or IS_MAC:
                 resolved = resolved.lower()
-        if kind == 'folder' and name not in resolved:
-            continue
         if _matches_spelling(resolved, kind, keep_key):
             return True
-        target = _resolve_parent(keep)
-        if path_equal(resolved, target) or (
-                kind == 'folder' and path_startswith(resolved, target)):
+        if kind == 'folder' and _linked_keep_folder(keep):
+            # A junction listed as a folder protects the target tree even
+            # when the junction and the target have different names.
+            target = _resolve_directory(keep)
+            if target is None:
+                continue
+        else:
+            # A name like Cache can occur in thousands of unrelated paths.
+            # We already compared the candidate with the plain keep path.
+            if kind == 'folder' and (name not in resolved or _ordinary_keep_parent(keep)):
+                continue
+            target = _resolve_parent(keep)
+        if IS_WINDOWS or IS_MAC:
+            target = target.lower()
+        if _matches_spelling(resolved, kind, target):
             return True
     return False
 
@@ -2288,6 +2328,8 @@ def _windows_keep_list(keep_paths):
     """
     entries = tuple(keep_paths)
     if entries != _keep_list_cache['entries']:
+        _linked_keep_folder.cache_clear()
+        _ordinary_keep_parent.cache_clear()
         _keep_list_cache['entries'] = entries
         _keep_list_cache['spellings'] = {}
     spellings = _keep_list_cache['spellings']
@@ -2308,6 +2350,8 @@ def clear_path_spellings():
 
     An 8.3 name can be reused by another folder between two runs.
     """
+    _linked_keep_folder.cache_clear()
+    _ordinary_keep_parent.cache_clear()
     _resolved_directory.cache_clear()
     _long_dir_names.clear()
     _keep_list_cache['entries'] = ()
