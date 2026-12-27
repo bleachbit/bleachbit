@@ -26,8 +26,9 @@ later.  See the COPYING file in the top-level directory.
     <path location="/usr/share">
       <!-- check for Qt translations in every folder's subfolder locale or translations -->
       <!-- also check for localizations in folders named locale(s)/translation(s) in every subfolder -->
-      <!-- X11 has its own rule below -->
-      <path directoryregex="^(?!X11$).*$">
+      <!-- X11 has its own rule below. In coreutils/locales, names such as
+           id and rm identify commands whose directories contain all languages. -->
+      <path directoryregex="^(?!(?:X11|coreutils)$).*$">
         <path directoryregex="^(locale|translation)s?$">
           <regexfilter prefix=".*_" postfix="\.qm"/>
           <path location="." filter="*"/>

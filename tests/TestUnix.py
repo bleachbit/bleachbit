@@ -1795,6 +1795,16 @@ class LocalizationsTestCase(common.BleachbitTestCase):
                 f'Path should NOT be matched by localizations.xml: {neg_path}'
             )
 
+    def test_localization_keeps_coreutils_commands(self):
+        """Coreutils groups translations by command, even for names like 'id'."""
+        commands = ('id', 'ln', 'nl', 'rm', 'tr')
+        paths = [f'/usr/share/coreutils/locales/{cmd}/fr-FR.ftl'
+                 for cmd in commands]
+        paths.append('/usr/share/example/locales/id/messages.mo')
+        recognized = {posixpath.normpath(path)
+                      for path in self._get_recognized_paths(DotVFS(paths))}
+        self.assertEqual(recognized, {'/usr/share/example/locales/id'})
+
     def test_localization_keeps_x11_utf8(self):
         """X11/locale/en_US.UTF-8 serves every UTF-8 locale, so keep it"""
         vfs = DotVFS(['/usr/share/X11/locale/en_US.UTF-8/XLC_LOCALE',
