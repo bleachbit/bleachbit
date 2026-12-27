@@ -254,8 +254,10 @@ def _data_extents(fd, st):
     return extents
 
 
-def wipe_write(path, dir_fd=None):
+def wipe_write(path, dir_fd=None, whole=False):
     """Overwrite a file's contents with zeros without truncating it.
+
+    With whole, also write where the file system reports a hole.
 
     Return the open file handle; the caller must close it."""
     from bleachbit.FileUtilities import (
@@ -287,7 +289,8 @@ def wipe_write(path, dir_fd=None):
     extents = None
     if stat.S_ISREG(st.st_mode):
         size = st.st_size
-        extents = _data_extents(fd, st)
+        if not whole:
+            extents = _data_extents(fd, st)
     if IS_POSIX:
         fcntl.fcntl(fd, fcntl.F_SETFL,
                     fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)

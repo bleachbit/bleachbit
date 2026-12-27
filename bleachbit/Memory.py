@@ -580,7 +580,9 @@ def _wipe_swap_device(device, proc_swaps):
     uuid = get_swap_uuid(node)
     label = get_swap_label(node)
     # overwrite with zeros without truncating the device
-    wipe_write(node).close()
+    # The kernel bypasses the file system, so a file made with fallocate
+    # still looks like a hole after being swapped to
+    wipe_write(node, whole=True).close()
     # reinitialize
     # TRANSLATORS: The variable is a device like /dev/sda2
     logger.debug(_("Reinitializing the swap device %s."), node)

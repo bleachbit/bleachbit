@@ -249,6 +249,19 @@ class WipeTestCase(common.BleachbitTestCase):
             self.assertEqual(f.read(), b'\x00' * 600)
         self.assertEqual(os.path.getsize(filename), 4 * 1024 * 1024 + 600)
 
+    def test_wipe_write_whole(self):
+        """wipe_write() can overwrite what the file system calls a hole"""
+        original = b'SECRET' * 100
+        for whole in (False, True):
+            with self.subTest(whole=whole), \
+                    mock.patch('bleachbit.Wipe._data_extents', return_value=[]):
+                filename = os.path.join(self.mkdtemp(), 'swapfile')
+                self.write_file(filename, original)
+                wipe_write(filename, whole=whole).close()
+                with open(filename, 'rb') as f:
+                    self.assertEqual(
+                        f.read(), b'\0' * len(original) if whole else original)
+
     @common.skipUnlessWindows
     def test_wipe_write_read_only_windows(self):
         """wipe_write() clears the read-only attribute and overwrites"""

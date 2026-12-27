@@ -617,7 +617,7 @@ Swapouts:                              20258188.
                 mock.patch('bleachbit.Memory.wipe_write') as mock_wipe, \
                 mock.patch('bleachbit.Memory.General.run_external', return_value=(0, '', '')):
             wipe_swap_linux(['/dev/mapper/vg-swap'], '')
-            mock_wipe.assert_called_once_with('/dev/dm-0')
+            mock_wipe.assert_called_once_with('/dev/dm-0', whole=True)
 
         # One device failing does not stop the others
         with mock.patch('bleachbit.Memory.count_swap_linux', return_value=0), \
