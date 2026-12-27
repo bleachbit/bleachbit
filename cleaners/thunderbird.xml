@@ -81,6 +81,8 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="file" path="$$profile$$/signons.sqlite"/>
     <action command="delete" search="file" path="$$profile$$/signons.txt"/>
     <action command="delete" search="file" path="$$profile$$/signons3.txt"/>
+    <action command="delete" search="file" path="$$profile$$/logins.json"/>
+    <action command="delete" search="file" path="$$profile$$/logins-backup.json"/>
   </option>
   <option id="vacuum">
     <label>Vacuum</label>

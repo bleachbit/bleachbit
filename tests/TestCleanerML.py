@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 from unittest import mock
+from xml.etree import ElementTree
 
 # first party imports
 import bleachbit
@@ -79,6 +80,12 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         # glob values end in a separator, so a path can hold '//'
         return [os.path.normpath(cmd.path)
                 for cmd in cleaner.get_commands(option_id)]
+
+    def _bundled_option(self, cleaner_id, option_id):
+        """Return the XML element of an option of a bundled cleaner"""
+        root = ElementTree.parse(
+            os.path.join('cleaners', f'{cleaner_id}.xml')).getroot()
+        return root.find(f"option[@id='{option_id}']")
 
     def _bundled_cleaner_detects(self, cleaner_id, platform, exename):
         """Return whether a bundled cleaner treats exename as its app running"""
@@ -274,6 +281,20 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     list(load_cleaners())
                 self.assertEqual(
                     'system', Cleaner.backends['test_same_id'].name)
+
+    def test_mozilla_password_backup(self):
+        """The backup goes too, or the browser restores the passwords from it"""
+        for cleaner_id in ('firefox', 'librewolf', 'thunderbird', 'waterfox',
+                           'zen'):
+            with self.subTest(cleaner_id=cleaner_id):
+                option = self._bundled_option(cleaner_id, 'passwords')
+                self.assertNotIn('os', option.attrib)
+                self.assertEqual([
+                    {'command': 'delete', 'search': 'file',
+                     'path': f'$$profile$$/{name}'}
+                    for name in ('logins.json', 'logins-backup.json')],
+                    [action.attrib for action in option.findall('action')
+                     if '/logins' in action.get('path')])
 
     def test_load_cleaners_bad_id(self):
         """A cleaner whose id cannot be a configuration key is skipped"""
