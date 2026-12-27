@@ -28,6 +28,7 @@ from bleachbit.Memory import (
     _parse_meminfo_free,
     _run_memory_child_fork,
     _run_memory_child_systemd_scope,
+    _swap_header_damaged,
     count_swap_linux,
     disable_swap_linux,
     enable_swap_linux,
@@ -567,6 +568,10 @@ Swapouts:                              20258188.
                                 return_value=None)
         check_swap.start()
         self.addCleanup(check_swap.stop)
+        read_header = mock.patch('bleachbit.Memory._read_swap_header',
+                                 return_value=b'')
+        read_header.start()
+        self.addCleanup(read_header.stop)
         # devices is None - early return
         wipe_swap_linux(None, '')
 
@@ -648,6 +653,66 @@ Swapouts:                              20258188.
                             self.assertRaisesRegex(
                                 RuntimeError, 'mkswap failed',
                                 wipe_swap_linux, ['/dev/sda1'], '')
+
+    @common.skipUnlessLinux
+    def test_wipe_swap_interrupted(self):
+        """A wipe that stops after changing the header runs mkswap"""
+        header = (b'\0' * 1024 + b'\1\0\0\0' + b'UUID and label' * 9
+                  ).ljust(4086, b'\0') + b'SWAPSPACE2'
+        interrupt = KeyboardInterrupt()
+        io_error = OSError(5, 'Input/output error')
+        refused = OSError(13, 'refusing to overwrite')
+        for name, error, after, expect_mkswap in (
+                ('Ctrl+C', interrupt, b'\0' * 4096, True),
+                ('all zeros', io_error, b'\0' * 4096, True),
+                ('signature left', io_error,
+                 b'\0' * 2048 + header[2048:], True),
+                ('same zeros as before', io_error,
+                 b'\0' * 1024 + header[1024:], False),
+                ('refused', refused, header, False),
+                ('another file', refused,
+                 b'\0' * 1024 + b'x' * 3072, False),
+                ('empty file', refused, b'', False)):
+            node = os.path.join(self.mkdtemp(), 'swapfile')
+            self.write_file(node, header)
+
+            def wipe(path, whole, after=after, error=error):
+                self.assertTrue(whole)
+                with open(path, 'wb') as f:
+                    f.write(after)
+                raise error
+
+            with self.subTest(name), \
+                    mock.patch('bleachbit.Memory.count_swap_linux',
+                               return_value=0), \
+                    mock.patch('bleachbit.Memory.get_swap_size_linux',
+                               return_value=1024 ** 2), \
+                    mock.patch('bleachbit.Memory._check_swap_file'), \
+                    mock.patch('bleachbit.Memory.get_swap_uuid',
+                               return_value='abc-123'), \
+                    mock.patch('bleachbit.Memory.get_swap_label',
+                               return_value='swap'), \
+                    mock.patch('bleachbit.Memory.wipe_write',
+                               side_effect=wipe), \
+                    mock.patch('bleachbit.Memory.General.run_external',
+                               return_value=(0, '', '')) as mock_run:
+                # Ctrl+C must not go on to the next device
+                with self.assertRaises(KeyboardInterrupt if error is interrupt
+                                       else RuntimeError):
+                    wipe_swap_linux([node], '')
+                if expect_mkswap:
+                    self.assertEqual(mock_run.call_args[0][0][1:],
+                                     [node, '-U', 'abc-123', '-L', 'swap'])
+                else:
+                    mock_run.assert_not_called()
+
+    def test_swap_header_damaged_unreadable(self):
+        """An error reading the header is logged and mkswap is not run"""
+        with mock.patch('bleachbit.Memory._read_swap_header',
+                        side_effect=OSError(5, 'Input/output error')), \
+                self.assertLogs('bleachbit.Memory', level='ERROR') as logs:
+            self.assertFalse(_swap_header_damaged('/dev/sda1', b'header'))
+        self.assertIn('/dev/sda1', logs.output[0])
 
     @common.skipUnlessLinux
     def test_wipe_memory(self):
