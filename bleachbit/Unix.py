@@ -644,7 +644,9 @@ def rotated_logs():
     https://github.com/bleachbit/bleachbit/issues/1744
     """
     keep_lists = [re.compile(r'/var/log/(removed_)?(packages|scripts)'),
-                  re.compile(r'\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}')]
+                  re.compile(r'\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}'),
+                  # MySQL and MariaDB binary logs, such as mysql-bin.000003
+                  re.compile(r'\.\d{6}$')]
     # Anchored so live logs like Xorg.0.log and php8.1-fpm.log are kept
     positive_re = re.compile(
         r'(\.(\d+|bz2|gz|lz4|xz|zst|old)|-\d{8}(\d{2})?)$')

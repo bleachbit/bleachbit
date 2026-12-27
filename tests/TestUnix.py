@@ -1136,6 +1136,8 @@ PrefersNonDefaultGPU=false""")
             '/var/log/dmesg',
             '/var/log/journal/abc/user-1968200001.journal',
             '/var/log/mariadb-10.11/error.log',
+            '/var/log/mysql/mysql-bin.000003',
+            '/var/log/mysql/mysql-relay-bin.000002',
             '/var/log/packages/foo.0',
             '/var/log/php8.1-fpm.log',
             '/var/log/removed_packages/foo.0',
