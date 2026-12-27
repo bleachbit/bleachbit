@@ -3433,6 +3433,9 @@ State=AAAA/wA...
         # file in explicit folder
         self.assert_is_whitelisted('e:\\users\\foo.log')
         self.assert_is_whitelisted('d:\\folder\\foo.log')
+        # A kept drive root excludes drive-relative paths and other drives.
+        self.assertFalse(whitelisted(r'D:folder\file'))
+        self.assertFalse(whitelisted(r'E:\folder\file'))
         # file in folder not in keep list
         self.assertFalse(whitelisted('e:\\windows\\foo.log'))
         # Same as whitelisted minus one character.

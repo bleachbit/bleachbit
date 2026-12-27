@@ -11,7 +11,6 @@ import unittest
 from unittest import mock
 
 from bleachbit import FS_CASE_SENSITIVE, IS_MAC, IS_WINDOWS
-from bleachbit.FileUtilities import whitelisted_windows
 from bleachbit.PathUtils import (
     expand_path,
     expand_path_entries,
@@ -120,16 +119,6 @@ class PathUtilsTestCase(RelativeSuffixAssertions, unittest.TestCase):
             r'D:\folder\not-git', '.git'))
         self.assertFalse(path_has_relative_suffix(
             r'D:\folder\.gitignore', '.git'))
-
-    def test_whitelisted_windows_drive_root_matches_descendants(self):
-        """Verify a whitelisted drive root protects its descendants."""
-        with mock.patch(
-                'bleachbit.Options.options.get_whitelist_paths',
-                return_value=[('folder', 'D:\\')]):
-            self.assertTrue(whitelisted_windows('d:\\'))
-            self.assertTrue(whitelisted_windows(r'D:\folder\file'))
-            self.assertFalse(whitelisted_windows(r'D:folder\file'))
-            self.assertFalse(whitelisted_windows(r'E:\folder\file'))
 
     @unittest.skipUnless(IS_MAC, 'macOS-specific protected-path behavior')
     def test_protected_path_matching_is_case_insensitive_on_macos(self):
