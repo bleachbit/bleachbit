@@ -546,6 +546,24 @@ auto_hide = True
         finally:
             o.cancel_pending_flush()
 
+    def test_keep_list_during_flush(self):
+        """The keep list stays readable while a save sorts the sections"""
+        o = bleachbit.Options.options
+        keep = [('folder', self.tempdir)]
+        o.set_whitelist_paths(keep)
+        real_key = bleachbit.Options._option_sort_key
+        seen = []
+
+        def key(option):
+            seen.append((o.get_whitelist_paths(), o.get('shred')))
+            return real_key(option)
+
+        o.set('shred', True)
+        with mock.patch('bleachbit.Options._option_sort_key', side_effect=key):
+            o.commit()
+        self.assertTrue(seen)
+        self.assertEqual([], [s for s in seen if s != (keep, True)])
+
     def test_duplicate_key_keeps_later_sections(self):
         """A duplicate key must not stop the read before the keep list"""
         keep_path = os.path.abspath('/home/keep')
