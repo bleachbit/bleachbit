@@ -165,6 +165,12 @@ INSERT INTO "local_addresses_type_tokens" VALUES('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAA
 INSERT INTO "local_addresses_type_tokens" VALUES('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA', 60, 'bleachbit company', 0);
 CREATE TABLE server_addresses (id VARCHAR,company_name VARCHAR,street_address VARCHAR,address_1 VARCHAR,address_2 VARCHAR,address_3 VARCHAR,address_4 VARCHAR,postal_code VARCHAR,sorting_code VARCHAR,country_code VARCHAR,language_code VARCHAR, recipient_name VARCHAR, phone_number VARCHAR);
 INSERT INTO "server_addresses" VALUES('a','','123 anywhere','ST','City','',NULL,'0000','','US','','andrew ziem','+1 000-000-0000');
+CREATE TABLE addresses(guid VARCHAR PRIMARY KEY, use_count INTEGER NOT NULL DEFAULT 0, use_date INTEGER NOT NULL DEFAULT 0, date_modified INTEGER NOT NULL DEFAULT 0, language_code VARCHAR, label VARCHAR, initial_creator_id INTEGER DEFAULT 0, record_type INTEGER);
+INSERT INTO "addresses" VALUES('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA', 1, 1667776445, 1667776456, '', '', 70073, 0);
+CREATE TABLE address_type_tokens(guid VARCHAR, type INTEGER, value VARCHAR, verification_status INTEGER DEFAULT 0, observations BLOB, PRIMARY KEY (guid, type));
+INSERT INTO "address_type_tokens" VALUES('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA', 77, '1234 anywhere st', 3, NULL);
+CREATE TABLE autocomplete(name VARCHAR, label VARCHAR, value VARCHAR);
+INSERT INTO "autocomplete" VALUES('email', 'Email', 'a@a.a');
 """
 
 # databases/Databases.db from Chromium 12
@@ -398,7 +404,8 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
             testcase.assertTablesAreEmpty(
                 filename,
                 ['autofill', 'local_addresses',
-                    'local_addresses_type_tokens', 'server_addresses']
+                    'local_addresses_type_tokens', 'server_addresses',
+                    'addresses', 'address_type_tokens', 'autocomplete']
             )
 
         self.sqlite_clean_helper(

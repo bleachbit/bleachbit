@@ -253,6 +253,10 @@ def delete_chrome_autofill(path):
     cmds += __shred_sqlite_char_columns(
         'local_addresses_type_tokens', cols, path=path)
 
+    # Later versions. Version 133 merged the local and account addresses.
+    for table in ('addresses', 'address_type_tokens', 'autocomplete'):
+        cmds += __shred_sqlite_char_columns(table, path=path)
+
     cols = (
         'company_name', 'street_address', 'address_1', 'address_2', 'address_3', 'address_4',
         'postal_code', 'country_code', 'language_code', 'recipient_name', 'phone_number')
