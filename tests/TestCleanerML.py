@@ -953,6 +953,18 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                                 return_value=[ProcessInfo(1234, exe_name, True)]):
                     self.assertTrue(cleaner.is_process_running())
 
+    def test_inactive_options(self):
+        """Only the valid IDs of another system's options are remembered"""
+        ids = ('id="good"', 'id="a=b"', 'id=""', '')
+        fn = self.write_file(
+            os.path.join(self.mkdtemp(), 'inactive.xml'),
+            text='<cleaner id="test_inactive"><label>L</label>' + ''.join(
+                f'<option {i} os="bsd,!bsd"/>' for i in ids) + '</cleaner>')
+        with self.assertLogs('bleachbit.CleanerML', level='ERROR') as logs:
+            cleaner = CleanerML(fn).get_cleaner()
+        self.assertEqual({'good'}, cleaner.inactive_options)
+        self.assertEqual(1, len(logs.output))
+
     def test_electron_network_cookies(self):
         """The cookies in the Network folder follow the cookie keep list"""
         home = self.mkdtemp()

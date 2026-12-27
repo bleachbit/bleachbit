@@ -151,6 +151,13 @@ class CLITestCase(common.BleachbitTestCase):
                 ['adobe_reader.mru'], False, False, ['adobe_reader.*'])
         self.assertEqual(cm.exception.code, 1)
 
+    def test_args_to_operations_except_inactive(self):
+        """Excluding an option that only another system has changes nothing"""
+        inactive = 'mru' if bleachbit.IS_MAC else 'logs'
+        o = args_to_operations(
+            ['adobe_reader.cache'], False, False, ['adobe_reader.' + inactive])
+        self.assertEqual(o, {'adobe_reader': ['cache']})
+
     def test_parse_cmd_line_except(self):
         """Unit test for parse_cmd_line() --except handling"""
         tests = (

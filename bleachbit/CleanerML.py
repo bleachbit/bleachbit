@@ -260,9 +260,12 @@ class CleanerML:
 
     def handle_cleaner_option(self, option):
         """<option> element"""
+        option_id = _checked_id(option.attrib.get('id', ''))
         if not self.os_match(option.attrib.get('os', '')):
+            if option_id:
+                self.cleaner.inactive_options.add(option_id)
             return
-        self.option_id = _checked_id(option.attrib.get('id', ''))
+        self.option_id = option_id
         self.option_description = None
         self.option_name = None
 
