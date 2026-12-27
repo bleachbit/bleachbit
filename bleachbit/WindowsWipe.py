@@ -826,6 +826,17 @@ def get_extents(file_handle, translate_to_extents=True, filename="<unknown>"):
     return ranges
 
 
+def file_make_uncompressed(file_handle):
+    """Turn off NTFS compression, which stores zeros without any clusters
+
+    A file created in a compressed folder is compressed too.
+    """
+    attrs = GetFileInformationByHandle(file_handle)[0]
+    if attrs & FILE_ATTRIBUTE_COMPRESSED:
+        DeviceIoControl(file_handle, FSCTL_SET_COMPRESSION,
+                        struct.pack('H', COMPRESSION_FORMAT_NONE), None)
+
+
 def file_make_compressed(file_handle):
     """Make this file compressed on disk.
 
@@ -1176,12 +1187,8 @@ def wipe_extent_by_defrag(volume_handle, lcn_start, lcn_end, cluster_size,
         # pylint: disable-next=import-outside-toplevel
         from bleachbit import Windows
         Windows.check_leaf_handle(int(file_handle), tmp_file_path)
-        # In a compressed folder the file is compressed too, and NTFS stores
-        # compressed zeros without any clusters to move.
-        attrs = GetFileInformationByHandle(file_handle)[0]
-        if attrs & FILE_ATTRIBUTE_COMPRESSED:
-            DeviceIoControl(file_handle, FSCTL_SET_COMPRESSION,
-                            struct.pack('H', COMPRESSION_FORMAT_NONE), None)
+        # There would be no clusters to move
+        file_make_uncompressed(file_handle)
         write_zero_fill(file_handle, write_length)
         if _move_wipe_extents(volume_handle, file_handle, lcn_start, lcn_end):
             return True

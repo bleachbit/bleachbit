@@ -12,6 +12,7 @@ import errno
 import itertools
 import os
 import stat
+import subprocess
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -561,6 +562,24 @@ class WipeTestCase(common.BleachbitTestCase):
                 if counter >= 3:
                     break
         self.assertGreater(counter, 0)
+
+    @common.skipUnlessWindows
+    def test_wipe_path_compressed_folder(self):
+        """wipe_path() does not write compressed zeros, which use no space"""
+        dirname = self.mkdtemp()
+        if subprocess.run(['compact', '/c', dirname], capture_output=True,
+                          check=False).returncode:
+            self.skipTest('no NTFS compression here')
+        compressed = stat.FILE_ATTRIBUTE_COMPRESSED
+        self.assertTrue(os.stat(dirname).st_file_attributes & compressed)
+        with mock.patch('bleachbit.Wipe.time.time',
+                        side_effect=itertools.count(0, 3)):
+            for _ret in wipe_path(dirname, True):
+                names = os.listdir(dirname)
+                self.assertEqual(1, len(names))
+                st = os.stat(os.path.join(dirname, names[0]))
+                self.assertFalse(st.st_file_attributes & compressed)
+                break
 
     def test_wipe_path_world_writable_warns(self):
         """wipe_path() warns when the shred drive is world-writable
