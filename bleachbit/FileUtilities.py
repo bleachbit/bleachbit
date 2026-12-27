@@ -1226,6 +1226,22 @@ def _truncate_locked_file(path):
     return True
 
 
+def _restore_name(wiped, path, dir_fd=None):
+    """Undo wipe_name() for a file that could not be deleted"""
+    try:
+        if IS_WINDOWS:
+            bleachbit.Windows.rename_in_place(wiped, path)
+        else:
+            # rename() would replace a file that took the name meanwhile
+            if _file_type(path, dir_fd) is not None:
+                raise FileExistsError(
+                    errno.EEXIST, os.strerror(errno.EEXIST), path)
+            os.rename(wiped, path, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except OSError as e:
+        logger.error('Could not restore the name of %s, which is now %s: %s',
+                     path, wiped, e)
+
+
 def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
     """"Delete a file
 
@@ -1253,7 +1269,15 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
             overwrite_err = e
     if shred:
         # wipe name
-        _remove(wipe_name(path, dir_fd), dir_fd)
+        wiped = wipe_name(path, dir_fd)
+        try:
+            _remove(wiped, dir_fd)
+        except OSError as e:
+            # A running program can be renamed but not deleted on Windows
+            if wiped != path:
+                _restore_name(wiped, path, dir_fd)
+                e.filename = full_path or path
+            raise
         if overwrite_err is not None:
             # Warn only when the file was still removed; if os.remove() also
             # failed (e.g. a locked file), the caller reports that failure.

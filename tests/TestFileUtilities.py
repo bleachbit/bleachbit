@@ -1990,6 +1990,41 @@ State=AAAA/wA...
             self.assertFalse(delete(dirname, shred=True, top=self.tempdir))
         self.assertExists(fn)
 
+    def test_delete_shred_file_restores_name(self):
+        """A shredded file that cannot be deleted gets its name back"""
+        for top in (None, self.tempdir):
+            with self.subTest(top=top):
+                dirname = self.mkdtemp()
+                path = self.write_file(
+                    os.path.join(dirname, 'program.exe'), b'x')
+                error = PermissionError(errno.EACCES, 'Permission denied', 'z')
+                with unittest.mock.patch('bleachbit.FileUtilities._remove',
+                                         side_effect=error), \
+                        self.assertRaises(PermissionError) as cm:
+                    delete(path, shred=True, top=top)
+                self.assertEqual(path, cm.exception.filename)
+                self.assertEqual(['program.exe'], os.listdir(dirname))
+
+    def test_delete_shred_file_name_taken(self):
+        """A file that took the name meanwhile is not replaced by the old one"""
+        for top in (None, self.tempdir):
+            with self.subTest(top=top):
+                dirname = self.mkdtemp()
+                path = self.write_file(os.path.join(dirname, 'data.db'), b'x')
+
+                def refuse(wiped, _dir_fd=None, path=path):
+                    self.write_file(path, b'new')
+                    raise PermissionError(
+                        errno.EACCES, 'Permission denied', wiped)
+                with unittest.mock.patch('bleachbit.FileUtilities._remove',
+                                         side_effect=refuse), \
+                        self.assertLogs('bleachbit.FileUtilities', 'ERROR'), \
+                        self.assertRaises(PermissionError):
+                    delete(path, shred=True, top=top)
+                with open(path, 'rb') as f:
+                    self.assertEqual(b'new', f.read())
+                self.assertEqual(2, len(os.listdir(dirname)))
+
     def test_delete_shred_dir_left_renamed(self):
         """If rollback is refused, report where the directory was left"""
         rename_target = 'bleachbit.Windows.rename_in_place' if IS_WINDOWS \
