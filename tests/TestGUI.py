@@ -537,6 +537,17 @@ class GUITestCase(common.BleachbitTestCase):
         # destroy
         dialog.destroy()
 
+    def test_menu_accelerators(self):
+        """The shortcuts shown in the menu run their actions"""
+        gui = self.get_window()
+        for accelerator, action in (('<Control>v', 'shredClipboard'),
+                                    ('F1', 'help')):
+            key, mod = Gtk.accelerator_parse(accelerator)
+            with self.subTest(accelerator=accelerator), \
+                    mock.patch.object(self.app, 'activate_action') as activate:
+                self.assertTrue(Gtk.accel_groups_activate(gui, key, mod))
+                activate.assert_called_once_with(action, None)
+
     def test_about(self):
         """Opens the about dialog and closes it"""
         about = self.app.get_about_dialog()
