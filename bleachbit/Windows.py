@@ -356,12 +356,11 @@ def browse_file(parent, title, dereference=False):
 def browse_files(parent, title):
     """Ask the user to select files.  Return full paths"""
     try:
-        # The File parameter is a hack to increase the buffer length.
         ret = _get_open_file_name(parent, title,
                                   # A shortcut itself, not its target
                                   win32con.OFN_ALLOWMULTISELECT
                                   | win32con.OFN_NODEREFERENCELINKS,
-                                  File='\x00' * 10240)
+                                  MaxFile=2 ** 20)
     except pywintypes.error as e:
         if 0 == e.winerror:
             logger.debug('browse_files(): user cancelled')
