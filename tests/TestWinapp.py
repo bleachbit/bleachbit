@@ -700,6 +700,28 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
                     'winapp2-excludekey')
                 self.assertTrue(actions['Delete'][0].nwholeregex)
 
+    @common.skipUnlessWindows
+    def test_excludekey_doubled_backslash(self):
+        """An ExcludeKey matches when its variable ends in a backslash"""
+        dirname = self.mkdtemp()
+        keep = self.write_file(os.path.join(dirname, 'foo.keep'))
+        delete = self.write_file(os.path.join(dirname, 'foo.log'))
+        parent, name = os.path.split(dirname)
+        with common.set_temporary_env('BLEACHBIT_TEST_DIR', parent + '\\'):
+            for exclude in (f'FILE|%BLEACHBIT_TEST_DIR%\\{name}\\|foo.keep',
+                            f'FILE|%BLEACHBIT_TEST_DIR%\\{name}|foo.keep',
+                            f'FILE|{dirname}\\\\foo.keep'):
+                with self.subTest(exclude=exclude):
+                    actions = self._build_actions(
+                        f'FileKey1={dirname}|foo.*\nExcludeKey1={exclude}\n',
+                        'winapp2-doubled')
+                    self.assertEqual(
+                        [delete], list(actions['Delete'][0].get_paths()))
+                    self.assertExists(keep)
+        # A bare drive stays one
+        regex = Winapp(self.ini_fn).excludekey_to_nwholeregex('PATH|C:|*.log')
+        self.assertRegex(r'C:\foo.log', regex)
+
     def test_excludekey_unresolved_var(self):
         """An unset or empty variable in an ExcludeKey skips the section"""
         cases = (
