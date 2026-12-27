@@ -77,6 +77,28 @@ class CommandTestCase(common.BleachbitTestCase):
         self.assertEqual(result['n_deleted'], 1)
         self.assertNotExists(path)
 
+    def test_delete_unreachable_is_not_gone(self):
+        """A path that cannot be reached is an error, not a vanished file"""
+        path = self.write_file('unreachable')
+        # ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, and what Windows
+        # gives for a share or a drive that does not answer
+        for winerror, gone in ((2, True), (3, True), (53, False), (15, False)):
+            error = FileNotFoundError(errno.ENOENT, 'not found', path)
+            error.winerror = winerror
+            with self.subTest(winerror=winerror):
+                with mock.patch('os.lstat', side_effect=error):
+                    # pylint: disable-next=protected-access
+                    self.assertEqual(bleachbit.Command._is_gone(path), gone)
+                with mock.patch('bleachbit.FileUtilities.getsize',
+                                side_effect=error):
+                    cmd = Delete(path)
+                    if gone:
+                        self.assertEqual(list(cmd.execute(True)), [])
+                    else:
+                        with self.assertRaises(FileNotFoundError):
+                            list(cmd.execute(True))
+        self.assertExists(path)
+
     def test_delete_scan_size(self):
         """Delete reports the size a directory scan read"""
         path = self.write_file('test_delete_scan_size', b'foo')

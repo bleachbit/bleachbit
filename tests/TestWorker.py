@@ -11,6 +11,7 @@ Test case for module Worker
 
 import errno
 import os
+import shutil
 import sqlite3
 import tempfile
 import time
@@ -75,11 +76,11 @@ class DoesNotExistAction(ActionProvider):
         self.pathname = action_element.getAttribute('path')
 
     def get_commands(self):
-        # non-existent file, should fail and continue
+        # non-existent file that the user named, should fail and continue
         if bleachbit.IS_WINDOWS:
-            yield Command.Delete(r"c:\does\not\exist")
+            yield Command.Delete(r"c:\does\not\exist", named=True)
         else:
-            yield Command.Delete("/does/not/exist")
+            yield Command.Delete("/does/not/exist", named=True)
 
         # real file, should succeed
         yield Command.Delete(self.pathname)
@@ -89,23 +90,16 @@ class ToctouAction(ActionProvider):
     """Simulate a TOCTOU race: a file exists at listing time but vanishes before getsize()"""
 
     action_key = 'toctou'
-    ghost_path = None  # stored for test cleanup
 
     def __init__(self, action_element):
         ActionProvider.__init__(self, action_element)
         self.pathname = action_element.getAttribute('path')
 
     def get_commands(self):
-        # Create a file that physically exists at listing time.
-        # The test mocks getsize() to raise FileNotFoundError for it,
-        # simulating the file vanishing between listing and size check.
-        (fd, filename) = tempfile.mkstemp(
-            prefix='bleachbit-test-worker-toctou-')
-        os.close(fd)
-        ToctouAction.ghost_path = filename
-        yield Command.Delete(filename)
+        # A scanned file that is gone when the worker gets to it
+        yield Command.Delete(self.pathname + '-vanished')
 
-        # Real file, should succeed even after the prior TOCTOU failure.
+        # real file, should succeed
         yield Command.Delete(self.pathname)
 
 
@@ -425,35 +419,74 @@ class WorkerTestCase(common.BleachbitTestCase):
                     'File not found: c:\\does\\not\\exist', log_context.output[0])
                 self.assertNotIn('\\\\', log_context.output[0])
 
-    def test_TOCTOU_vanished_during_preview(self):
-        """Test Worker continues to the next file after a TOCTOU race
+    def test_TOCTOU_vanished(self):
+        """A scanned file that vanished is skipped, not an error"""
+        with mock.patch('bleachbit.Worker.logger.error') as log_error:
+            self.action_test_helper('toctou', 0, 0, 4096, 1, 3, 1)
+        log_error.assert_not_called()
 
-        A file that exists at listing time but vanishes before getsize()
-        (simulated via mock) should log an error but not block the next file.
-        """
-        real_getsize = FileUtilities.getsize
-        call_count = [0]
+    def _count_errors(self, cmd, really_delete):
+        """Return the number of errors after running cmd"""
+        worker = Worker(CLI.CliCallback(quiet=True), really_delete,
+                        {'test': ['option1']})
+        list(worker.execute(cmd, 'test.option1'))
+        self.assertEqual(worker.total_deleted, 0)
+        return worker.total_errors
 
-        def vanishing_getsize(path):
-            call_count[0] += 1
-            if call_count[0] == 1:
-                raise FileNotFoundError(
-                    errno.ENOENT, 'No such file or directory', path)
-            return real_getsize(path)
+    def test_missing_file(self):
+        """Only a scanned file that is gone is skipped"""
+        missing = os.path.join(self.tempdir, 'missing')
+        existing = self.write_file('existing')
 
-        try:
-            with mock.patch('bleachbit.FileUtilities.getsize',
-                            side_effect=vanishing_getsize):
-                with self.assertLogs(level='ERROR') as log_context:
-                    # assert 1 file processed and 1 error
-                    self.action_test_helper(
-                        'toctou', 0, 1, 4096, 1, 3, 1)
-            self.assertIn('File not found', '\n'.join(log_context.output))
-        finally:
-            # Clean up the ghost file that was not deleted by the worker
-            if ToctouAction.ghost_path and os.path.exists(ToctouAction.ghost_path):
-                os.unlink(ToctouAction.ghost_path)
-            ToctouAction.ghost_path = None
+        def not_found(_path=None):
+            raise FileNotFoundError(errno.ENOENT, 'not found', 'helper')
+
+        # command, errors in preview, errors when cleaning
+        cases = (
+            (Command.Delete(missing), 0, 0),
+            (Command.Shred(missing), 0, 0),
+            (Command.Truncate(missing), 0, 0),
+            (Command.Ini(missing, 'section', None), 0, 0),
+            (Command.Function(missing, not_found, 'test'), 0, 0),
+            (Command.Shred(missing, named=True), 1, 1),
+            # Something else is missing, such as a program
+            (Command.Function(existing, not_found, 'test'), 0, 1),
+            (Command.Function(None, not_found, 'test'), 0, 1),
+        )
+        for cmd, *expected in cases:
+            for really_delete, errors in zip((False, True), expected):
+                with self.subTest(cmd=str(cmd), really_delete=really_delete):
+                    self.assertEqual(
+                        self._count_errors(cmd, really_delete), errors)
+
+        # The size comes from the scan
+        scanned = FileUtilities.ScannedPath(missing)
+        scanned.scan_size = 1
+        self.assertEqual(self._count_errors(Command.Delete(scanned), True), 0)
+
+    def test_file_missing_after_a_change(self):
+        """A file that goes missing while it is processed is an error"""
+        from bleachbit.Wipe import wipe_name
+
+        def rename_and_lose(path, *args):
+            new_path = wipe_name(path, *args)
+            shutil.move(new_path, os.path.join(self.mkdtemp(), 'moved'))
+            return new_path
+
+        def remove_and_fail(path):
+            os.remove(path)
+            raise FileNotFoundError(errno.ENOENT, 'not found', 'helper')
+
+        cases = (
+            Command.Shred(self.write_file('file', b'x')),
+            Command.Shred(self.mkdir('folder')),
+            Command.Function(self.write_file('input'),
+                             remove_and_fail, 'test'),
+        )
+        for cmd in cases:
+            with self.subTest(cmd=str(cmd)), \
+                    mock.patch('bleachbit.FileUtilities.wipe_name', rename_and_lose):
+                self.assertEqual(self._count_errors(cmd, True), 1)
 
     def test_FunctionGenerator(self):
         """Test Worker using Action.FunctionGenerator"""
