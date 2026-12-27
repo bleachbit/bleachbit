@@ -327,6 +327,19 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                 and re.search('[*?]', action.get('path', '')))
         self.assertEqual([], found)
 
+    def test_options_have_actions(self):
+        """No option is shown on a platform where it has no action"""
+        for name in sorted(os.listdir('cleaners')):
+            if not name.endswith('.xml'):
+                continue
+            for platform in ('darwin', 'linux', 'win32'):
+                with self.subTest(name=name, platform=platform):
+                    cleaner = self._load_real_cleaner_as(name, platform)
+                    with_action = {
+                        option_id for option_id, _ in cleaner.actions}
+                    self.assertEqual(
+                        set(), set(cleaner.options) - with_action)
+
     def test_load_cleaners_bad_id(self):
         """A cleaner whose id cannot be a configuration key is skipped"""
         xml_str = ('<cleaner id="{cid}"><label>L</label>'
@@ -1060,6 +1073,21 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     self.assertIn(mac_path, paths('darwin', option))
                     self.assertNotIn(mac_path, paths('win32', option))
                     self.assertNotIn(mac_path, paths('linux', option))
+
+        # A profile name does not have to end with .default
+        profiles = [('linux', '~/.mozilla/seamonkey/*/')]
+        if IS_WINDOWS:  # only Windows expands %AppData%
+            profiles.append(
+                ('win32', '%AppData%/Mozilla/SeaMonkey/Profiles/*/'))
+        for platform, profile in profiles:
+            profile = os.path.expanduser(os.path.expandvars(profile))
+            for option, name in (('cookies', 'cookies.sqlite'),
+                                 ('download_history', 'downloads.json'),
+                                 ('history', 'places.sqlite'),
+                                 ('session', 'sessionstore.json')):
+                with self.subTest(option=option, platform=platform):
+                    self.assertIn(os.path.normpath(profile + name),
+                                  paths(platform, option))
 
     @common.skipIfWindows
     def test_seamonkey_macos_history(self):
