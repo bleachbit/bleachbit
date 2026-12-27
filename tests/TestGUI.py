@@ -846,6 +846,11 @@ class GUITestCase(common.BleachbitTestCase):
 
                 self.assertFalse(options._dirty)
                 self.assertIsNone(options._flush_timer)
+                # Such as moving the window while the dialog is open
+                options.toggle('expert_mode')
+                with mock.patch('bleachbit.Options._write_config_file') as write:
+                    options.commit()
+                write.assert_not_called()
                 dialog.assert_called_once_with(gui, mock.ANY)
                 destroy.assert_called_once_with()
 

@@ -454,7 +454,8 @@ class Options:
         if not force and not self._dirty:
             return
         if self._keep_file:
-            # restore() could not read or back up the existing settings.
+            # restore() could not read or back up the existing settings, or
+            # stop_saving() was called.
             return
         if self._paused:
             # Another instance may own the file, see pause_saving()
@@ -931,6 +932,12 @@ class Options:
         with self._flush_lock:
             self.__cancel_flush_timer()
             self._dirty = False
+
+    def stop_saving(self):
+        """Write nothing more to disk, not even later changes"""
+        with self._flush_lock:
+            self.cancel_pending_flush()
+            self._keep_file = True
 
     def close(self):
         """Cancel times and write changes"""

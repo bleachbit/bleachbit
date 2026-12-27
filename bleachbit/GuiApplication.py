@@ -348,6 +348,7 @@ class Bleachbit(Gtk.Application):
             try:
                 if (IS_WINDOWS and _is_settings_link(bleachbit.options_dir)
                         and _protect_settings_links()):
+                    options.stop_saving()
                     logger.warning(
                         'Skipping configuration rebuild through a linked settings directory: %s',
                         bleachbit.options_dir)
@@ -355,8 +356,9 @@ class Bleachbit(Gtk.Application):
                     bleachbit.Options.init_configuration()
             except Exception:
                 # Do not write the old settings while the dialog is open
-                # or when the application exits.
-                options.cancel_pending_flush()
+                # or when the application exits. Moving the window would
+                # schedule another save.
+                options.stop_saving()
                 logger.exception(
                     'Could not rebuild configuration after shredding settings')
                 try:
