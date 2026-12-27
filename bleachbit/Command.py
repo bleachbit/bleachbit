@@ -167,8 +167,7 @@ class Delete:
                 ret['label'] = _('Mark for deletion')
             else:
                 if not deleted:
-                    ret['n_deleted'] = 0
-                    ret['size'] = 0
+                    return
         yield ret
 
 
