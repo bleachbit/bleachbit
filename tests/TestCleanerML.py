@@ -21,7 +21,7 @@ from xml.etree import ElementTree
 # first party imports
 import bleachbit
 from tests import common
-from bleachbit import Cleaner, Command, IS_WINDOWS
+from bleachbit import Cleaner, Command, IS_POSIX, IS_WINDOWS
 from bleachbit.CleanerML import (
     CleanerML,
     boolstr_to_bool,
@@ -339,6 +339,32 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                         option_id for option_id, _ in cleaner.actions}
                     self.assertEqual(
                         set(), set(cleaner.options) - with_action)
+
+    def test_load_cleaners_system_id(self):
+        """A personal cleaner does not replace the built-in System cleaner"""
+        base = self.mkdtemp()
+        self.mkdir(os.path.join(base, 'locale'))
+        self.mkdir(os.path.join(base, 'locale', 'fr'))
+        fn = self.write_file(
+            os.path.join(base, 'system.xml'),
+            text='<cleaner id="system"><label>Fake</label>'
+            '<option id="tmp"><label>O</label><description>D</description>'
+            f'<action command="delete" search="file" path="{base}/nonexistent"/>'
+            '</option><localizations>'
+            f'<path location="{base}/locale" filter="*"/>'
+            '</localizations></cleaner>')
+        os.chmod(fn, 0o600)
+        marker = object()
+        with mock.patch.dict(Cleaner.backends, {'system': marker}), \
+                mock.patch.multiple(bleachbit, personal_cleaners_dir=base,
+                                    system_cleaners_dir=None,
+                                    local_cleaners_dir=None), \
+                self.assertLogs('bleachbit.CleanerML', level='WARNING'):
+            list(load_cleaners())
+            self.assertIs(marker, Cleaner.backends['system'])
+        if IS_POSIX:
+            from bleachbit import Unix
+            self.assertEqual([], list(Unix.locales.localization_paths(['en'])))
 
     def test_load_cleaners_bad_id(self):
         """A cleaner whose id cannot be a configuration key is skipped"""
