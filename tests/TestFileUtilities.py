@@ -3627,6 +3627,80 @@ State=AAAA/wA...
                           if 'appdata' in call.args[0].lower()]
             self.assertEqual(5, len(temp_calls), temp_calls)
 
+    def test_whitelisted_linked_parent(self):
+        """A directory link on either side must not bypass a keep entry."""
+        from bleachbit.Command import Delete
+
+        self.addCleanup(clear_path_spellings)
+        base = self.mkdtemp()
+        real = self.mkdir(os.path.join(base, 'real'))
+        link = os.path.join(base, 'link')
+        if IS_WINDOWS:
+            self._create_win_junction(real, link)
+        else:
+            os.symlink(real, link)
+        self.write_file(os.path.join(real, 'file'))
+        folder = self.mkdir(os.path.join(real, 'folder'))
+        self.write_file(os.path.join(folder, 'child'))
+        sibling = self.mkdir(os.path.join(real, 'folder2'))
+        self.write_file(os.path.join(sibling, 'child'))
+        for keep, scan in ((link, real), (real, link)):
+            with self.subTest(keep=keep, scan=scan):
+                options.set_whitelist_paths([
+                    ('file', os.path.join(keep, 'file')),
+                    ('folder', os.path.join(keep, 'folder'))])
+                top = pin_top(scan, follow=True)
+                self.assertIsNotNone(top)
+                for tail in ('file', 'folder', os.path.join('folder', 'child')):
+                    path = os.path.join(scan, tail)
+                    self.assertTrue(whitelisted(path), path)
+                    cmd = Delete(path, top=top)
+                    for clean in (False, True):
+                        self.assertEqual(
+                            0, next(cmd.execute(clean))['n_deleted'])
+                        self.assertExists(path)
+                other = os.path.join(scan, 'folder2', 'child')
+                self.assertFalse(whitelisted(other))
+                self.assertFalse(whitelisted(other, top=top))
+
+    @common.skipIfWindows
+    def test_whitelisted_link_before_dotdot(self):
+        """The parent of a link target can differ from the link's parent."""
+        base = self.mkdtemp()
+        real = self.mkdir(os.path.join(base, 'real'))
+        link = os.path.join(base, 'link')
+        os.symlink(self.mkdir(os.path.join(real, 'sub')), link)
+        file = self.write_file(os.path.join(real, 'file'))
+        alias = os.path.join(link, '..', 'file')
+        for keep, scan in ((alias, file), (file, alias)):
+            options.set_whitelist_paths([('file', keep)])
+            self.assertTrue(whitelisted(scan))
+
+    @common.skipIfWindows
+    def test_whitelisted_parent_retarget(self):
+        """Recheck both parents after a directory symlink changes target."""
+        self.addCleanup(clear_path_spellings)
+        base = self.mkdtemp()
+        first = self.mkdir(os.path.join(base, 'first'))
+        second = self.mkdir(os.path.join(base, 'second'))
+        link = os.path.join(base, 'link')
+        one = self.write_file(os.path.join(first, 'file'))
+        two = self.write_file(os.path.join(second, 'file'))
+        alias = os.path.join(link, 'file')
+        os.symlink(first, link)
+        options.set_whitelist_paths([('file', alias)])
+        self.assertTrue(whitelisted(one))
+        self.assertFalse(whitelisted(two))
+        os.unlink(link)
+        os.symlink(second, link)
+        self.assertFalse(whitelisted(one))
+        self.assertTrue(whitelisted(two))
+        options.set_whitelist_paths([('file', two)])
+        self.assertTrue(whitelisted(alias))
+        os.unlink(link)
+        os.symlink(first, link)
+        self.assertFalse(whitelisted(alias))
+
     @common.skipIfWindows
     def test_whitelisted_posix_symlink(self):
         """Symlink test for whitelisted_posix()"""

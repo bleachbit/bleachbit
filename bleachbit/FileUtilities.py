@@ -647,6 +647,17 @@ class WalkTop(str):
     """
     ident = None
 
+    @functools.cached_property
+    def keep_prefixes(self):
+        """Original and resolved prefixes for entries below this pinned walk."""
+        if IS_WINDOWS:
+            original = _windows_spelling(self)[0]
+            resolved = extended_path_undo(self.ident)
+        else:
+            original = _posix_keep_list_spelling(self)
+            resolved = _posix_keep_list_spelling(os.path.realpath(self))
+        return os.path.join(original, ''), os.path.join(resolved, '')
+
 
 def strip_trailing_sep(path):
     """Return path without trailing separators, a bare root kept
@@ -2055,15 +2066,119 @@ def _posix_keep_list(keep_paths):
         spellings = []
         for keep_type, keep_path in entries:
             # normpath('') is '.', but an empty folder entry matches everything
-            if keep_path:
-                keep_path = _posix_keep_list_spelling(keep_path)
-            spellings.append((keep_type, keep_path))
+            spelling = _posix_keep_list_spelling(
+                keep_path) if keep_path else ''
+            spellings.append(
+                (keep_type,) + _keep_spelling(spelling, keep_path))
         _posix_keep_list_cache['entries'] = entries
         _posix_keep_list_cache['spellings'] = tuple(spellings)
     return _posix_keep_list_cache['spellings']
 
 
-def whitelisted_posix(path, check_realpath=True, _followed_link=False):
+@functools.lru_cache(maxsize=1024)
+def _resolved_directory(directory, _device, _inode):
+    """Cache by directory identity so retargeting a link causes a miss."""
+    # On Linux the kernel can give us the whole path in one lookup.
+    # realpath otherwise needs a separate lstat for every component.
+    if IS_LINUX and hasattr(os, 'O_PATH'):
+        try:
+            fd = os.open(directory, os.O_PATH | os.O_DIRECTORY)
+            try:
+                return os.readlink(f'/proc/self/fd/{fd}')
+            finally:
+                os.close(fd)
+        except OSError:
+            pass  # /proc may not be mounted
+    resolved = os.path.realpath(extended_path(directory))
+    if IS_WINDOWS:
+        return extended_path_undo(resolved)
+    return _posix_keep_list_spelling(resolved)
+
+
+def _resolve_parent(path):
+    """Resolve links on the way to an entry, leaving the entry itself alone."""
+    directory, name = os.path.split(path)
+    if not name or not os.path.isabs(directory):
+        return path
+    if IS_WINDOWS:
+        # _windows_spelling calls the native directory System32. Look it
+        # up through Sysnative in a 32-bit build to avoid WOW64 redirection.
+        system32 = _windir_path('system32')
+        if directory.lower() == system32 or path_startswith(directory, system32):
+            native = bleachbit.Windows.get_windows_system_paths()
+            if native:
+                directory = native[0] + directory[len(system32):]
+    try:
+        st = os.stat(extended_path(directory))
+        resolved = _resolved_directory(directory, st.st_dev, st.st_ino)
+    except (OSError, ValueError):
+        return path
+    if resolved == directory:
+        return path
+    return os.path.join(resolved, name)
+
+
+def _keep_spelling(spelling, original=None):
+    """Path for lookups, comparison spelling, and last component."""
+    key = spelling.lower() if IS_WINDOWS or IS_MAC else spelling
+    # On POSIX, link/.. can name a different directory than normpath gives.
+    if original and '/../' in original:
+        spelling = original.rstrip('/')
+    return spelling, key, os.sep + os.path.basename(key)
+
+
+def _walk_spelling(path, top):
+    """Resolve the parent once per pinned walk, or by directory otherwise."""
+    # A walk never descends into links below its starting directory.
+    if isinstance(top, WalkTop):
+        prefix, resolved = top.keep_prefixes
+        if path.startswith(prefix):
+            if prefix == resolved:
+                return path
+            return resolved + path[len(prefix):]
+    return _resolve_parent(path)
+
+
+def _matches_spelling(path, kind, keep):
+    """Match normalized names, including descendants of a kept root."""
+    return path == keep or (kind == 'folder' and
+                            path.startswith(keep.rstrip(os.sep) + os.sep))
+
+
+def _matches_keep_list(path, entries, top, followed_link=False):
+    """Prefer the original spelling, then compare through linked parents."""
+    key = path.lower() if IS_WINDOWS or IS_MAC else path
+    for kind, keep, keep_key, _name in entries:
+        if _matches_spelling(key, kind, keep_key):
+            return True
+        if followed_link:
+            # Two leaf links may point to the same target. Do not cache it.
+            target = _posix_keep_list_spelling(os.path.realpath(keep))
+            if path_equal(path, target) or (
+                    kind == 'folder' and path_startswith(path, target)):
+                return True
+
+    resolved = None
+    for kind, keep, keep_key, name in entries:
+        # A parent link cannot change the last component of the kept path.
+        if kind == 'file' and not key.endswith(name):
+            continue
+        if resolved is None:
+            resolved = _walk_spelling(path, top)
+            if IS_WINDOWS or IS_MAC:
+                resolved = resolved.lower()
+        if kind == 'folder' and name not in resolved:
+            continue
+        if _matches_spelling(resolved, kind, keep_key):
+            return True
+        target = _resolve_parent(keep)
+        if path_equal(resolved, target) or (
+                kind == 'folder' and path_startswith(resolved, target)):
+            return True
+    return False
+
+
+def whitelisted_posix(path, check_realpath=True, _followed_link=False, *, top=None):
     """Check whether this POSIX path is whitelisted"""
     if _is_system_critical_posix(path):
         return True
@@ -2073,31 +2188,15 @@ def whitelisted_posix(path, check_realpath=True, _followed_link=False):
         return False
     if check_realpath and os.path.islink(path):
         # also check the link name
-        if whitelisted_posix(path, False):
+        if whitelisted_posix(path, False, top=top):
             return True
         # resolve symlink
         return whitelisted_posix(os.path.realpath(path), False, _followed_link=True)
+    path = os.fspath(path)
+    if '/../' in path:
+        path = _resolve_parent(path.rstrip('/'))
     path = _posix_keep_list_spelling(path)
-    for (keep_type, keep_path) in _posix_keep_list(keep_paths):
-        if keep_type == 'file':
-            if path_equal(path, keep_path):
-                return True
-            if _followed_link and path_equal(
-                    path, _posix_keep_list_spelling(os.path.realpath(keep_path))):
-                return True
-        if keep_type == 'folder':
-            if keep_path == os.sep and os.path.isabs(path):
-                return True
-            if path_equal(path, keep_path):
-                return True
-            if path_startswith(path, keep_path):
-                return True
-            if _followed_link:
-                real_pathname = _posix_keep_list_spelling(
-                    os.path.realpath(keep_path))
-                if path_equal(path, real_pathname) or path_startswith(path, real_pathname):
-                    return True
-    return False
+    return _matches_keep_list(path, _posix_keep_list(keep_paths), top, _followed_link)
 
 
 def _windir_path(name):
@@ -2181,7 +2280,7 @@ def _windows_spelling(path):
 
 
 def _windows_keep_list(keep_paths):
-    """Return (kind, spelling, lowered spelling) per keep list entry,
+    """Return (kind, spelling, lowered spelling, lowered suffix) per entry,
     spelled by _windows_spelling()
 
     Spelled once per keep list, since it is read for every file. An entry
@@ -2197,7 +2296,7 @@ def _windows_keep_list(keep_paths):
         spelled = spellings.get(path)
         if spelled is None:
             spelling, settled = _windows_spelling(path)
-            spelled = (spelling, spelling.lower())
+            spelled = _keep_spelling(spelling)
             if settled:
                 spellings[path] = spelled
         keep_list.append((kind,) + spelled)
@@ -2209,6 +2308,7 @@ def clear_path_spellings():
 
     An 8.3 name can be reused by another folder between two runs.
     """
+    _resolved_directory.cache_clear()
     _long_dir_names.clear()
     _keep_list_cache['entries'] = ()
     _keep_list_cache['spellings'] = {}
@@ -2216,7 +2316,7 @@ def clear_path_spellings():
     _posix_keep_list_cache['spellings'] = ()
 
 
-def whitelisted_windows(path):
+def whitelisted_windows(path, *, top=None):
     """Check whether this Windows path is whitelisted"""
     if not isinstance(path, str):
         raise TypeError(f"Expected str, got {type(path)}")
@@ -2226,20 +2326,8 @@ def whitelisted_windows(path):
     keep_paths = options.get_whitelist_paths()
     if not keep_paths:
         return False
-    # Windows is case insensitive, so compare lowered, once per path
-    path = _windows_spelling(path)[0].lower()
-    for kind, keep_path, keep_lower in _windows_keep_list(keep_paths):
-        if kind == 'file' and path == keep_lower:
-            return True
-        if kind == 'folder':
-            if path == keep_lower:
-                return True
-            if path_startswith(path, keep_lower, case_sensitive=True):
-                return True
-            # Simple drive letter like C:\ matches everything below
-            if len(keep_path) == 3 and path.startswith(keep_lower):
-                return True
-    return False
+    return _matches_keep_list(
+        _windows_spelling(path)[0], _windows_keep_list(keep_paths), top)
 
 
 if IS_WINDOWS:

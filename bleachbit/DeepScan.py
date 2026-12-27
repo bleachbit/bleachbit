@@ -171,7 +171,7 @@ class DeepScan:
                 kept_dirs = []
                 for dirname in dirnames:
                     subdir = os.path.join(dirpath, dirname)
-                    if not whitelisted(subdir) and is_normal_directory(subdir):
+                    if not whitelisted(subdir, top=pinned) and is_normal_directory(subdir):
                         kept_dirs.append(dirname)
                 dirnames[:] = kept_dirs
                 path_prefix = directory_prefix(dirpath)

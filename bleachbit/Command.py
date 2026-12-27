@@ -73,7 +73,7 @@ class Delete:
 
     def execute(self, really_delete):
         """Make changes and return results"""
-        if FileUtilities.whitelisted(self.path):
+        if FileUtilities.whitelisted(self.path, top=self.top):
             yield ret_keep_list(self.path)
             return
         # A directory scan on Windows already read the size
@@ -181,7 +181,7 @@ class DeleteAfter(Delete):
         self.payload = payload
 
     def execute(self, really_delete):
-        if FileUtilities.whitelisted(self.payload):
+        if FileUtilities.whitelisted(self.payload, top=self.top):
             yield ret_keep_list(self.path)
             return
         if really_delete:
@@ -263,7 +263,7 @@ class Function:
 
         # In FreeBSD, sqlite3 is a separate package
         import sqlite3
-        if self.path is not None and FileUtilities.whitelisted(self.path):
+        if self.path is not None and FileUtilities.whitelisted(self.path, top=self.top):
             yield ret_keep_list(self.path)
             return
 
@@ -344,7 +344,7 @@ class ConfigFile:
     def execute(self, really_delete):
         """Make changes and return results"""
 
-        if FileUtilities.whitelisted(self.path):
+        if FileUtilities.whitelisted(self.path, top=self.top):
             yield ret_keep_list(self.path)
             return
 
@@ -428,7 +428,7 @@ class Truncate(Delete):
     def execute(self, really_delete):
         """Make changes and return results"""
 
-        if FileUtilities.whitelisted(self.path):
+        if FileUtilities.whitelisted(self.path, top=self.top):
             yield ret_keep_list(self.path)
             return
 
