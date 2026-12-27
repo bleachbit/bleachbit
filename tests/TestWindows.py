@@ -2903,7 +2903,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         """Unit test for setup_environment"""
         setup_environment()
         envs = ['commonappdata', 'documents', 'music', 'pictures', 'video',
-                'localappdata', 'localappdatalow']
+                'localappdata', 'localappdatalow', 'locallowappdata']
         for env in envs:
             self.assertExists(os.environ[env])
 

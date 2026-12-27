@@ -2842,6 +2842,8 @@ def setup_environment():
         logger.exception('exception identifying LocalAppDataLow')
     else:
         set_environ('LocalAppDataLow', path)
+        # The name winapp2.ini uses
+        set_environ('LocalLowAppData', path)
     # %cd% can be helpful for cleaning portable applications when
     # BleachBit is portable. It is the same variable name as defined by
     # cmd.exe .
