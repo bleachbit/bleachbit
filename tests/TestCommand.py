@@ -62,6 +62,21 @@ class CommandTestCase(common.BleachbitTestCase):
         self.assertEqual(ret['path'], path)
         self.assertNotExists(path)
 
+    def test_delete_nonempty_directory(self):
+        """Preview a non-empty directory but only report actual deletions."""
+        dirname = self.mkdir('example')
+        path = self.write_file(os.path.join(dirname, 'keep'))
+        cmd = Delete(dirname)
+        preview = next(cmd.execute(really_delete=False))
+        self.assertEqual(preview['path'], dirname)
+        self.assertEqual([], list(cmd.execute(really_delete=True)))
+        self.assertExists(path)
+
+        # A zero-byte file, unlike the skipped directory, was deleted.
+        result = next(Delete(path).execute(really_delete=True))
+        self.assertEqual(result['n_deleted'], 1)
+        self.assertNotExists(path)
+
     def test_delete_scan_size(self):
         """Delete reports the size a directory scan read"""
         path = self.write_file('test_delete_scan_size', b'foo')
