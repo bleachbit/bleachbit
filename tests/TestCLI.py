@@ -618,6 +618,20 @@ class CLITestCase(common.BleachbitTestCase):
                     self.assertEqual(cm.exception.code, 0)
             self.assertIn('test sysinfo', mock_stdout.getvalue())
 
+    def test_process_cmd_line_sysinfo_encoding(self):
+        """--sysinfo prints a name the output encoding does not have"""
+        raw = io.BytesIO()
+        with patch('bleachbit.CLI.SystemInformation.get_system_information',
+                   return_value='user = \u6211'), \
+                patch('bleachbit.CLI.stdout_encoding', 'cp1252'), \
+                patch('sys.stdout', io.TextIOWrapper(raw, encoding='cp1252')), \
+                patch('sys.argv', ['bleachbit', '--sysinfo']):
+            with self.assertRaises(SystemExit) as cm:
+                process_cmd_line()
+            self.assertEqual(cm.exception.code, 0)
+            sys.stdout.flush()
+            self.assertIn(b'user = ?', raw.getvalue())
+
     def test_process_cmd_line_shred(self):
         """Unit test for process_cmd_line() with --shred"""
         with patch.dict('bleachbit.CLI.backends', clear=True):

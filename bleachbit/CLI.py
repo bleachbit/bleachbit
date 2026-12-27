@@ -532,7 +532,7 @@ There is NO WARRANTY, to the extent permitted by law.
         operations = {'_gui': ['files']}
         sys.exit(0 if preview_or_clean(operations, True) else 1)
     if options.sysinfo:
-        print(SystemInformation.get_system_information())
+        CliCallback().append_text(SystemInformation.get_system_information())
         sys.exit(0)
     if not did_something:
         parser.print_help()
