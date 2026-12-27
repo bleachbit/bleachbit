@@ -508,6 +508,10 @@ def delete_mozilla_url_history(path):
     cmds += __shred_sqlite_char_columns('moz_inputhistory',
                                         ('input',), path=path)
 
+    # Viewing times and search terms, which point to moz_places rows
+    for table in ('moz_places_metadata', 'moz_places_metadata_search_queries'):
+        cmds += __shred_sqlite_char_columns(table, path=path)
+
     # delete the whole moz_hosts table
     # Reference: https://bugzilla.mozilla.org/show_bug.cgi?id=932036
     # Reference:

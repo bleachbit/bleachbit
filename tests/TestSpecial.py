@@ -343,6 +343,20 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
         FileUtilities.execute_sqlite3(
             os.path.join(dir_firefox_default, 'favicons.sqlite'), firefox78_favicons_sql)
 
+    def test_delete_mozilla_url_history_metadata(self):
+        """The viewing times and their search terms are deleted"""
+        tables = ('moz_places_metadata', 'moz_places_metadata_search_queries')
+        filename = os.path.join(self.mkdtemp(), 'places.sqlite')
+        FileUtilities.execute_sqlite3(filename, FIREFOX78_PLACES_SQL + (
+            'CREATE TABLE moz_places_metadata(id INTEGER PRIMARY KEY, '
+            'place_id INTEGER NOT NULL, search_query_id INTEGER);'
+            'INSERT INTO moz_places_metadata VALUES(1, 1, 1);'
+            'CREATE TABLE moz_places_metadata_search_queries('
+            'id INTEGER PRIMARY KEY, terms TEXT NOT NULL UNIQUE);'
+            "INSERT INTO moz_places_metadata_search_queries VALUES(1, 'example');"))
+        Special.delete_mozilla_url_history(filename)
+        self.assertTablesAreEmpty(filename, tables)
+
     def test_delete_mozilla_favicons_without_places(self):
         """delete_mozilla_favicons() does not create places.sqlite"""
         profile = self.mkdtemp()
