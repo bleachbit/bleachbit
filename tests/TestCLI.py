@@ -94,14 +94,15 @@ class CLITestCase(common.BleachbitTestCase):
         """Unit test for args_to_operations()"""
         # test explicit cleaners (without --preset or --all-but-warning)
         # adobe_reader is used here only as a stable example cleaner for
-        # testing wildcard/exclusion parsing. Its 'logs' option is macOS-only
-        # and its 'mru'/'tmp' options are excluded on macOS
-        # (cleaners/adobe_reader.xml), so the expected option set differs by
-        # platform.
+        # testing wildcard/exclusion parsing. Its other options each belong
+        # to one platform (cleaners/adobe_reader.xml).
+        adobe_reader_options = ['cache']
         if bleachbit.IS_MAC:
-            adobe_reader_options = ['cache', 'logs']
-        else:
-            adobe_reader_options = ['cache', 'mru', 'tmp']
+            adobe_reader_options.append('logs')
+        elif IS_WINDOWS:
+            adobe_reader_options.append('mru')
+        elif bleachbit.IS_LINUX:
+            adobe_reader_options.append('tmp')
         adobe_reader_options_no_cache = [
             o for o in adobe_reader_options if o != 'cache']
 
@@ -110,7 +111,8 @@ class CLITestCase(common.BleachbitTestCase):
              {'adobe_reader': adobe_reader_options}),
             (['adobe_reader.cache'], [], {'adobe_reader': ['cache']}),
             (['adobe_reader.*'], ['adobe_reader.cache'],
-             {'adobe_reader': adobe_reader_options_no_cache}))
+             {'adobe_reader': adobe_reader_options_no_cache}
+             if adobe_reader_options_no_cache else {}))
         for test_args, excludes, expected in tests:
             o = args_to_operations(test_args, False, False, excludes)
             self.assertIsInstance(o, dict)
@@ -148,7 +150,7 @@ class CLITestCase(common.BleachbitTestCase):
         # Test failure on wildcard
         with self.assertRaises(SystemExit) as cm:
             args_to_operations(
-                ['adobe_reader.mru'], False, False, ['adobe_reader.*'])
+                ['adobe_reader.cache'], False, False, ['adobe_reader.*'])
         self.assertEqual(cm.exception.code, 1)
 
     def test_args_to_operations_except_inactive(self):

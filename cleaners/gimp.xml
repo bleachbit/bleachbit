@@ -51,7 +51,7 @@ later.  See the COPYING file in the top-level directory.
     <!-- GIMP -->
     <action command="delete" search="walk.files" path="$$base$$/tmp/"/>
   </option>
-  <option id="cache">
+  <option id="cache" os="macos">
     <label>Cache</label>
     <description>Delete the cache</description>
     <!-- GIMP 3.0/3.2 (macOS) -->
