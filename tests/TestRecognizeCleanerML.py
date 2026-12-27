@@ -83,3 +83,16 @@ class RecognizeCleanerMLTestCase(common.BleachbitTestCase):
                     with self.assertRaises(PermissionError):
                         cleaner_change_dialog(changes, None)
             dialog.destroy.assert_called_once()
+
+            # A path refused as root is not remembered as trusted either
+            with mock.patch('bleachbit.GtkShim.Gtk', fake_gtk, create=True), \
+                    mock.patch('bleachbit.GtkShim.GObject', mock.MagicMock(), create=True), \
+                    mock.patch('bleachbit.GuiUtil.load_icon_or_fallback'), \
+                    mock.patch('bleachbit.GuiBasic.delete_confirmation_dialog',
+                               return_value=True), \
+                    mock.patch('bleachbit.RecognizeCleanerML._check_config_path',
+                               side_effect=PermissionError), \
+                    mock.patch('bleachbit.RecognizeCleanerML.os.remove') as remove, \
+                    self.assertRaises(PermissionError):
+                cleaner_change_dialog(changes, None)
+            remove.assert_not_called()

@@ -110,12 +110,9 @@ def cleaner_change_dialog(changes, parent):
                 continue
             for path in delete:
                 logger.info("deleting unrecognized CleanerML '%s'", path)
-                try:
-                    # As root the directory may be a user's
-                    _check_config_path(path)
-                except OSError as e:
-                    logger.error("not deleting '%s': %s", path, e)
-                    continue
+                # As root the directory may be a user's. A refusal must not
+                # end up trusting the file.
+                _check_config_path(path)
                 try:
                     os.remove(path)
                 except FileNotFoundError:
