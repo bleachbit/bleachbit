@@ -778,6 +778,20 @@ CREATE TABLE moz_pages_w_icons (id INTEGER PRIMARY KEY, page_url TEXT NOT NULL, 
         self.assertEqual(
             [], Special.get_chrome_bookmark_ids('does_not_exist'))
 
+    def test_get_chrome_bookmark_ids_account(self):
+        """Bookmarks saved in the Google account count as bookmarks"""
+        for names in (('Bookmarks',), ('AccountBookmarks',),
+                      ('Bookmarks', 'AccountBookmarks')):
+            with self.subTest(names=names):
+                profile = self.mkdtemp()
+                history = os.path.join(profile, 'History')
+                FileUtilities.execute_sqlite3(history, CHROME_HISTORY_SQL)
+                for name in names:
+                    with open(os.path.join(profile, name), 'wb') as f:
+                        f.write(CHROME_BOOKMARKS)
+                self.assertEqual(
+                    [2], Special.get_chrome_bookmark_ids(history))
+
     def test_get_chrome_bookmark_urls(self):
         """Unit test for get_chrome_bookmark_urls()"""
         path = self.write_file('bleachbit-test-sqlite', CHROME_BOOKMARKS)

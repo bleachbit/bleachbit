@@ -613,10 +613,13 @@ def delete_mozilla_favicons(path):
 def get_chrome_bookmark_ids(history_path):
     """Given the path of a history file, return the ids in the
     urls table that are bookmarks"""
-    bookmark_path = os.path.join(os.path.dirname(history_path), 'Bookmarks')
-    if not os.path.exists(bookmark_path):
-        return []
-    urls = get_chrome_bookmark_urls(bookmark_path)
+    urls = set()
+    # The second file holds the bookmarks saved in the Google account
+    for name in ('Bookmarks', 'AccountBookmarks'):
+        bookmark_path = os.path.join(os.path.dirname(history_path), name)
+        if os.path.exists(bookmark_path):
+            urls.update(get_chrome_bookmark_urls(bookmark_path))
+    urls = list(urls)
     ids = []
     # Look up ids in batches. SQLite caps host parameters (default 999), so
     # chunk the URLs instead of opening a connection per bookmark.
