@@ -20,7 +20,7 @@ from xml.etree import ElementTree
 # first party imports
 import bleachbit
 from tests import common
-from bleachbit import Cleaner, Command
+from bleachbit import Cleaner, Command, IS_WINDOWS
 from bleachbit.CleanerML import (
     CleanerML,
     boolstr_to_bool,
@@ -938,6 +938,69 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                 with mock.patch('bleachbit.Process.enumerate_processes',
                                 return_value=[ProcessInfo(1234, exe_name, True)]):
                     self.assertTrue(cleaner.is_process_running())
+
+    def test_electron_network_cookies(self):
+        """The cookies in the Network folder follow the cookie keep list"""
+        home = self.mkdtemp()
+        for cleaner_id, folder in (('discord', 'discord'), ('slack', 'Slack')):
+            with self.subTest(cleaner_id=cleaner_id):
+                option = self._bundled_option(cleaner_id, 'cookies')
+                self.assertEqual(
+                    [{'command': 'cookie', 'search': 'file',
+                      'path': '$$base$$/Cookies'},
+                     {'command': 'cookie', 'search': 'file', 'os': 'windows',
+                      'path': '$$base$$/Network/Cookies'}],
+                    [action.attrib for action in option.findall('action')
+                     if '/Cookies' in action.get('path')])
+                if not IS_WINDOWS:
+                    continue  # only Windows expands %UserProfile%
+                cookies = os.path.join(home, 'AppData', 'Roaming', folder,
+                                       'Network', 'Cookies')
+                common.touch_file(cookies)
+                with mock.patch.dict(os.environ, {'USERPROFILE': home}):
+                    cleaner = self._load_real_cleaner_as(
+                        f'{cleaner_id}.xml', 'win32')
+                    paths = [path for option_id, action in cleaner.actions
+                             if option_id == 'cookies'
+                             and action.action_key == 'cookie'
+                             for path in action.get_paths()]
+                self.assertEqual([cookies], paths)
+
+    @common.skipIfWindows
+    def test_electron_cookie_keep_list(self):
+        """Discord and Slack keep the cookies on the keep list"""
+        import sqlite3
+        from contextlib import closing
+
+        for cleaner_id, folder in (('discord', 'discord'), ('slack', 'Slack')):
+            for keep_list in ({'example.org'}, set()):
+                home = self.mkdtemp()
+                base = os.path.join(home, '.config', folder)
+                os.makedirs(base)
+                cookies = os.path.join(base, 'Cookies')
+                with closing(sqlite3.connect(cookies)) as conn:
+                    conn.execute('CREATE TABLE cookies (host_key TEXT)')
+                    conn.executemany(
+                        'INSERT INTO cookies VALUES (?)',
+                        (('.example.org',), ('.example.com',)))
+                    conn.commit()
+                if not keep_list:
+                    common.touch_file(cookies + '-journal')
+                with self.subTest(cleaner_id=cleaner_id, keep_list=keep_list), \
+                        mock.patch.dict(os.environ, {'HOME': home}), \
+                        mock.patch('bleachbit.Action.load_keep_list',
+                                   return_value=keep_list):
+                    cleaner = self._load_real_cleaner_as(
+                        f'{cleaner_id}.xml', 'linux')
+                    for cmd in cleaner.get_commands('cookies'):
+                        list(cmd.execute(True))
+                    if not keep_list:
+                        self.assertEqual([], os.listdir(base))
+                        continue
+                    with closing(sqlite3.connect(cookies)) as conn:
+                        self.assertEqual(
+                            [('.example.org',)], conn.execute(
+                                'SELECT host_key FROM cookies').fetchall())
 
     def test_seamonkey_options_by_platform(self):
         """The SeaMonkey cleaner has the macOS paths only on macOS"""
