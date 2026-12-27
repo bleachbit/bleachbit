@@ -13,6 +13,7 @@ Test case for module GUI
 # pylint: disable=protected-access
 
 import os
+import struct
 import subprocess
 import sys
 import unittest
@@ -1782,6 +1783,8 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
     def test_app_menu_reloads_only_after_setup_translation(self):
         """The app menu is rebuilt only after setup_translation() runs again"""
         gui = self.get_window()
+        # Earlier tests may have changed the translation since startup.
+        gui.update_headerbar_labels()
         menu = gui.menu_button.get_menu_model()
         gui.update_headerbar_labels()
         self.assertIs(gui.menu_button.get_menu_model(), menu)
@@ -1815,8 +1818,8 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
         gui.update_headerbar_labels()
 
     @common.skipUnlessWindows
-    def test_startup_widget_direction_follows_saved_language(self):
-        """The saved language sets widget direction after GTK initialization."""
+    def test_startup_widget_direction_follows_translation(self):
+        """An unavailable RTL translation falls back to an LTR English UI."""
         from bleachbit.GuiApplication import Bleachbit
 
         self.addCleanup(setup_translation)
@@ -1824,18 +1827,31 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
                         Gtk.Widget.get_default_direction())
         Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)
         options.set('auto_detect_lang', False)
+        locale_dir = self.mkdtemp()
+        messages = self.mkdir(os.path.join(locale_dir, 'ar', 'LC_MESSAGES'))
+        # A valid GNU MO header with zero messages.
+        self.write_file(os.path.join(messages, 'bleachbit.mo'),
+                        struct.pack('<7I', 0x950412de, 0, 0, 28, 28, 0, 0))
+        damaged = self.mkdir(os.path.join(locale_dir, 'he', 'LC_MESSAGES'))
+        self.write_file(os.path.join(damaged, 'bleachbit.mo'), b'broken')
+        cases = (('ar', locale_dir, 'ar', Gtk.TextDirection.RTL),
+                 ('ar', self.mkdtemp(), 'en', Gtk.TextDirection.LTR),
+                 ('he', locale_dir, 'en', Gtk.TextDirection.LTR),
+                 ('en', locale_dir, 'en', Gtk.TextDirection.LTR))
         with mock.patch.dict(os.environ):
-            for language, direction in (('ar', Gtk.TextDirection.RTL),
-                                        ('en', Gtk.TextDirection.LTR)):
-                with self.subTest(language=language):
+            for index, (language, directory, resolved, direction) in enumerate(cases):
+                with self.subTest(language=language, direction=direction), \
+                        mock.patch('bleachbit.locale_dir', directory):
                     options.set('forced_language', language)
                     app = Bleachbit(uac=False, instance_handover=False)
                     app.set_application_id(
-                        f'{self.app.get_application_id()}.DirectionTest.{language}')
+                        f'{self.app.get_application_id()}.DirectionTest.case{index}')
                     app.set_flags(app.get_flags() |
                                   Gio.ApplicationFlags.NON_UNIQUE)
                     self.assertTrue(app.register())
                     self.assertEqual(Gtk.Box().get_direction(), direction)
+                    self.assertEqual(os.environ['LANG'], resolved)
+                    self.assertEqual(options.get('forced_language'), language)
 
     def test_size_allocate_keeps_normal_size(self):
         """A maximized or fullscreen size must not replace the saved size"""

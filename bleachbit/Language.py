@@ -506,8 +506,7 @@ translation_generation = 0
 
 
 def setup_translation():
-    """Do a one-time setup of translations"""
-    # Translation setup runs once per process.
+    """Set up translations and return the locale used for the interface."""
     # pylint: disable-next=global-statement
     global attempted_setup_translation, t, translation_generation
     attempted_setup_translation = True
@@ -530,8 +529,11 @@ def setup_translation():
     loc = LocaleCode(user_locale)
     if not loc.is_special and loc.language != 'en' and \
             not gettext.find(text_domain, locale_dir, [user_locale]):
+        # On Windows, GTK's language and layout must follow the English
+        # fallback when no matching BleachBit catalog is installed.
+        fallback_locale = 'en' if IS_WINDOWS else user_locale
         translation_locale = find_supported_language_code(
-            user_locale, get_supported_language_codes()) or user_locale
+            user_locale, get_supported_language_codes()) or fallback_locale
     try:
         t = gettext.translation(
             domain=text_domain, localedir=locale_dir, languages=[translation_locale], fallback=True)
@@ -586,7 +588,7 @@ def setup_translation():
         if not libintl:
             logger.error(
                 'The internationalization library is not available.')
-            return
+            return translation_locale
         assert isinstance(text_domain, str)
         encoded_domain = text_domain.encode('utf-8')
         # wbindtextdomain(char, wchar): first parameter is encoded
@@ -634,6 +636,7 @@ def setup_translation():
             locale.setlocale(locale.LC_ALL, setlocale_local)
         except locale.Error as e:
             logger.error('locale.setlocale(%s): %s:', setlocale_local, e)
+    return translation_locale
 
 
 def get_text(text):

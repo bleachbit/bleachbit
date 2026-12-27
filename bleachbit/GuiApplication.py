@@ -19,7 +19,7 @@ from bleachbit.GtkShim import (
 from bleachbit.GUI import logger
 from bleachbit.GuiUtil import apply_dark_mode, get_clipboard_paths
 from bleachbit.GuiWindow import GUI
-from bleachbit.Language import get_text as _, get_active_language_code
+from bleachbit.Language import get_text as _, get_active_language_code, setup_translation
 from bleachbit.Options import options
 
 # Ensure GTK is available for this GUI module
@@ -159,9 +159,6 @@ class Bleachbit(Gtk.Application):
 
         The menu itself is built by the headerbar code in GuiWindow.
         """
-        from bleachbit.Language import setup_translation
-        setup_translation()
-
         # set up mappings between <attribute name="action"> in app-menu.ui and methods in this class
         actions = {'shredFiles': self.cb_shred_file,
                    'shredFolders': self.cb_shred_folder,
@@ -355,12 +352,13 @@ class Bleachbit(Gtk.Application):
         bleachbit.log_startup_time('startup signal')
         Gtk.Application.do_startup(self)
         bleachbit.log_startup_time('GTK startup done')
+        translation_locale = setup_translation()
         self.build_app_menu()
         if IS_WINDOWS:
-            # GTK initialized before the saved language was applied. Windows
-            # can resolve its direction even when GTK's catalogs are missing.
+            # GTK initialized before translation setup. Use the resolved
+            # locale here because the saved language may be unavailable.
             direction = (Gtk.TextDirection.RTL
-                         if Windows.is_locale_rtl(get_active_language_code())
+                         if Windows.is_locale_rtl(translation_locale)
                          else Gtk.TextDirection.LTR)
             Gtk.Widget.set_default_direction(direction)
         bleachbit.log_startup_time('app menu built')
