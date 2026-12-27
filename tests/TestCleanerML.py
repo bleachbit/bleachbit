@@ -183,6 +183,32 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     self.assertTrue(cleaner.is_process_running(), (path, name))
 
     @common.skipUnlessLinux
+    def test_firefox_flatpak_profiles(self):
+        """Find Firefox data and profile locks in both Flatpak layouts."""
+        for layout in ('config/mozilla', '.mozilla'):
+            home = self.mkdtemp()
+            with self.subTest(layout=layout), common.set_temporary_env('HOME', home):
+                base = os.path.join(
+                    home, '.var/app/org.mozilla.firefox', layout, 'firefox')
+                profile = os.path.join(base, 'test.default-release')
+                files = {
+                    'cookies': os.path.join(profile, 'cookies.sqlite'),
+                    'url_history': os.path.join(profile, 'places.sqlite'),
+                    'crash_reports': os.path.join(base, 'Crash Reports', 'report'),
+                }
+                for path in files.values():
+                    common.touch_file(path)
+                cleaner = CleanerML('cleaners/firefox.xml').get_cleaner()
+                for option, path in files.items():
+                    paths = [os.path.normpath(cmd.path)
+                             for cmd in cleaner.get_commands(option)]
+                    self.assertIn(path, paths)
+                with mock.patch.object(process_cache, 'get', return_value=()):
+                    self.assertFalse(cleaner.is_process_running())
+                    common.touch_file(os.path.join(profile, 'lock'))
+                    self.assertTrue(cleaner.is_process_running())
+
+    @common.skipUnlessLinux
     def test_geary_paths_listed_once(self):
         """Geary lists each path once under the default XDG directories"""
         env = {'HOME': self.tempdir,

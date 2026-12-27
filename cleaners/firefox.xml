@@ -20,6 +20,7 @@ later.  See the COPYING file in the top-level directory.
   <running type="pathname">~/.config/mozilla/firefox/*/lock</running>
   <running type="pathname">~/snap/firefox/common/.mozilla/firefox/*/lock</running>
   <running type="pathname">~/.var/app/org.mozilla.firefox/.mozilla/firefox/*/lock</running>
+  <running type="pathname">~/.var/app/org.mozilla.firefox/config/mozilla/firefox/*/lock</running>
   <var name="base">
     <value os="windows">%AppData%\Mozilla\Firefox</value>
     <value os="macos">~/Library/Application Support/Firefox</value>
@@ -27,6 +28,7 @@ later.  See the COPYING file in the top-level directory.
     <value os="unix">~/.config/mozilla/firefox</value>
     <value os="linux">~/snap/firefox/common/.mozilla/firefox</value>
     <value os="linux">~/.var/app/org.mozilla.firefox/.mozilla/firefox</value>
+    <value os="linux">~/.var/app/org.mozilla.firefox/config/mozilla/firefox</value>
   </var>
   <var name="profile">
     <value search="glob" os="windows">%AppData%\Mozilla\Firefox\Profiles\*</value>
@@ -35,6 +37,7 @@ later.  See the COPYING file in the top-level directory.
     <value search="glob" os="unix">~/.config/mozilla/firefox/*</value>
     <value search="glob" os="linux">~/snap/firefox/common/.mozilla/firefox/*</value>
     <value search="glob" os="linux">~/.var/app/org.mozilla.firefox/.mozilla/firefox/*</value>
+    <value search="glob" os="linux">~/.var/app/org.mozilla.firefox/config/mozilla/firefox/*</value>
   </var>
   <option id="backup">
     <label>Backup files</label>
