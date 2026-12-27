@@ -1085,11 +1085,29 @@ def open_for_overwrite(path, mode='w', **kwargs):
 
 
 def _shred_before_rewrite(path):
-    """Shred a config file that clean_ini() or clean_json() rewrites"""
-    # delete() would remove only the link and leave the data in its target
+    """Overwrite a config file that is about to be rewritten
+
+    In place: a delete that fails would leave the file empty, and a new file
+    would lose the owner and mode.
+    """
     if os.path.islink(path):
         raise OSError(errno.EACCES, 'refusing to open a link', path)
-    delete(path, True)
+    if not os.access(path, os.W_OK):
+        # wipe_contents() would change the mode of a read-only file
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
+    if is_hard_link(path):
+        # As root the other name may be somebody else's file
+        delete(path, True)
+        return
+    try:
+        _run_with_delete_lock(path, lambda: wipe_contents(path))
+    except (OSError, pywinerror) as e:
+        # A refusal also holds for the rewrite
+        if is_hard_link(path) or IS_WINDOWS and \
+                isinstance(e, bleachbit.Windows.UnsafeDeletePathError):
+            raise
+        logger.warning(_("Could not overwrite the contents of %(path)s: %(error)s"),
+                       {'path': path, 'error': e.strerror or e})
 
 
 def clean_ini(path, section, parameter):
