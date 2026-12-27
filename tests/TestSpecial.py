@@ -343,6 +343,15 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
         FileUtilities.execute_sqlite3(
             os.path.join(dir_firefox_default, 'favicons.sqlite'), firefox78_favicons_sql)
 
+    def test_delete_mozilla_favicons_without_places(self):
+        """delete_mozilla_favicons() does not create places.sqlite"""
+        profile = self.mkdtemp()
+        favicons = os.path.join(profile, 'favicons.sqlite')
+        FileUtilities.execute_sqlite3(favicons, firefox78_favicons_sql)
+        with self.assertRaises(FileNotFoundError):
+            Special.delete_mozilla_favicons(favicons)
+        self.assertEqual(['favicons.sqlite'], os.listdir(profile))
+
     @common.skipIfWindows
     def test_delete_mozilla_favicons_sibling_link(self):
         """delete_mozilla_favicons() refuses a link at places.sqlite"""
