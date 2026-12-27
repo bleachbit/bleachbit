@@ -554,6 +554,11 @@ class GUITestCase(common.BleachbitTestCase):
         about.show_all()
         self.refresh_gui()
 
+        with mock.patch('bleachbit.GuiBasic.open_url') as open_url:
+            self.assertTrue(about.emit('activate-link', bleachbit.APP_URL))
+        open_url.assert_called_once_with(
+            bleachbit.APP_URL, self.get_window(), prompt=False)
+
         # destroy
         about.destroy()
 

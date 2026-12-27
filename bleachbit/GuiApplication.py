@@ -303,6 +303,7 @@ class Bleachbit(Gtk.Application):
                                  version=bleachbit.APP_VERSION,
                                  website=bleachbit.APP_URL,
                                  transient_for=self._window)
+        dialog.connect('activate-link', self._on_about_link)
         try:
             with open(bleachbit.license_filename, encoding='utf-8') as f_license:
                 dialog.set_license(f_license.read())
@@ -321,6 +322,11 @@ class Bleachbit(Gtk.Application):
             dialog.set_logo(icon.get_pixbuf())
 
         return dialog
+
+    def _on_about_link(self, _dialog, url):
+        """Open the link here, since GTK would run the browser as root"""
+        GuiBasic.open_url(url, self._window, prompt=False)
+        return True
 
     def about(self, _action, _param):
         """Create and show the about dialog"""
