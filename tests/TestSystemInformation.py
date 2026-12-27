@@ -37,6 +37,20 @@ class SystemInformationTestCase(common.BleachbitTestCase):
             self.assertRegex(
                 ret, r'(?m)^sys\.getwindowsversion\(\) = \d+\.\d+\.\d+$')
 
+    def test_get_system_information_redacts_uac_sid_token(self):
+        """Hide the launcher's persistent identifier even before Anonymize."""
+        argv = ['bleachbit.exe', '--gui', '--no-uac', '--uac-sid-token',
+                'ABCDEFGH', '--uac-sid-token=IJKLMNOP', '--debug']
+        expected = ['bleachbit.exe', '--gui', '--no-uac', '--uac-sid-token',
+                    '<redacted>', '--uac-sid-token=<redacted>', '--debug']
+        with mock.patch('sys.argv', argv.copy()) as live_argv:
+            report = get_system_information()
+            self.assertEqual(live_argv, argv)
+
+        self.assertIn(f'sys.argv = {expected}', report.splitlines())
+        self.assertNotIn('ABCDEFGH', report)
+        self.assertNotIn('IJKLMNOP', report)
+
     def test_get_system_information_mac_version_name(self):
         """macOS dropped the '10.' version prefix starting with 11
         (Big Sur), so the release name must be looked up by the FIRST
@@ -211,6 +225,22 @@ os.getenv(LocalAppData) = {home_dir}\\AppData\\Local"""
                           result, flags=FS_SCAN_RE_FLAGS))
 
     @common.skipUnlessWindows
+    def test_anonymize_system_information_windows_argv(self):
+        """Mask profile paths before Python escapes the argument list."""
+        home_dir = os.path.expanduser('~')
+        argv = [home_dir.upper() + r'\Downloads\BleachBit-Portable\bleachbit.exe',
+                '--shred', home_dir.lower() + r"\Documents\Alice's notes.txt",
+                home_dir.replace('\\', '/') + '/Downloads/file.txt']
+        expected = [r'%userprofile%\Downloads\BleachBit-Portable\bleachbit.exe',
+                    '--shred', r"%userprofile%\Documents\Alice's notes.txt",
+                    '%userprofile%/Downloads/file.txt']
+        with mock.patch('sys.argv', argv):
+            report = get_system_information()
+        self.assertIn(f'sys.argv = {argv}', report.splitlines())
+        result = anonymize_system_information(report)
+        self.assertIn(f'sys.argv = {expected}', result.splitlines())
+
+    @common.skipUnlessWindows
     def test_anonymize_system_information_windows_short_path(self):
         """Test anonymization handles Windows short (8.3) paths."""
         # Create a directory with Unicode characters that will have a short path
@@ -236,15 +266,34 @@ os.getenv(LocalAppData) = {home_dir}\\AppData\\Local"""
         self.assertIn(short_path, home_dirs)
         self.assertTrue(os.path.samefile(home_dirs[0], home_dirs[1]))
 
-        test_input = f"os.getenv(TMP) = {short_path}\\AppData\\Local\\Temp"
+        argv = [short_path + r'\bleachbit.exe', '--gui']
+        test_input = (f"os.getenv(TMP) = {short_path}\\AppData\\Local\\Temp\n"
+                      f"sys.argv = {argv}")
         with mock.patch('bleachbit.SystemInformation._get_home_dirs_to_anonymize',
                         return_value=[unicode_dir, short_path]):
             anonymized = anonymize_system_information(test_input)
 
         self.assertIn('%userprofile%', anonymized)
+        self.assertIn(r"sys.argv = ['%userprofile%\\bleachbit.exe', '--gui']",
+                      anonymized)
         self.assertNotIn(username, anonymized)
         self.assertNotIn(short_path, anonymized)
         self.assertNotIn(unicode_dir, anonymized)
+
+    def test_anonymize_system_information_saved_argv(self):
+        """Use the reported arguments and hide values from older reports."""
+        argv = ['bleachbit.exe', '--gui', '--uac-sid-token', 'ABCDEFGH']
+        expected = ['bleachbit.exe', '--gui', '--uac-sid-token', '<redacted>']
+        result = anonymize_system_information(f'sys.argv = {argv}')
+        self.assertEqual(result, f'sys.argv = {expected}')
+        self.assertEqual(anonymize_system_information(result), result)
+
+    def test_anonymize_system_information_malformed_argv(self):
+        """Omit arguments that cannot be safely anonymized."""
+        for value in ("['bleachbit.exe', 'private", "['private', None]"):
+            with self.subTest(value=value):
+                result = anonymize_system_information(f'sys.argv = {value}')
+                self.assertEqual(result, 'sys.argv = <redacted>')
 
     def test_anonymize_system_information_preserves_non_sensitive_data(self):
         """Test that non-sensitive data remains unchanged during anonymization."""
@@ -289,7 +338,6 @@ __file__ = /home/regularuser/software/bleachbit/bleachbit/SystemInformation.py""
 
     def test_anonymize_preserves_structure(self):
         """Test that anonymization preserves the structure of system information"""
-        # This is the only anonymization test with the real get_system_information().
         original = get_system_information()
         anonymized = anonymize_system_information(original)
 

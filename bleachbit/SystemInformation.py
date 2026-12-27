@@ -10,6 +10,7 @@ Show system information
 """
 
 # standard library
+import ast
 import datetime
 import logging
 import locale
@@ -107,6 +108,17 @@ def _get_home_dirs_to_anonymize():
     return filtered_dirs
 
 
+def _redact_uac_sid_token(argv):
+    """Keep the UAC flag but omit the launcher's stable account identifier."""
+    redacted = argv.copy()
+    for i, arg in enumerate(argv):
+        if arg == '--uac-sid-token' and i + 1 < len(argv):
+            redacted[i + 1] = '<redacted>'
+        elif arg.startswith('--uac-sid-token='):
+            redacted[i] = '--uac-sid-token=<redacted>'
+    return redacted
+
+
 def anonymize_system_information(text):
     """Anonymize non-generic username in system information text.
 
@@ -125,16 +137,34 @@ def anonymize_system_information(text):
             return f'{key} = *non-root*'
         return line
 
-    anonymized_lines = []
-    for line in text.split('\n'):
+    def mask_home_dirs(value):
         for home_dir in home_dirs:
             if IS_WINDOWS:
-                # Windows paths are case-insensitive
-                line = re.sub(re.escape(home_dir), home_token,
-                              line, flags=re.IGNORECASE)
+                # Windows accepts either path separator, even in the same path.
+                pattern = re.escape(home_dir).replace(r'\\', r'[\\/]')
+                value = re.sub(pattern, home_token, value, flags=re.IGNORECASE)
             else:
-                line = line.replace(home_dir, home_token)
-        anonymized_lines.append(mask_user_line(line))
+                value = value.replace(home_dir, home_token)
+        return value
+
+    anonymized_lines = []
+    for line in text.split('\n'):
+        if line.startswith('sys.argv = '):
+            # The list representation escapes backslashes and quotes. Mask
+            # each original argument before formatting the list again.
+            try:
+                argv = ast.literal_eval(line.partition(' = ')[2])
+            except (SyntaxError, ValueError):
+                argv = None
+            if isinstance(argv, list) and all(isinstance(arg, str) for arg in argv):
+                args = [mask_home_dirs(arg)
+                        for arg in _redact_uac_sid_token(argv)]
+                line = f'sys.argv = {args}'
+            else:
+                line = 'sys.argv = <redacted>'
+        else:
+            line = mask_user_line(mask_home_dirs(line))
+        anonymized_lines.append(line)
 
     return '\n'.join(anonymized_lines)
 
@@ -294,7 +324,7 @@ def get_system_information():
         info['sys.getwindowsversion()'] = '%d.%d.%d' % sys.getwindowsversion()[:3]
 
     # System information
-    info['sys.argv'] = sys.argv
+    info['sys.argv'] = _redact_uac_sid_token(sys.argv)
     info['sys.executable'] = get_executable()
     info['sys.version'] = sys.version
     if IS_WINDOWS:
