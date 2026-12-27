@@ -314,15 +314,26 @@ def _get_window_handle(window):
     return get_handle(pointer) or None
 
 
-def browse_file(parent, title):
-    """Ask the user to select a single file.  Return full path"""
+def _get_open_file_name(parent, title, flags=0, **kwargs):
+    """Show the native file dialog"""
+    # pylint: disable-next=possibly-used-before-assignment
+    flags |= (win32con.OFN_EXPLORER
+              | win32con.OFN_FILEMUSTEXIST
+              | win32con.OFN_HIDEREADONLY
+              | win32con.OFN_DONTADDTORECENT)
+    return win32gui.GetOpenFileNameW(
+        _get_window_handle(parent), Flags=flags, Title=title, **kwargs)
+
+
+def browse_file(parent, title, dereference=False):
+    """Ask the user to select a single file.  Return full path
+
+    A picked shortcut gives the shortcut itself, or with dereference the
+    file it points to.
+    """
+    flags = 0 if dereference else win32con.OFN_NODEREFERENCELINKS
     try:
-        ret = win32gui.GetOpenFileNameW(_get_window_handle(parent),
-                                        # pylint: disable-next=possibly-used-before-assignment
-                                        Flags=win32con.OFN_EXPLORER
-                                        | win32con.OFN_FILEMUSTEXIST
-                                        | win32con.OFN_HIDEREADONLY,
-                                        Title=title)
+        ret = _get_open_file_name(parent, title, flags)
     except pywintypes.error as e:
         if 0 == e.winerror:
             logger.debug('browse_file(): user cancelled')
@@ -336,13 +347,11 @@ def browse_files(parent, title):
     """Ask the user to select files.  Return full paths"""
     try:
         # The File parameter is a hack to increase the buffer length.
-        ret = win32gui.GetOpenFileNameW(_get_window_handle(parent),
-                                        File='\x00' * 10240,
-                                        Flags=win32con.OFN_ALLOWMULTISELECT
-                                        | win32con.OFN_EXPLORER
-                                        | win32con.OFN_FILEMUSTEXIST
-                                        | win32con.OFN_HIDEREADONLY,
-                                        Title=title)
+        ret = _get_open_file_name(parent, title,
+                                  # A shortcut itself, not its target
+                                  win32con.OFN_ALLOWMULTISELECT
+                                  | win32con.OFN_NODEREFERENCELINKS,
+                                  File='\x00' * 10240)
     except pywintypes.error as e:
         if 0 == e.winerror:
             logger.debug('browse_files(): user cancelled')

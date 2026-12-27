@@ -981,7 +981,9 @@ class PreferencesDialog(InfoBarMixin):
             """Callback for adding a file"""
             # TRANSLATORS: Title of a file chooser dialog.
             title = _("Choose a file")
-            pathname = GuiBasic.browse_file(self.dialog, title)
+            # A shortcut picked for the keep list stands for its file
+            pathname = GuiBasic.browse_file(
+                self.dialog, title, LOCATIONS_WHITELIST == page_type)
             if pathname:
                 self._add_path(pathname, 'file', page_type,
                                liststore, pathnames)

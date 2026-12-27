@@ -2614,10 +2614,18 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             Windows.browse_folder(parent, 'title')
             Windows.browse_file(parent, 'title')
             Windows.browse_files(parent, 'title')
-        self.assertEqual(get_handle.call_args_list, [mock.call(parent)] * 3)
+            Windows.browse_file(parent, 'title', dereference=True)
+        self.assertEqual(get_handle.call_args_list, [mock.call(parent)] * 4)
         self.assertEqual(mock_shell.SHBrowseForFolder.call_args.args[0], hwnd)
         calls = mock_win32gui.GetOpenFileNameW.call_args_list
-        self.assertEqual([call.args[0] for call in calls], [hwnd, hwnd])
+        self.assertEqual([call.args[0] for call in calls], [hwnd] * 3)
+        flags = [call.kwargs['Flags'] for call in calls]
+        self.assertTrue(all(
+            flag & Windows.win32con.OFN_DONTADDTORECENT for flag in flags))
+        # A shortcut gives the file it points to only with dereference
+        self.assertEqual(
+            [bool(flag & Windows.win32con.OFN_NODEREFERENCELINKS)
+             for flag in flags], [True, True, False])
 
     def test_get_window_handle_none(self):
         """_get_window_handle() returns None when there is no handle to get"""

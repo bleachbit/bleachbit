@@ -457,6 +457,21 @@ class GUITestCase(common.BleachbitTestCase):
         finally:
             pref.dialog.destroy()
 
+    def test_preferences_add_file_shortcut(self):
+        """Only the keep list takes the file a picked shortcut points to"""
+        pref = self.app.get_preferences_dialog()
+        try:
+            for page_name, dereference in (('keep-list', True),
+                                           ('custom', False)):
+                page = pref.page_stack.get_child_by_name(page_name)
+                with mock.patch('bleachbit.GuiBasic.browse_file',
+                                return_value=None) as browse:
+                    self.find_widget(page, Gtk.Button, 'Add file').clicked()
+                self.assertEqual(
+                    browse.call_args.args[2], dereference, page_name)
+        finally:
+            pref.dialog.destroy()
+
     @common.skipUnlessWindows
     def test_window_handle(self):
         """The GDK DLL is found and gives the HWND of a GTK window"""

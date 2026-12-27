@@ -83,13 +83,13 @@ def browse_folder(parent, title, multiple, stock_button):
     return ret
 
 
-def _browse_open(parent, title, multiple, stock_button):
+def _browse_open(parent, title, multiple, stock_button, dereference=False):
     """Ask the user to select one or more files. Return path(s) or None."""
 
     if IS_WINDOWS and not os.getenv('BB_NATIVE'):
         if multiple:
             return Windows.browse_files(parent, title)
-        return Windows.browse_file(parent, title)
+        return Windows.browse_file(parent, title, dereference)
 
     chooser = Gtk.FileChooserDialog(title=title,
                                     transient_for=parent,
@@ -113,10 +113,13 @@ def _browse_open(parent, title, multiple, stock_button):
     return ret
 
 
-def browse_file(parent, title):
-    """Prompt user to select a single file"""
+def browse_file(parent, title, dereference=False):
+    """Prompt user to select a single file
+
+    With dereference a picked Windows shortcut gives the file it points to.
+    """
     # TRANSLATORS: This is a label for the Open button in a file chooser dialog.
-    return _browse_open(parent, title, False, _("_Open"))
+    return _browse_open(parent, title, False, _("_Open"), dereference)
 
 
 def browse_files(parent, title):
