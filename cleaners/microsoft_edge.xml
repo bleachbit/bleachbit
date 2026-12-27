@@ -102,6 +102,11 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="file" path="$$profile$$/DIPS"/>
     <action command="delete" search="file" path="$$profile$$/History Provider Cache"/>
     <action command="delete" search="file" path="$$profile$$/History-journal"/>
+    <!-- Edge stores visited and redirected hostnames in this database. -->
+    <action command="delete" search="file" path="$$profile$$/load_statistics.db-journal" os="windows"/>
+    <action command="delete" search="file" path="$$profile$$/load_statistics.db-shm" os="windows"/>
+    <action command="delete" search="file" path="$$profile$$/load_statistics.db-wal" os="windows"/>
+    <action command="delete" search="file" path="$$profile$$/load_statistics.db" os="windows"/>
     <action command="delete" search="file" path="$$profile$$/MediaDeviceSalts-journal"/>
     <action command="delete" search="file" path="$$profile$$/MediaDeviceSalts"/>
     <action command="delete" search="file" path="$$profile$$/Network Action Predictor-journal"/>
@@ -139,7 +144,7 @@ later.  See the COPYING file in the top-level directory.
     <label>Session</label>
     <description>Previously open tabs and windows</description>
     <action command="delete" search="walk.all" path="$$profile$$/Sessions"/>
-    <action command="delete" search="walk.all" path="$$profile$$/Sessions_Encrypted" os="macos"/>
+    <action command="delete" search="walk.all" path="$$profile$$/Sessions_Encrypted" os="windows,macos"/>
   </option>
   <option id="site_data">
     <label>Site data</label>
@@ -222,5 +227,6 @@ later.  See the COPYING file in the top-level directory.
     <label>Site preferences</label>
     <description>Settings for individual sites</description>
     <action command="json" search="file" path="$$profile$$/Preferences" address="profile/content_settings/exceptions"/>
+    <action command="json" search="file" path="$$profile$$/Preferences.bak" os="windows" address="profile/content_settings/exceptions"/>
   </option>
 </cleaner>

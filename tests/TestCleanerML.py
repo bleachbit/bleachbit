@@ -814,8 +814,48 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             paths = option_paths(platform, 'cache')
             self.assertNotIn(mac_cache, paths)
             self.assertFalse(any(bundle_cache in path for path in paths))
-            self.assertFalse(any('Sessions_Encrypted' in path
-                                 for path in option_paths(platform, 'session')))
+        self.assertFalse(any('Sessions_Encrypted' in path
+                             for path in option_paths('linux', 'session')))
+
+    @common.skipUnlessWindows
+    def test_microsoft_edge_windows_site_traces(self):
+        """Clean Edge visit records without resetting unrelated preferences."""
+        # Reported by @banaagravrommel (BUG-16).
+        profile = os.path.join(self.tempdir, 'Microsoft', 'Edge', 'User Data',
+                               'Profile 1')
+        session = os.path.join(profile, 'Sessions_Encrypted', 'Tabs_123')
+        common.touch_file(session)
+        database = os.path.join(profile, 'load_statistics.db')
+        stats = [database + suffix
+                 for suffix in ('', '-wal', '-shm', '-journal')]
+        for path in stats:
+            common.touch_file(path)
+        backup = os.path.join(profile, 'Preferences.bak')
+        exceptions = {'site_engagement': {'http://notkeep.localhost,*': {}}}
+        self.write_file(backup, text=json.dumps({
+            'profile': {'name': 'Work', 'content_settings': {
+                'exceptions': exceptions}}}))
+
+        def clean(option):
+            for cmd in cleaner.get_commands(option):
+                self.assertEqual(
+                    os.path.commonpath([profile, cmd.path]), profile)
+                list(cmd.execute(True))
+
+        with common.set_temporary_env('LOCALAPPDATA', self.tempdir):
+            cleaner = CleanerML('cleaners/microsoft_edge.xml').get_cleaner()
+            clean('history')
+            for path in stats:
+                self.assertNotExists(path)
+            self.assertTrue(os.path.isfile(session))
+            clean('session')
+            self.assertNotExists(session)
+            with open(backup, encoding='utf-8') as f:
+                self.assertIn('notkeep.localhost', f.read())
+            clean('site_preferences')
+        with open(backup, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {
+                'profile': {'name': 'Work', 'content_settings': {}}})
 
     def test_chatgpt_classic_options_by_platform(self):
         """The ChatGPT Classic cleaner is only for macOS and has its options there"""
