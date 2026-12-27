@@ -98,6 +98,10 @@ https://wiki.mozilla.org/Privacy/Reviews/Necko
     <action command="delete" search="file" path="$$profile$$/signons3.txt"/>
     <action command="delete" search="file" path="$$profile$$/signons.sqlite"/>
     <action command="delete" search="file" path="$$profile$$/logins.json"/>
+    <action command="delete" search="file" path="$$profile$$/logins.db"/>
+    <action command="delete" search="file" path="$$profile$$/logins.db-wal"/>
+    <action command="delete" search="file" path="$$profile$$/logins.db-shm"/>
+    <action command="delete" search="file" path="$$profile$$/logins.db-journal"/>
   </option>
   <option id="session">
     <label>Session</label>
