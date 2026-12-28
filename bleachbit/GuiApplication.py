@@ -94,9 +94,12 @@ class Bleachbit(Gtk.Application):
             flags |= Gio.ApplicationFlags.NON_UNIQUE
             # A fontconfig restart claims too: it waits for its parent
             if instance_handover and not (shred_paths or auto_exit or xdist_worker):
-                # Single instance without the bus
+                # Single instance without the bus. Do not save over the
+                # settings of the other one, not even while waiting for it.
+                options.pause_saving()
                 if Windows.hand_over_to_instance():
                     sys.exit(0)
+                options.resume_saving()
                 self._accept_handover = True
         Gtk.Application.__init__(
             self, application_id=application_id, flags=flags)

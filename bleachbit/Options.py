@@ -208,6 +208,15 @@ def _open_config_read(path, *, binary=False, errors='surrogateescape'):
                 opener=config_opener)
 
 
+def _file_stamp(path):
+    """Return the time and size of a file, or None if there is none"""
+    try:
+        file_stat = os.stat(path)
+    except OSError:
+        return None
+    return file_stat.st_mtime_ns, file_stat.st_size
+
+
 def _open_config_write(path, encoding='utf-8-sig', errors='surrogateescape'):
     """Open a configuration file for writing, following no link as root"""
     _check_config_path(path)
@@ -383,8 +392,10 @@ class Options:
         self._invalid_logged = set()
         self.old_version = None  # Store previous version in memory
         self.read_error = None  # why the file could not be read
+        self._read_stamp = None
         self._dirty = False
         self._keep_file = False
+        self._paused = False
         self._closed = False
         self._flush_generation = 0
         self._flush_lock = threading.RLock()
@@ -444,6 +455,9 @@ class Options:
             return
         if self._keep_file:
             # restore() could not read or back up the existing settings.
+            return
+        if self._paused:
+            # Another instance may own the file, see pause_saving()
             return
         if not self.purged:
             self.__purge()
@@ -828,6 +842,8 @@ class Options:
             for section in self.config.sections():
                 self.config.remove_section(section)
             self.read_error = None
+            # Before reading, so a change during it is not missed
+            self._read_stamp = _file_stamp(bleachbit.options_file)
             try:
                 with _open_config_read(bleachbit.options_file) as _file:
                     self.config.read_file(_file, bleachbit.options_file)
@@ -864,6 +880,26 @@ class Options:
 
             # set version
             self.set("version", bleachbit.APP_VERSION)
+
+    def pause_saving(self):
+        """Save nothing, even at exit, until resume_saving()
+
+        For startup, while another instance may still save its settings.
+        """
+        with self._flush_lock:
+            self._paused = True
+
+    def resume_saving(self):
+        """Allow saving again, after reading what another instance saved"""
+        with self._flush_lock:
+            self._paused = False
+            if _file_stamp(bleachbit.options_file) != self._read_stamp:
+                logger.debug(
+                    'Settings changed during startup, reading them again')
+                self.restore()
+            elif self._dirty:
+                # The timer may have fired during the pause
+                self.__schedule_flush()
 
     def set(self, key, value, section='bleachbit'):
         """Set a general option"""

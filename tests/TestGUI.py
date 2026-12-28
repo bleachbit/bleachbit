@@ -1049,25 +1049,35 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
     def test_second_instance_activates_running_one(self):
         """A second instance exits once the first one has focus"""
         from bleachbit.GuiApplication import Bleachbit
+        calls = mock.Mock()
         with mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(options, 'pause_saving') as pause, \
+                mock.patch.object(options, 'resume_saving') as resume, \
                 mock.patch('bleachbit.Windows.hand_over_to_instance',
                            return_value=True) as hand_over:
+            calls.attach_mock(pause, 'pause')
+            calls.attach_mock(resume, 'resume')
+            calls.attach_mock(hand_over, 'hand_over')
             os.environ.pop('PYTEST_XDIST_WORKER', None)
             with self.assertRaises(SystemExit) as cm:
                 Bleachbit(uac=False)
             self.assertEqual(cm.exception.code, 0)
+            # Its settings must not replace those of the running one
+            self.assertEqual([c[0] for c in calls.mock_calls],
+                             ['pause', 'hand_over'])
 
-            hand_over.reset_mock()
+            calls.reset_mock()
             Bleachbit(uac=False, shred_paths=['x'])
             Bleachbit(uac=False, auto_exit=True)
             os.environ['PYTEST_XDIST_WORKER'] = 'gw0'
             Bleachbit(uac=False)
             os.environ.pop('PYTEST_XDIST_WORKER')
-            hand_over.assert_not_called()
+            self.assertEqual(calls.mock_calls, [])
 
             hand_over.return_value = False
             Bleachbit(uac=False)
-            hand_over.assert_called_once_with()
+            self.assertEqual([c[0] for c in calls.mock_calls],
+                             ['pause', 'hand_over', 'resume'])
 
     @common.skipUnlessWindows
     def test_restart_unmarks_window(self):

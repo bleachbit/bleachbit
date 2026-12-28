@@ -1323,6 +1323,57 @@ protected_path:/srv/other=2 = True
         finally:
             os.unlink(bleachbit.options_file)
 
+    def test_pause_saving(self):
+        """A pause saves nothing, not even at exit, and loses nothing"""
+        seed = '[bleachbit]\n'
+        filename = self._write_private_options_file(seed)
+
+        def fire_timer(options):
+            timer = options._flush_timer
+            timer.function(*timer.args)
+
+        def contents():
+            with open(filename, encoding='utf-8-sig') as f:
+                return f.read()
+
+        o = bleachbit.Options.Options()
+        self.addCleanup(o.cancel_pending_flush)
+        o.pause_saving()
+        o.set('dark_mode', False)
+        fire_timer(o)
+        o.commit()
+        self.assertEqual(contents(), seed)
+        o.resume_saving()
+        self.assertFalse(o.get('dark_mode'))
+        fire_timer(o)
+        self.assertIn('dark_mode = False', contents())
+        # As when it hands over to the running instance and exits
+        o.pause_saving()
+        o.set('dark_mode', True)
+        o.close()
+        self.assertIn('dark_mode = False', contents())
+
+    def test_resume_saving(self):
+        """Unsaved settings stay until another instance saves the file"""
+        paths = [('file', os.path.abspath('/home/foo'))]
+        self._write_private_options_file('[bleachbit]\n')
+        o = bleachbit.Options.Options()
+        self.addCleanup(o.cancel_pending_flush)
+        o.set('dark_mode', False)
+        o.resume_saving()
+        self.assertFalse(o.get('dark_mode'))
+        other = bleachbit.Options.Options()
+        self.addCleanup(other.cancel_pending_flush)
+        other.set_whitelist_paths(paths)
+        other.commit()
+        self.assertEqual(o.get_whitelist_paths(), [])
+        o.resume_saving()
+        self.assertEqual(o.get_whitelist_paths(), paths)
+        # Saving, as quitting does, no longer drops it
+        o.commit()
+        other.restore()
+        self.assertEqual(other.get_whitelist_paths(), paths)
+
     def test_restore_does_not_expose_partial_configuration(self):
         """Test restore() keeps setters out until all sections are rebuilt."""
         self._write_seed_options_file()
