@@ -414,6 +414,9 @@ class Options:
                 self.__schedule_flush()
         except Exception:
             logger.exception("Error migrating legacy option '%s'", old_option)
+        # Defaults wait for the next change, resume_saving() or the exit. On
+        # Windows the GUI does not know yet whether another instance runs.
+        self.__cancel_flush_timer()
 
     def __cancel_flush_timer(self):
         """Invalidate and stop any pending delayed flush timer."""
@@ -481,6 +484,7 @@ class Options:
                              bleachbit.options_file, e)
         else:
             self._dirty = False
+            self._read_stamp = _file_stamp(bleachbit.options_file)
 
     def __sort(self):
         """Sort sections and their keys so the file is easy to read
@@ -889,11 +893,19 @@ class Options:
         with self._flush_lock:
             self._paused = True
 
-    def resume_saving(self):
-        """Allow saving again, after reading what another instance saved"""
+    def resume_saving(self, owner=True):
+        """Allow saving again
+
+        The owner reads what the previous instance saved. A start next to
+        another instance, such as an Explorer shred, must not: that one may
+        be writing, and Windows rewrites the file in place, so it can be
+        incomplete. It also leaves saving the defaults to the owner.
+        """
         with self._flush_lock:
             self._paused = False
-            if _file_stamp(bleachbit.options_file) != self._read_stamp:
+            if not owner:
+                self.cancel_pending_flush()
+            elif _file_stamp(bleachbit.options_file) != self._read_stamp:
                 logger.debug(
                     'Settings changed during startup, reading them again')
                 self.restore()

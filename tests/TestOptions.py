@@ -1323,6 +1323,23 @@ protected_path:/srv/other=2 = True
         finally:
             os.unlink(bleachbit.options_file)
 
+    def test_defaults_start_no_timer(self):
+        """Loading saves its defaults with the next change or at exit"""
+        seed = '[bleachbit]\n'
+        filename = self._write_private_options_file(seed)
+        o = bleachbit.Options.Options()
+        self.addCleanup(o.cancel_pending_flush)
+        self.assertTrue(o._dirty)
+        self.assertIsNone(o._flush_timer)
+        o.set('dark_mode', False)
+        self.assertIsNotNone(o._flush_timer)
+        o.cancel_pending_flush()
+
+        o = bleachbit.Options.Options()
+        o.close()
+        with open(filename, encoding='utf-8-sig') as f:
+            self.assertIn(f'version = {bleachbit.APP_VERSION}', f.read())
+
     def test_pause_saving(self):
         """A pause saves nothing, not even at exit, and loses nothing"""
         seed = '[bleachbit]\n'
@@ -1359,6 +1376,8 @@ protected_path:/srv/other=2 = True
         self._write_private_options_file('[bleachbit]\n')
         o = bleachbit.Options.Options()
         self.addCleanup(o.cancel_pending_flush)
+        # Its own save does not count as a change
+        o.commit()
         o.set('dark_mode', False)
         o.resume_saving()
         self.assertFalse(o.get('dark_mode'))
@@ -1367,6 +1386,12 @@ protected_path:/srv/other=2 = True
         other.set_whitelist_paths(paths)
         other.commit()
         self.assertEqual(o.get_whitelist_paths(), [])
+        # That instance may still be writing, and it saves the defaults
+        self.assertTrue(o._dirty)
+        o.resume_saving(owner=False)
+        self.assertEqual(o.get_whitelist_paths(), [])
+        self.assertFalse(o._dirty)
+        self.assertIsNone(o._flush_timer)
         o.resume_saving()
         self.assertEqual(o.get_whitelist_paths(), paths)
         # Saving, as quitting does, no longer drops it
