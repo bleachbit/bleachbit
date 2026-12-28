@@ -35,6 +35,7 @@ import re
 import stat
 import tempfile
 import threading
+import time
 
 # local application imports
 import bleachbit
@@ -46,11 +47,16 @@ from bleachbit.Language import get_text as _
 
 # third-party imports
 if IS_WINDOWS:
+    import pywintypes
+    import win32file
     from win32file import GetLongPathName
 
 logger = logging.getLogger(__name__)
 
 FLUSH_DELAY_SECS = 15.0  # decimal seconds
+# How long to wait for another instance that has the file open
+SHARE_TIMEOUT_SECS = 2.0
+_ERROR_SHARING_VIOLATION = 32
 
 # Matches a Windows drive-letter key that lost its colon to ConfigParser
 _HASHPATH_DRIVE_RE = re.compile(r'^[a-z]\\')
@@ -187,6 +193,49 @@ def _check_config_fd(fd, path, *, reject_hardlinks=True):
         raise
 
 
+def _wait_for_sharing(open_file):
+    """Return open_file(), waiting while another instance has the file open"""
+    deadline = time.monotonic() + SHARE_TIMEOUT_SECS
+    while True:
+        try:
+            return open_file()
+        except OSError as e:
+            if getattr(e, 'winerror', None) != _ERROR_SHARING_VIOLATION or \
+                    time.monotonic() >= deadline:
+                raise
+        time.sleep(0.01)
+
+
+def _open_without_writers(path, flags):
+    """Open path for reading on Windows while nobody has it open for writing
+
+    Settings are saved in place there, so for a moment the file is empty or
+    cut off, which would read as settings without a keep list. Writers cannot
+    open it either until this is closed, see _open_config_write().
+    """
+    # pylint: disable-next=import-outside-toplevel
+    import msvcrt
+    try:
+        # pylint: disable-next=possibly-used-before-assignment
+        handle = win32file.CreateFile(
+            path, win32file.GENERIC_READ,
+            win32file.FILE_SHARE_READ | win32file.FILE_SHARE_DELETE,
+            None, win32file.OPEN_EXISTING, 0, None)
+    # pylint: disable-next=possibly-used-before-assignment
+    except pywintypes.error as e:
+        if e.winerror == _ERROR_SHARING_VIOLATION:
+            raise OSError(None, e.strerror, path, e.winerror) from e
+        # Fails too, with the usual error
+        return os.open(path, flags)
+    raw_handle = handle.Detach()
+    try:
+        return msvcrt.open_osfhandle(raw_handle, os.O_RDONLY)
+    except BaseException:
+        # Left open, it would block every save
+        win32file.CloseHandle(raw_handle)
+        raise
+
+
 def _open_config_read(path, *, binary=False, errors='surrogateescape'):
     """Read settings without blocking on a FIFO or following links as root."""
     def opener(filename, flags):
@@ -201,11 +250,14 @@ def _open_config_read(path, *, binary=False, errors='surrogateescape'):
         _check_config_fd(fd, filename, reject_hardlinks=root)
         return fd
 
-    config_opener = opener if IS_POSIX else None
-    if binary:
-        return open(path, 'rb', opener=config_opener)
-    return open(path, 'r', encoding='utf-8-sig', errors=errors,
-                opener=config_opener)
+    config_opener = opener if IS_POSIX else _open_without_writers
+
+    def open_file():
+        if binary:
+            return open(path, 'rb', opener=config_opener)
+        return open(path, 'r', encoding='utf-8-sig', errors=errors,
+                    opener=config_opener)
+    return _wait_for_sharing(open_file)
 
 
 def _file_stamp(path):
@@ -221,7 +273,8 @@ def _open_config_write(path, encoding='utf-8-sig', errors='surrogateescape'):
     """Open a configuration file for writing, following no link as root"""
     _check_config_path(path)
     if not (IS_POSIX and os.geteuid() == 0):
-        return open_for_overwrite(path, encoding=encoding, errors=errors)
+        return _wait_for_sharing(lambda: open_for_overwrite(
+            path, encoding=encoding, errors=errors))
     # Truncate only what passed the check
     fd = _open_nofollow_fd(path, os.O_WRONLY | os.O_CREAT)
     _check_config_fd(fd, path)
