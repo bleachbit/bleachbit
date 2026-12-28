@@ -958,23 +958,21 @@ class GUITestCase(common.BleachbitTestCase):
             destroy.assert_called_once_with()
 
     @common.skipUnlessWindows
-    def test_elevated_instance_off_session_bus(self):
-        """An elevated instance connects to no session bus"""
+    def test_off_session_bus(self):
+        """No instance connects to a session bus, elevated or not"""
         from bleachbit.GuiApplication import Bleachbit
-        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
-                        return_value=True), \
-                mock.patch.dict(os.environ, {}, clear=False), \
-                mock.patch('bleachbit.Windows.hand_over_to_elevated_instance',
-                           return_value=False):
-            os.environ.pop('DBUS_SESSION_BUS_ADDRESS', None)
-            app = Bleachbit(uac=False)
-            self.assertTrue(app.get_flags() & Gio.ApplicationFlags.NON_UNIQUE)
-            self.assertEqual(os.environ.get('DBUS_SESSION_BUS_ADDRESS'),
-                             'disabled:')
+        for admin in (True, False):
+            with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                            return_value=admin):
+                app = Bleachbit(uac=False, instance_handover=False)
+                self.assertTrue(
+                    app.get_flags() & Gio.ApplicationFlags.NON_UNIQUE)
+        with self.assertRaises(GLib.Error):
+            Gio.bus_get_sync(Gio.BusType.SESSION)
 
     @common.skipUnlessWindows
     def test_instance_window_marking(self):
-        """Only participating elevated launches advertise their window."""
+        """Only participating launches advertise their window."""
         from bleachbit import Windows
         from bleachbit.GuiApplication import Bleachbit
         window = mock.Mock()
@@ -985,8 +983,7 @@ class GUITestCase(common.BleachbitTestCase):
         self.assertFalse(get_prop(hwnd, Windows.INSTANCE_PROP))
         # Use a private property even when testing a participating launch.
         with mock.patch.object(Windows, 'INSTANCE_PROP', f'BleachBit.Test.{os.getpid()}'), \
-                mock.patch.object(Windows.shell, 'IsUserAnAdmin', return_value=True), \
-                mock.patch.object(Windows, 'hand_over_to_elevated_instance',
+                mock.patch.object(Windows, 'hand_over_to_instance',
                                   return_value=False) as hand_over, \
                 mock.patch('bleachbit.GuiApplication.GUI', return_value=window), \
                 mock.patch.object(GLib, 'idle_add'), mock.patch.dict(os.environ):
@@ -1003,20 +1000,19 @@ class GUITestCase(common.BleachbitTestCase):
 
     @common.skipUnlessWindows
     def test_instance_discovery_across_processes(self):
-        """A second process discovers the real GTK window only when elevated."""
+        """A second process discovers the real GTK window, elevated or not."""
         from bleachbit import Windows
 
         # Keep both names private to this test, including in parallel runs.
         suffix = f'-test-{os.getpid()}'
         prop = Windows.INSTANCE_PROP + suffix
-        elevated = Windows.shell.IsUserAnAdmin()
         probe = """
 import sys
 from bleachbit import Windows
 Windows._CHECKOUT_SUFFIX += sys.argv[1]
 Windows.INSTANCE_PROP += sys.argv[1]
 Windows.INSTANCE_WAIT_SECONDS = 2
-hwnd = Windows.claim_elevated_instance()
+hwnd = Windows.claim_or_find_instance()
 print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
 """
         with mock.patch.object(Windows, 'INSTANCE_PROP', prop), \
@@ -1033,56 +1029,55 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
                                  Windows.GDK_TOPLEVEL_CLASS)
                 self.assertTrue(
                     Windows._window_prop_api().GetPropW(hwnd, prop))
-                image = Windows._process_image_path(
+                folder = Windows._process_folder(
                     Windows.win32api.GetCurrentProcess())
-                self.assertTrue(image)
-                claim = Windows._claim_instance(image)
-                if claim:
-                    self.addCleanup(Windows.win32api.CloseHandle, claim[0])
-                if elevated:
-                    self.assertTrue(claim and claim[1])
-                else:
-                    self.assertIsNone(claim)
+                self.assertTrue(folder)
+                claim = Windows._claim_instance(folder)
+                self.assertTrue(claim)
+                self.addCleanup(Windows.win32api.CloseHandle, claim[0])
+                self.assertTrue(claim[1])
                 result = subprocess.run([sys.executable, '-c', probe, suffix],
                                         capture_output=True, text=True, timeout=30,
                                         check=False)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                expected = f'{hwnd} True False' if elevated else 'None False False'
-                self.assertEqual(
-                    result.stdout.strip().splitlines()[-1], expected)
+                self.assertEqual(result.stdout.strip().splitlines()[-1],
+                                 f'{hwnd} True False')
             finally:
                 window.destroy()
 
     @common.skipUnlessWindows
-    def test_elevated_instance_activates_running_one(self):
-        """A second elevated instance exits once the first one has focus"""
+    def test_second_instance_activates_running_one(self):
+        """A second instance exits once the first one has focus"""
         from bleachbit.GuiApplication import Bleachbit
-        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
-                        return_value=True), \
-                mock.patch.dict(os.environ, {}, clear=False), \
-                mock.patch('bleachbit.Windows.hand_over_to_elevated_instance',
+        calls = mock.Mock()
+        with mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(options, 'pause_saving') as pause, \
+                mock.patch.object(options, 'resume_saving') as resume, \
+                mock.patch('bleachbit.Windows.hand_over_to_instance',
                            return_value=True) as hand_over:
+            calls.attach_mock(pause, 'pause')
+            calls.attach_mock(resume, 'resume')
+            calls.attach_mock(hand_over, 'hand_over')
             os.environ.pop('PYTEST_XDIST_WORKER', None)
             with self.assertRaises(SystemExit) as cm:
                 Bleachbit(uac=False)
             self.assertEqual(cm.exception.code, 0)
+            # Its settings must not replace those of the running one
+            self.assertEqual([c[0] for c in calls.mock_calls],
+                             ['pause', 'hand_over'])
 
-            # A fontconfig restart claims too
-            os.environ['BLEACHBIT_APP_INSTANCE_SUFFIX'] = 'Restart1'
-            with self.assertRaises(SystemExit):
-                Bleachbit(uac=False)
-
-            hand_over.reset_mock()
+            calls.reset_mock()
             Bleachbit(uac=False, shred_paths=['x'])
             Bleachbit(uac=False, auto_exit=True)
             os.environ['PYTEST_XDIST_WORKER'] = 'gw0'
             Bleachbit(uac=False)
             os.environ.pop('PYTEST_XDIST_WORKER')
-            hand_over.assert_not_called()
+            self.assertEqual(calls.mock_calls, [])
 
             hand_over.return_value = False
             Bleachbit(uac=False)
-            hand_over.assert_called_once_with()
+            self.assertEqual([c[0] for c in calls.mock_calls],
+                             ['pause', 'hand_over', 'resume'])
 
     @common.skipUnlessWindows
     def test_restart_unmarks_window(self):
@@ -1103,8 +1098,8 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
             self.assertEqual([c[0] for c in calls.mock_calls],
                              ['unmark', 'run'])
             unmark.assert_called_once_with(self.app._window)
-            self.assertTrue(
-                run.call_args.kwargs['env']['BLEACHBIT_APP_INSTANCE_SUFFIX'])
+            self.assertEqual(
+                run.call_args.kwargs['env']['PANGOCAIRO_BACKEND'], 'fc')
             self.assertEqual(quit_app.called, started)
             if started:
                 mark.assert_not_called()

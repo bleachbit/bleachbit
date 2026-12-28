@@ -601,8 +601,8 @@ class System(Cleaner):
                 r'%temp%'), os.path.expandvars("%windir%\\temp\\")]
             # whitelist the folder %TEMP%\Low but not its contents
             # https://bugs.launchpad.net/bleachbit/+bug/1421726
-            # Do not delete recent D-Bus nonce files because it allows
-            # starting more than once instance of this application.
+            # Do not delete recent D-Bus nonce files because other GLib
+            # applications may still use them.
             gdbus_nonce_re = re.compile(r'gdbus-nonce-file-[0-9A-Za-z]+$',
                                         re.IGNORECASE)
             gdbus_nonce_max_age_seconds = 7 * 24 * 60 * 60  # 7 days
