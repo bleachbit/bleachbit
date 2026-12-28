@@ -2105,7 +2105,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                     claim.assert_called_once()
 
     def test_wait_for_instance_window(self):
-        """The wait ends at a window, the claim or the deadline, after a last look"""
+        """The wait ends at a window or the claim, and asks at the deadline"""
         kernel32 = Windows._instance_api()
         with mock.patch.object(Windows, '_instance_owned', False), \
                 mock.patch('bleachbit.Windows.find_instance_window',
@@ -2126,11 +2126,32 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                     self.assertEqual(Windows._wait_for_instance_window(5),
                                      last)
                     self.assertEqual(Windows._instance_owned, owned)
-        with mock.patch.object(Windows, 'INSTANCE_WAIT_SECONDS', 0), \
-                mock.patch('bleachbit.Windows.find_instance_window',
-                           return_value=9) as find:
-            self.assertEqual(Windows._wait_for_instance_window(5), 9)
-        find.assert_called_once_with()
+        # Asks only without a window, and never starts next to the holder
+        for windows, answers in (([9], []), ([None, 9], [True]),
+                                 ([None, None], [True, False])):
+            with mock.patch.object(Windows, 'INSTANCE_WAIT_SECONDS', 0), \
+                    mock.patch.object(Windows, '_instance_owned', False), \
+                    mock.patch('bleachbit.Windows.find_instance_window',
+                               side_effect=windows), \
+                    mock.patch.object(kernel32, 'WaitForSingleObject',
+                                      return_value=Windows._WAIT_TIMEOUT), \
+                    mock.patch('bleachbit.Windows._ask_to_keep_waiting',
+                               side_effect=answers) as ask:
+                if windows[-1]:
+                    self.assertEqual(Windows._wait_for_instance_window(5), 9)
+                else:
+                    with self.assertRaises(Windows._StopWaiting):
+                        Windows._wait_for_instance_window(5)
+                self.assertFalse(Windows._instance_owned)
+            self.assertEqual(ask.call_count, len(answers))
+
+    def test_ask_to_keep_waiting(self):
+        """Only Retry keeps waiting"""
+        for button, expected in ((Windows.win32con.IDRETRY, True),
+                                 (Windows.win32con.IDCANCEL, False)):
+            with mock.patch('bleachbit.Windows.win32gui.MessageBox',
+                            return_value=button):
+                self.assertEqual(Windows._ask_to_keep_waiting(), expected)
 
     def test_hand_over_to_instance(self):
         """A closed target sends a waiter back to waiting, an owner looks once"""
@@ -2159,6 +2180,10 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             self.assertEqual(find.called, retried and owned)
             if wait.called:
                 wait.assert_called_once_with(2)
+        # The user stopped waiting, so exit without a second window
+        with mock.patch('bleachbit.Windows.claim_or_find_instance',
+                        side_effect=Windows._StopWaiting):
+            self.assertTrue(Windows.hand_over_to_instance())
 
     def test_unmark_instance_window(self):
         """Unmarking reports whether the window was marked"""

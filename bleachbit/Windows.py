@@ -2034,26 +2034,46 @@ def _claim_instance(folder):
     return (mutex, owned) if trusted else None
 
 
+class _StopWaiting(Exception):
+    """The user does not want to wait for the running instance"""
+
+
+def _ask_to_keep_waiting():
+    """Ask whether to wait longer for an instance that shows no window"""
+    # TRANSLATORS: Shown when BleachBit is started again while the first one
+    # is still starting. The buttons below it are Retry and Cancel.
+    msg = _("BleachBit is already running, but its window has not opened yet. "
+            "Try again in a moment. If the window never opens, end "
+            "BleachBit in Task Manager first.")
+    return win32gui.MessageBox(
+        0, msg, bleachbit.APP_NAME,
+        win32con.MB_RETRYCANCEL | win32con.MB_ICONWARNING |
+        win32con.MB_SETFOREGROUND) == win32con.IDRETRY
+
+
 def _wait_for_instance_window(mutex):
     """Wait for the window of the instance holding the claim
 
-    Return None if there is none once the claim is ours or the wait times
-    out.
+    Return None if there is none once the claim is ours. Never start next to
+    the holder: both would save the settings, and the last one would win.
     """
     global _instance_owned  # pylint: disable=global-statement
     kernel32 = _instance_api()
     deadline = time.monotonic() + INSTANCE_WAIT_SECONDS
-    while time.monotonic() < deadline:
+    while True:
         hwnd = find_instance_window()
         if hwnd:
             return hwnd
+        if time.monotonic() >= deadline:
+            if not _ask_to_keep_waiting():
+                raise _StopWaiting
+            deadline = time.monotonic() + INSTANCE_WAIT_SECONDS
         # Ours after the holder exits, even abandoned
         result = kernel32.WaitForSingleObject(mutex, 100)
         if result != _WAIT_TIMEOUT:
             _instance_owned = result in (0, 0x80)
-            break
-    # It can show up during the last wait, or right before its holder exits
-    return find_instance_window()
+            # It can show up right before its holder exits
+            return find_instance_window()
 
 
 def claim_or_find_instance():
@@ -2079,17 +2099,23 @@ def claim_or_find_instance():
 
 
 def hand_over_to_instance():
-    """Return True after focusing the running instance"""
-    hwnd = claim_or_find_instance()
-    while hwnd:
-        if activate_window(hwnd):
-            return True
-        # It closed after it was found. Starting without the claim would
-        # let a later launch take it over too, so a waiter waits on.
-        if _instance_claim and not _instance_owned:
-            hwnd = _wait_for_instance_window(_instance_claim)
-        else:
-            hwnd = find_instance_window()
+    """Return whether another instance runs, so this one must exit
+
+    Focus its window, unless the user stopped waiting for it.
+    """
+    try:
+        hwnd = claim_or_find_instance()
+        while hwnd:
+            if activate_window(hwnd):
+                return True
+            # It closed after it was found. Starting without the claim would
+            # let a later launch take it over too, so a waiter waits on.
+            if _instance_claim and not _instance_owned:
+                hwnd = _wait_for_instance_window(_instance_claim)
+            else:
+                hwnd = find_instance_window()
+    except _StopWaiting:
+        return True
     return False
 
 
