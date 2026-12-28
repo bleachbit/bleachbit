@@ -2137,6 +2137,63 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
         self.refresh_gui()
         self.assertNotExists(file_to_clean)
 
+    def test_closed_window_skips_queued_callbacks(self):
+        """Nothing queued at startup runs in a window that was closed"""
+        from bleachbit.GuiWindow import GUI
+        file_to_keep = self.write_file('closed-before-shred')
+        with mock.patch('bleachbit.GuiWindow.register_cleaners') as register, \
+                mock.patch('bleachbit.GuiWindow.get_startup_messages') as messages:
+            window = GUI(application=self.app, title='test', auto_exit=False)
+            GLib.idle_add(window._show_startup_messages)
+            GLib.idle_add(window.shred_paths, [file_to_keep])
+            # As GTK does after delete-event, which skips GUI.destroy()
+            Gtk.Widget.destroy(window)
+            with common.capture_glib_exceptions() as glib_errors:
+                self.refresh_gui()
+        self.assertEqual([], glib_errors)
+        register.assert_not_called()
+        messages.assert_not_called()
+        # Only around these calls, the timer that saves the options is a thread
+        with mock.patch('bleachbit.GuiWindow.threading.Thread') as thread:
+            self.assertFalse(window.check_orphaned_wipe_files())
+            self.assertFalse(window.check_appdata_permissions())
+        thread.assert_not_called()
+        self.assertNotIn('_gui', backends)
+        self.assertExists(file_to_keep)
+
+    def test_closed_window_stops_registering_cleaners(self):
+        """Closing the window ends a reload of the cleaners that is running"""
+        from bleachbit.GuiWindow import GUI
+        closed = []
+
+        def register(*_args, **_kwargs):
+            try:
+                while True:
+                    yield True
+            finally:
+                closed.append(True)
+
+        window = GUI(application=self.app, title='test', auto_exit=False)
+        window.recognized_cleanerml = True
+        with mock.patch('bleachbit.GuiWindow.register_cleaners', register), \
+                mock.patch('bleachbit.GuiWindow.GLib.idle_add') as idle_add:
+            window.cb_refresh_operations()
+        pump = idle_add.call_args.args[0]
+        self.assertTrue(pump())
+        Gtk.Widget.destroy(window)
+        self.assertFalse(pump())
+        self.assertEqual([True], closed)
+        self.refresh_gui()
+
+    @common.skipUnlessWindows
+    def test_closed_window_skips_font_question(self):
+        """The font question does not open without the main window"""
+        with mock.patch.object(self.app, '_window',
+                               mock.Mock(textbuffer=None)), \
+                mock.patch('bleachbit.GuiApplication.create_font_check_dialog') as create:
+            self.assertFalse(self.app._show_font_check_dialog())
+        create.assert_not_called()
+
     def test_on_destroy_stops_running_worker(self):
         """Closing the window stops the operation that is still running"""
         gui = self.get_window()

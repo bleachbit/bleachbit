@@ -495,7 +495,8 @@ class Bleachbit(Gtk.Application):
         """Show the font check dialog and handle the response."""
         if not IS_WINDOWS:
             return False
-        if not self._window:
+        # No text buffer: the window was closed before this ran
+        if not self._window or self._window.textbuffer is None:
             return False
         # pylint: disable-next=possibly-used-before-assignment
         dialog = create_font_check_dialog(self._window)

@@ -51,6 +51,7 @@ def _iter_rows(model, parent=None):
 
 class GUI(InfoBarMixin, Gtk.ApplicationWindow):
     """The main application GUI"""
+    _destroyed = False
     _style_provider = None
     _style_provider_regular = None
     _style_provider_dark = None
@@ -172,6 +173,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         self.connect("size-allocate", self.on_size_allocate)
         self.connect("window-state-event", self.on_window_state_event)
         self.connect("delete-event", self.on_delete_event)
+        self.connect("destroy", self._mark_destroyed)
         self.connect("destroy", self.on_destroy)
         self.connect("show", self.on_show)
 
@@ -613,10 +615,18 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             return GuiBasic.delete_confirmation_dialog(self, mention_preview, shred_settings=shred_settings)
         return True
 
-    def destroy(self, *_args):
-        """Prevent textbuffer usage during UI destruction"""
+    def _mark_destroyed(self, *_args):
+        """Keep queued callbacks off the widgets
+
+        GApplication still runs them after the window is gone. Closing the
+        window emits the signal without calling destroy().
+        """
         self._destroyed = True
         self.textbuffer = None
+
+    def destroy(self, *_args):
+        """Prevent textbuffer usage during UI destruction"""
+        self._mark_destroyed()
         super().destroy()
 
     def get_preferences_dialog(self):
@@ -654,7 +664,8 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
         Otherwise, return False to remove from idle queue.
         """
-        if self.refuse_if_busy():
+        # Closed before the queued shred of the Explorer menu started
+        if self._destroyed or self.refuse_if_busy():
             return False
         # Resolve the read error before registering a temporary cleaner:
         # the dialog runs a nested GTK main loop.
@@ -1057,7 +1068,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
 
     def cb_refresh_operations(self):
         """Callback to refresh the list of cleaners and header bar labels"""
-        if getattr(self, '_destroyed', False) or self.in_destruction():
+        if self._destroyed or self.in_destruction():
             return False
         if self._worker_source is not None or self._refresh_holds:
             # Registration empties backends, which the worker or a toggle
@@ -1097,7 +1108,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
                                allow_local=allow_local)
 
         def pump():
-            if generation != self._register_generation:
+            if self._destroyed or generation != self._register_generation:
                 rc.close()
                 return False
             try:
@@ -1711,6 +1722,8 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         """Check for orphaned wipe files and offer to delete them.
 
         These files are created by wipe_path() to fill empty disk space."""
+        if self._destroyed:
+            return False
         # Scan off the main loop: a sleeping drive can block it for seconds.
         # Read the option here, since Options.get_list() takes no lock.
         shred_drives = options.get_list('shred_drives')
@@ -1758,7 +1771,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
     def check_appdata_permissions(self):
         """Check for broken %APPDATA%\\BleachBit permissions and offer to fix them."""
         # pylint: disable-next=possibly-used-before-assignment
-        if not IS_WINDOWS or not Windows.shell.IsUserAnAdmin():
+        if self._destroyed or not IS_WINDOWS or not Windows.shell.IsUserAnAdmin():
             return False
 
         def _worker():
