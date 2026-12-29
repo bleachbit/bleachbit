@@ -223,6 +223,15 @@ disabled rather than overwrite it.
   when checked options need expert mode, or when the delete
   confirmation is off without expert mode.
 
+## Unreadable settings
+
+If the settings file could not be read, cleaning and shredding pause
+even when an expert has turned off deletion confirmations. Cancel
+leaves the file alone. Reset settings moves it aside and restores
+defaults without starting a clean. Clean for now allows cleaning for
+this session and preserves the file for repair. Regular previews
+remain available.
+
 ## Interface language
 
 `File → Preferences… → Languages` chooses the language of the

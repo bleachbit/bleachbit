@@ -21,7 +21,9 @@ from urllib.parse import urlsplit
 
 import wx
 
+import bleachbit
 from bleachbit import IS_POSIX
+from bleachbit.GUIwx.Accessibility import set_accessible_name
 from bleachbit.Language import get_text as _
 from bleachbit.Options import options
 
@@ -62,6 +64,46 @@ def _cancel_label():
     # file chooser, folder choose, delete confirmation, and warning dialogs.
     # The underscore indicates the accelerator key.
     return gtk_mnemonic_to_wx(_("_Cancel"))
+
+
+class SettingsReadErrorDialog(wx.Dialog):
+    """Choose how to proceed when the keep list may be unavailable."""
+
+    def __init__(self, parent):
+        super().__init__(parent, title=_("Settings could not be read"),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        layout = wx.BoxSizer(wx.VERTICAL)
+        notice = wx.StaticText(self, label=_(
+            "Cleaning is paused. Files and folders on your keep list may "
+            "be deleted if you continue.\n\n"
+            "Reset settings renames the old settings file and restores "
+            "defaults without starting a clean.\n\n"
+            "Clean for now allows cleaning for this session only. Restart "
+            "BleachBit after repairing the settings file."))
+        notice.Wrap(self.FromDIP(480))
+        layout.Add(notice, 0, wx.ALL, 12)
+        details = wx.TextCtrl(
+            self, value=f'{bleachbit.options_file}\n{options.read_error}',
+            style=wx.TE_MULTILINE | wx.TE_READONLY)
+        set_accessible_name(details, _("Settings could not be read"))
+        details.SetMinSize(self.FromDIP((480, 80)))
+        layout.Add(details, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 12)
+        buttons = wx.BoxSizer(wx.HORIZONTAL)
+        buttons.AddStretchSpacer()
+        reset = wx.Button(self, wx.ID_RESET,
+                          gtk_mnemonic_to_wx(_("_Reset settings")))
+        reset.Bind(wx.EVT_BUTTON, lambda _evt: self.EndModal(wx.ID_RESET))
+        clean = wx.Button(
+            self, wx.ID_OK, gtk_mnemonic_to_wx(_("_Clean for now")))
+        cancel = wx.Button(self, wx.ID_CANCEL, _cancel_label())
+        cancel.SetDefault()
+        cancel.SetFocus()
+        self.SetEscapeId(wx.ID_CANCEL)
+        buttons.Add(reset)
+        buttons.Add(clean, 0, wx.LEFT, 8)
+        buttons.Add(cancel, 0, wx.LEFT, 8)
+        layout.Add(buttons, 0, wx.EXPAND | wx.ALL, 12)
+        self.SetSizerAndFit(layout)
 
 
 def delete_confirmation_dialog(parent, mention_preview):

@@ -25,7 +25,8 @@ from bleachbit.Options import options
 from bleachbit.SystemInformation import get_outdated_build_notice
 
 from bleachbit.GUIwx.Accessibility import NoticeBar, set_accessible_name
-from bleachbit.GUIwx.Dialogs import (delete_confirmation_dialog,
+from bleachbit.GUIwx.Dialogs import (SettingsReadErrorDialog,
+                                     delete_confirmation_dialog,
                                      gtk_mnemonic_to_wx as _gtk_mnemonic_to_wx,
                                      warning_confirm_dialog)
 from bleachbit.GUIwx.LoaderThread import LoaderThread
@@ -102,7 +103,8 @@ class _ShredDialog(wx.Dialog):
         question.Wrap(self.FromDIP(540))
         layout.Add(question, 0, wx.ALL, 12)
         summary = _("Files to be deleted: %d") % count
-        layout.Add(wx.StaticText(self, label=summary), 0, wx.LEFT | wx.RIGHT, 12)
+        layout.Add(wx.StaticText(self, label=summary),
+                   0, wx.LEFT | wx.RIGHT, 12)
         self.paths = _VirtualResultsList(
             self, lambda: rows, fields=('path', 'action'))
         set_accessible_name(self.paths, summary)
@@ -1224,11 +1226,46 @@ class MainFrame(wx.Frame):
     def _delete_confirmation_required():
         return options.get('delete_confirmation') or not options.get('expert_mode')
 
+    def _resolve_settings_read_error(self):
+        """Only Clean for now lets the current operation proceed."""
+        if not options.read_error:
+            return True
+        with SettingsReadErrorDialog(self) as dlg:
+            response = dlg.ShowModal()
+        if response == wx.ID_OK:
+            # Options still preserves the unreadable file on disk.
+            options.read_error = None
+            return True
+        if response != wx.ID_RESET:
+            return False
+        try:
+            backup = options.reset()
+        except OSError as exc:
+            self.show_infobar(_("Could not reset the settings: %s") % exc,
+                              wx.ICON_ERROR)
+            return False
+        if options.read_error:
+            self.show_infobar(
+                _("Could not read the settings file after the reset: %s")
+                % options.read_error, wx.ICON_ERROR)
+            return False
+        if backup:
+            message = _("Settings were reset to the default values. The previous "
+                        "settings file was renamed to:\n%s") % backup
+        else:
+            message = _("Settings were reset to the default values.")
+        self.show_infobar(message)
+        if not self._auto_exit:
+            self._reload_cleaners()
+        return False
+
     def _confirm_delete(self, mention_preview):
         """Ask before deleting; only expert mode can skip the question.
 
         Mirrors ``GuiWindow.GUI._confirm_delete``.
         """
+        if not self._resolve_settings_read_error():
+            return False
         if self._delete_confirmation_required():
             return delete_confirmation_dialog(self, mention_preview)
         return True
@@ -2053,6 +2090,14 @@ class MainFrame(wx.Frame):
             if self._auto_exit:
                 self.Close()
             return
+        # Resolve settings before registering a cleaner, even in expert mode.
+        if not self._resolve_settings_read_error():
+            if self._auto_exit:
+                self.Close()
+            return
+        # The modal dialog can dispatch other pending events.
+        if self._worker_thread is not None or self._loader_thread is not None:
+            return
         # Register a transient cleaner; the GTK UI uses the same hook.
         backends['_gui'] = Cleaner.create_simple_cleaner(paths)
         self._start_worker(
@@ -2074,7 +2119,8 @@ class MainFrame(wx.Frame):
                 with _ShredDialog(self, self._rows, worker.total_deleted) as dlg:
                     answer = dlg.ShowModal()
                     if dlg.confirm is not None:
-                        options.set('delete_confirmation', dlg.confirm.GetValue())
+                        options.set('delete_confirmation',
+                                    dlg.confirm.GetValue())
                     approved = answer == wx.ID_OK
         finally:
             if not approved:

@@ -467,6 +467,76 @@ class GUIwxTestCase(common.BleachbitTestCase):
         with self.assertRaises(AttributeError):
             getattr(proxy, 'not_forwarded')
 
+    def test_settings_read_error_cancel(self):
+        """Cancel blocks both clean and shred, even with confirmations off."""
+        frame = self.frame
+        module = self.MainFrameModule
+        for key, value in (('expert_mode', True), ('delete_confirmation', False)):
+            self.addCleanup(options.set, key, options.get(key))
+            options.set(key, value)
+        with mock.patch.object(options, 'read_error', 'bad file'), \
+                mock.patch.object(options, 'reset') as reset, \
+                mock.patch.object(module.SettingsReadErrorDialog, 'ShowModal',
+                                  return_value=wx.ID_CANCEL) as show, \
+                mock.patch.object(frame, '_start_worker') as start:
+            with module.SettingsReadErrorDialog(frame) as dlg:
+                self.assertEqual(wx.ID_CANCEL, dlg.GetEscapeId())
+                self.assertEqual(wx.ID_CANCEL, dlg.GetDefaultItem().GetId())
+            self.assertFalse(frame._confirm_delete(True))
+            frame.shred_paths([self.tempdir])
+            self.assertEqual(2, show.call_count)
+            self.assertEqual('bad file', options.read_error)
+            self.assertNotIn('_gui', module.backends)
+            start.assert_not_called()
+            reset.assert_not_called()
+
+    def test_settings_read_error_clean_for_now(self):
+        """Session consent still requires the normal confirmation."""
+        frame = self.frame
+        module = self.MainFrameModule
+        self.addCleanup(options.set, 'delete_confirmation',
+                        options.get('delete_confirmation'))
+        options.set('delete_confirmation', True)
+        with mock.patch.object(options, 'read_error', 'bad file'), \
+                mock.patch.object(module.SettingsReadErrorDialog, 'ShowModal',
+                                  return_value=wx.ID_OK) as show, \
+                mock.patch.object(module, 'delete_confirmation_dialog',
+                                  return_value=False) as confirm:
+            self.assertFalse(frame._confirm_delete(False))
+            self.assertIsNone(options.read_error)
+            self.assertFalse(frame._confirm_delete(True))
+            show.assert_called_once()
+            self.assertEqual(2, confirm.call_count)
+
+    def test_settings_read_error_reset(self):
+        """Reset reports the backup or failure and never starts a clean."""
+        frame = self.frame
+        module = self.MainFrameModule
+
+        def reset():
+            options.read_error = None
+            return 'bleachbit.ini.bad'
+
+        with mock.patch.object(options, 'read_error', 'bad file'), \
+                mock.patch.object(module.SettingsReadErrorDialog, 'ShowModal',
+                                  return_value=wx.ID_RESET), \
+                mock.patch.object(options, 'reset') as do_reset, \
+                mock.patch.object(frame, '_reload_cleaners') as reload_tree, \
+                mock.patch.object(frame, '_start_worker') as start:
+            do_reset.side_effect = OSError('rename failed')
+            self.assertFalse(frame._confirm_delete(True))
+            self.assertIn('rename failed', frame.infobar.get_message())
+            self.assertEqual('bad file', options.read_error)
+            do_reset.side_effect = None
+            self.assertFalse(frame._confirm_delete(True))
+            self.assertIn('bad file', frame.infobar.get_message())
+            reload_tree.assert_not_called()
+            do_reset.side_effect = reset
+            frame.shred_paths([self.tempdir])
+            self.assertIn('bleachbit.ini.bad', frame.infobar.get_message())
+            reload_tree.assert_called_once()
+            start.assert_not_called()
+
     def test_unreadable_settings_block_cleaning(self):
         """Refusing to clean leaves the action buttons usable."""
         frame = self.frame
@@ -776,7 +846,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
                         close.assert_called_once()
                         self.assertNotIn('_gui', module.backends)
                     else:
-                        start.assert_called_once_with(True, {'_gui': ['files']})
+                        start.assert_called_once_with(
+                            True, {'_gui': ['files']})
                         close.assert_not_called()
                         self.assertIn('_gui', module.backends)
                     self.assertTrue(os.path.isfile(path))
