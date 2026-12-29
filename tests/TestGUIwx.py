@@ -803,6 +803,22 @@ class GUIwxTestCase(common.BleachbitTestCase):
             frame._pending_shred_paths = saved_pending
             frame._cleaner_load_status = saved_status
 
+    def test_worker_summary_uses_worker_totals(self):
+        """Filters and pending batches must not change completion totals."""
+        frame = self.frame
+        translate = self.MainFrameModule._
+        worker = mock.Mock(is_aborted=False, total_deleted=17,
+                           total_special=3, total_errors=2)
+        with mock.patch.object(frame, 'Close'), \
+                mock.patch.object(frame.results, 'GetItemCount', return_value=0):
+            for delete, label in ((False, translate("Files to be deleted: %d")),
+                                  (True, translate("Files deleted: %d"))):
+                frame.worker_done(worker, delete)
+                summary = frame.status.GetLabel()
+                self.assertIn(label % 17, summary)
+                self.assertIn(translate("Special operations: %d") % 3, summary)
+                self.assertIn(translate("Errors: %d") % 2, summary)
+
     def test_worker_done_removes_gui_cleaner(self):
         """The transient shred cleaner does not leak after deleting."""
         from bleachbit.Cleaner import backends
@@ -812,7 +828,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
         backends['_gui'] = object()
         options.set('exit_done', False)
         try:
-            worker = mock.Mock(is_aborted=False)
+            worker = mock.Mock(is_aborted=False, total_deleted=1,
+                               total_special=0, total_errors=0)
             frame.worker_done(worker, True)
             self.assertNotIn('_gui', backends)
         finally:
@@ -1635,6 +1652,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
 
         class Worker:
             is_aborted = False
+            total_deleted = total_special = total_errors = 0
 
         try:
             options.set('exit_done', True)

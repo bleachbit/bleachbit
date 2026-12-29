@@ -1663,13 +1663,15 @@ class MainFrame(wx.Frame):
             done_msg = _('Aborted.')
         else:
             done_msg = _('Done.')
-        # Append summary to status bar.
-        n_rows = self.results.GetItemCount()
-        if really_delete:
-            summary = _('%s\u2003Deleted %d items.') % (done_msg, n_rows)
-        else:
-            summary = _('%s\u2003%d items in preview.') % (done_msg, n_rows)
-        self.status.SetLabel(summary)
+        # Results may be filtered and the final batch has not painted yet.
+        files = (_("Files deleted: %d") if really_delete
+                 else _("Files to be deleted: %d"))
+        summary = [done_msg, files % worker.total_deleted]
+        if worker.total_special:
+            summary.append(_("Special operations: %d") % worker.total_special)
+        if worker.total_errors:
+            summary.append(_("Errors: %d") % worker.total_errors)
+        self.status.SetLabel('\u2003'.join(summary))
         self.SetStatusText(done_msg)
         if really_delete and options.get('exit_done'):
             # "Exit after cleaning" in Preferences, as in
