@@ -307,6 +307,14 @@ the default. A failed, aborted, or empty preview never starts deletion.
 Only expert mode can turn off the preview and confirmation with
 `delete_confirmation`.
 
+## Interrupted disk wipes
+
+After the initial cleaner load, wx scans the configured drives in the
+background for files left by an interrupted wipe. The scan skips
+command-line shreds and automatic exits. If the window is idle when
+the scan finds a match, BleachBit offers to preview it. Deleting these
+files always requires a separate confirmation, including in expert mode.
+
 ## Aborting a long-running operation
 
 The **Abort** toolbar button sets `Worker.is_aborted = True`.  The

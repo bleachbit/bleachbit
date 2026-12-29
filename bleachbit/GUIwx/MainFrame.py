@@ -11,6 +11,7 @@ Main window for the experimental wxPython GUI (MVP).
 import logging
 import os
 import sys
+import threading
 
 import wx
 import wx.dataview as dv
@@ -23,6 +24,7 @@ from bleachbit.Language import get_text as _
 from bleachbit.Log import GtkLoggerHandler
 from bleachbit.Options import options
 from bleachbit.SystemInformation import get_outdated_build_notice
+from bleachbit.Wipe import detect_orphaned_wipe_files
 
 from bleachbit.GUIwx.Accessibility import NoticeBar, set_accessible_name
 from bleachbit.GUIwx.Dialogs import (SettingsReadErrorDialog,
@@ -114,9 +116,10 @@ class _ShredDialog(wx.Dialog):
         self.paths.SetItemCount(len(rows))
         layout.Add(self.paths, 1, wx.EXPAND | wx.ALL, 12)
         self.confirm = None
-        if options.get('expert_mode'):
+        # A recovery preview is mandatory even when confirmations are off.
+        if options.get('expert_mode') and options.get('delete_confirmation'):
             self.confirm = wx.CheckBox(self, label=_("Confirm before delete"))
-            self.confirm.SetValue(options.get('delete_confirmation'))
+            self.confirm.SetValue(True)
             layout.Add(self.confirm, 0, wx.LEFT | wx.RIGHT, 12)
         buttons = self.CreateButtonSizer(wx.OK | wx.CANCEL)
         self.FindWindow(wx.ID_OK).SetLabel(_gtk_mnemonic_to_wx(_("_Delete")))
@@ -836,8 +839,51 @@ class MainFrame(wx.Frame):
         if not self._startup_notices_done:
             self._startup_notices_done = True
             self._log_expert_mode_notices()
+            if not self._auto_exit and not self._pending_shred_paths:
+                self._check_orphaned_wipe_files()
         self._set_cleaner_load_status(None)
         self._start_pending_shred()
+
+    def _check_orphaned_wipe_files(self):
+        """Scan once off the UI thread because a drive may be asleep."""
+        # Options.get_list() is not locked. Read it on the UI thread.
+        drives = options.get_list('shred_drives')
+
+        def scan():
+            try:
+                paths = detect_orphaned_wipe_files(drives)
+            except Exception:  # pylint: disable=broad-except
+                logger.exception('Error detecting orphaned wipe files')
+                return
+            if paths and wx.GetApp() is not None:
+                wx.CallAfter(self._prompt_orphaned_wipe_files, paths)
+
+        thread = threading.Thread(target=scan, name='BleachBitWipeScan',
+                                  daemon=True)
+        thread.start()
+        return thread
+
+    def _prompt_orphaned_wipe_files(self, paths):
+        """Offer a preview without interrupting another operation or dialog."""
+        if not self or self.IsBeingDeleted() or self._log_handler is None:
+            return
+        if self._worker_thread is not None or self._loader_thread is not None:
+            return
+        if any(isinstance(window, wx.Dialog) and window.IsModal()
+               for window in wx.GetTopLevelWindows()):
+            return
+        message = _("BleachBit detected leftover files from an interrupted "
+                    "disk wipe operation. Would you like to preview them with an option to delete them?")
+        with wx.MessageDialog(self, message, _("Confirm"),
+                              wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT
+                              | wx.ICON_QUESTION) as dlg:
+            dlg.SetOKCancelLabels(
+                _("Preview"), _gtk_mnemonic_to_wx(_("_Cancel")))
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+        # These targets were discovered automatically. Consent to preview
+        # never authorizes deletion, even if expert mode skips confirmations.
+        self.shred_paths(paths, force_preview=True)
 
     def _start_pending_shred(self):
         """Start a command-line shred deferred during registration."""
@@ -2072,7 +2118,7 @@ class MainFrame(wx.Frame):
         if paths:
             self.shred_paths(paths)
 
-    def shred_paths(self, paths):
+    def shred_paths(self, paths, *, force_preview=False):
         if not paths:
             if self._auto_exit:
                 self.Close()
@@ -2101,7 +2147,8 @@ class MainFrame(wx.Frame):
         # Register a transient cleaner; the GTK UI uses the same hook.
         backends['_gui'] = Cleaner.create_simple_cleaner(paths)
         self._start_worker(
-            really_delete=not self._delete_confirmation_required(),
+            really_delete=not (
+                force_preview or self._delete_confirmation_required()),
             operations={'_gui': ['files']})
 
     def _review_shred(self, worker):

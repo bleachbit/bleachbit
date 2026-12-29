@@ -58,6 +58,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
             cls.PreferencesModule = PreferencesModule
             cls.WorkerThreadModule = WorkerThreadModule
             cls.BleachBitWxApp = BleachBitWxApp
+            # Keep the startup wipe scan inside the test sandbox.
+            options.set_list('shred_drives', [cls.tempdir])
             cls.app = wx.GetApp() or BleachBitWxApp(False)
             cls.frame = cls.app.GetTopWindow()
             if cls.frame is not None:
@@ -900,6 +902,70 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 backends.pop('_gui', None)
             else:
                 backends['_gui'] = saved_gui
+
+    def test_wipe_scan_only_on_normal_startup(self):
+        """Skip reloads, automatic exits, and command-line shreds."""
+        frame = self.frame
+        with mock.patch.object(frame, '_populate_tree'), \
+                mock.patch.object(frame, '_start_pending_shred'), \
+                mock.patch.object(frame, '_log_expert_mode_notices'), \
+                mock.patch.object(frame, '_hidden_cleaners', set()), \
+                mock.patch.object(frame, '_check_orphaned_wipe_files') as scan:
+            for auto_exit, paths in ((True, None), (False, ['path']), (False, None)):
+                scan.reset_mock()
+                with mock.patch.object(frame, '_auto_exit', auto_exit), \
+                        mock.patch.object(frame, '_pending_shred_paths', paths), \
+                        mock.patch.object(frame, '_startup_notices_done', False):
+                    frame._on_loader_done()
+                    frame._on_loader_done()
+                    if auto_exit or paths:
+                        scan.assert_not_called()
+                    else:
+                        scan.assert_called_once()
+
+    def test_wipe_scan_offers_preview(self):
+        """Scan a test drive and dispatch matching paths on the UI thread."""
+        frame = self.frame
+        folder = self.mkdir('interrupted-wipe')
+        path = self.write_file(os.path.join(folder, 'empty_' + 'a' * 105),
+                               b'\0' * 4096)
+        with mock.patch.object(options, 'get_list', return_value=[folder]), \
+                mock.patch.object(frame, '_prompt_orphaned_wipe_files') as prompt:
+            thread = frame._check_orphaned_wipe_files()
+            thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
+            prompt.assert_not_called()
+            self.app.ProcessPendingEvents()
+            prompt.assert_called_once_with([path])
+        self.assertTrue(os.path.isfile(path))
+
+    def test_wipe_prompt_requires_consent(self):
+        """Accepting a preview never skips the second confirmation."""
+        frame = self.frame
+        module = self.MainFrameModule
+        paths = [self.write_file('wipe-preview', b'test')]
+        for key, value in (('expert_mode', True), ('delete_confirmation', False)):
+            self.addCleanup(options.set, key, options.get(key))
+            options.set(key, value)
+        self.addCleanup(module.backends.pop, '_gui', None)
+        with mock.patch.object(wx.MessageDialog, 'ShowModal',
+                               return_value=wx.ID_CANCEL) as show, \
+                mock.patch.object(frame, '_start_worker') as start:
+            for attr in ('_loader_thread', '_worker_thread'):
+                with mock.patch.object(frame, attr, object()):
+                    frame._prompt_orphaned_wipe_files(paths)
+            with mock.patch.object(frame, '_log_handler', None):
+                frame._prompt_orphaned_wipe_files(paths)
+            show.assert_not_called()
+            frame._prompt_orphaned_wipe_files(paths)
+            show.assert_called_once()
+            start.assert_not_called()
+            show.return_value = wx.ID_OK
+            frame._prompt_orphaned_wipe_files(paths)
+            start.assert_called_once_with(
+                really_delete=False, operations={'_gui': ['files']})
+            with module._ShredDialog(frame, [], 0) as dlg:
+                self.assertIsNone(dlg.confirm)
 
     def test_startup_shred_runs_after_loader(self):
         """A command-line shred is deferred until registration finishes."""
