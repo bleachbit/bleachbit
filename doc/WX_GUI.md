@@ -291,8 +291,11 @@ Cleaner.backends['_gui'] = Cleaner.create_simple_cleaner(paths)
 self._start_worker(really_delete=True, operations={'_gui': ['files']})
 ```
 
-As before cleaning, a confirmation dialog is shown before shredding
-(`MainFrame._confirm_delete`); only expert mode can turn it off with
+When confirmation is enabled, wx first runs a preview on the worker
+thread. A resizable dialog shows the full list of paths and actions,
+including folder contents, even when Results are filtered. Cancel is
+the default. A failed, aborted, or empty preview never starts deletion.
+Only expert mode can turn off the preview and confirmation with
 `delete_confirmation`.
 
 ## Aborting a long-running operation

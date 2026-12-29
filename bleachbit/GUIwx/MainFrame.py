@@ -24,7 +24,7 @@ from bleachbit.Log import GtkLoggerHandler
 from bleachbit.Options import options
 from bleachbit.SystemInformation import get_outdated_build_notice
 
-from bleachbit.GUIwx.Accessibility import NoticeBar
+from bleachbit.GUIwx.Accessibility import NoticeBar, set_accessible_name
 from bleachbit.GUIwx.Dialogs import (delete_confirmation_dialog,
                                      gtk_mnemonic_to_wx as _gtk_mnemonic_to_wx,
                                      warning_confirm_dialog)
@@ -70,12 +70,13 @@ class _VirtualResultsList(wx.ListCtrl):
     the wx main thread for many seconds.
     """
 
-    def __init__(self, parent, rows_getter):
+    def __init__(self, parent, rows_getter, fields=_ROW_FIELDS):
         super().__init__(
             parent,
             style=wx.LC_REPORT | wx.LC_VIRTUAL | wx.BORDER_SUNKEN,
         )
         self._rows_getter = rows_getter
+        self._fields = fields
 
     # ``OnGetItemText`` is called by wx for every cell it needs to
     # paint.  Keep it trivial.
@@ -84,8 +85,45 @@ class _VirtualResultsList(wx.ListCtrl):
         if not 0 <= item < len(rows):
             return ''
         row = rows[item]
-        field = _ROW_FIELDS[column]
+        field = self._fields[column]
         return row[field]
+
+
+class _ShredDialog(wx.Dialog):
+    """Review the complete preview, independent of the Results filter."""
+
+    def __init__(self, parent, rows, count):
+        super().__init__(parent, title=_("Delete confirmation"),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        layout = wx.BoxSizer(wx.VERTICAL)
+        question = wx.StaticText(
+            self, label=_("Permanently delete these files? Folder contents "
+                          "may change after the preview."))
+        question.Wrap(self.FromDIP(540))
+        layout.Add(question, 0, wx.ALL, 12)
+        summary = _("Files to be deleted: %d") % count
+        layout.Add(wx.StaticText(self, label=summary), 0, wx.LEFT | wx.RIGHT, 12)
+        self.paths = _VirtualResultsList(
+            self, lambda: rows, fields=('path', 'action'))
+        set_accessible_name(self.paths, summary)
+        self.paths.InsertColumn(0, _('Path'), width=self.FromDIP(440))
+        self.paths.InsertColumn(1, _('Action'), width=self.FromDIP(100))
+        self.paths.SetMinSize(self.FromDIP((560, 180)))
+        self.paths.SetItemCount(len(rows))
+        layout.Add(self.paths, 1, wx.EXPAND | wx.ALL, 12)
+        self.confirm = None
+        if options.get('expert_mode'):
+            self.confirm = wx.CheckBox(self, label=_("Confirm before delete"))
+            self.confirm.SetValue(options.get('delete_confirmation'))
+            layout.Add(self.confirm, 0, wx.LEFT | wx.RIGHT, 12)
+        buttons = self.CreateButtonSizer(wx.OK | wx.CANCEL)
+        self.FindWindow(wx.ID_OK).SetLabel(_gtk_mnemonic_to_wx(_("_Delete")))
+        cancel = self.FindWindow(wx.ID_CANCEL)
+        cancel.SetDefault()
+        cancel.SetFocus()
+        self.SetEscapeId(wx.ID_CANCEL)
+        layout.Add(buttons, 0, wx.EXPAND | wx.ALL, 12)
+        self.SetSizerAndFit(layout)
 
 
 class _SystemInformationDialog(wx.Dialog):
@@ -1182,12 +1220,16 @@ class MainFrame(wx.Frame):
             return
         self._start_worker(really_delete=True, operations=operations)
 
+    @staticmethod
+    def _delete_confirmation_required():
+        return options.get('delete_confirmation') or not options.get('expert_mode')
+
     def _confirm_delete(self, mention_preview):
         """Ask before deleting; only expert mode can skip the question.
 
         Mirrors ``GuiWindow.GUI._confirm_delete``.
         """
-        if options.get('delete_confirmation') or not options.get('expert_mode'):
+        if self._delete_confirmation_required():
             return delete_confirmation_dialog(self, mention_preview)
         return True
 
@@ -1497,8 +1539,7 @@ class MainFrame(wx.Frame):
 
     def _clear_results(self):
         self._rows = []
-        self._visible = self._rows
-        self.results.SetItemCount(0)
+        self._refresh_results()
 
     # ------------------------------------------------------------------
     # Worker UI callbacks (invoked on main thread via WxUIProxy)
@@ -1639,10 +1680,9 @@ class MainFrame(wx.Frame):
         display = '%s  \u2014  %s' % (base, human)
         self._tree_model.set_display(op, opid, display)
 
-    def _finish_worker(self, really_delete):
+    def _finish_worker(self):
         self._worker_thread = None
-        if really_delete:
-            backends.pop('_gui', None)
+        backends.pop('_gui', None)
         if self._loader_thread is None:
             # Otherwise _on_loader_done enables them.
             self.btn_preview.Enable()
@@ -1650,14 +1690,13 @@ class MainFrame(wx.Frame):
         self.btn_abort.Disable()
 
     def worker_failed(self, message):
-        self._finish_worker(self._current_really_delete)
+        self._finish_worker()
         self.gauge.SetValue(0)
         self.status.SetLabel(message)
         if self._auto_exit:
             self.Close()
 
     def worker_done(self, worker, really_delete):
-        self._finish_worker(really_delete)
         self.gauge.SetValue(100)
         if worker.is_aborted:
             done_msg = _('Aborted.')
@@ -1673,6 +1712,13 @@ class MainFrame(wx.Frame):
             summary.append(_("Errors: %d") % worker.total_errors)
         self.status.SetLabel('\u2003'.join(summary))
         self.SetStatusText(done_msg)
+        if not really_delete and '_gui' in worker.operations:
+            # Keep the worker slot and temporary cleaner until the user
+            # decides. Open the dialog after end_batch has thawed the log.
+            self.btn_abort.Disable()
+            wx.CallAfter(self._review_shred, worker)
+            return
+        self._finish_worker()
         if really_delete and options.get('exit_done'):
             # "Exit after cleaning" in Preferences, as in
             # GuiWindow.GUI.worker_done.
@@ -2007,14 +2053,37 @@ class MainFrame(wx.Frame):
             if self._auto_exit:
                 self.Close()
             return
-        if not self._confirm_delete(False):
-            if self._auto_exit:
-                self.Close()
-            return
         # Register a transient cleaner; the GTK UI uses the same hook.
         backends['_gui'] = Cleaner.create_simple_cleaner(paths)
         self._start_worker(
-            really_delete=True, operations={'_gui': ['files']})
+            really_delete=not self._delete_confirmation_required(),
+            operations={'_gui': ['files']})
+
+    def _review_shred(self, worker):
+        """Only a successful preview can lead to a confirmed shred."""
+        if not self or self.IsBeingDeleted():
+            return
+        approved = False
+        try:
+            if worker.total_errors or (self._worker_thread is not None
+                                       and self._worker_thread.ui_errors):
+                self.show_infobar(
+                    _("Could not preview all files. See the log for details."),
+                    wx.ICON_ERROR)
+            elif not worker.is_aborted and worker.total_deleted and self._rows:
+                with _ShredDialog(self, self._rows, worker.total_deleted) as dlg:
+                    answer = dlg.ShowModal()
+                    if dlg.confirm is not None:
+                        options.set('delete_confirmation', dlg.confirm.GetValue())
+                    approved = answer == wx.ID_OK
+        finally:
+            if not approved:
+                self._finish_worker()
+                if self._auto_exit:
+                    self.Close()
+        if approved:
+            self._worker_thread = None
+            self._start_worker(True, worker.operations)
 
     # ------------------------------------------------------------------
     # Preferences

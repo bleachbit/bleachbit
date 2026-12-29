@@ -737,6 +737,71 @@ class GUIwxTestCase(common.BleachbitTestCase):
         # After loading, the option can be checked again.
         self.assertTrue(frame._allow_enable(BROWSER1_ID, 'cookies'))
 
+    def test_shred_preview(self):
+        """Review folder contents even when Results are filtered out."""
+        frame = self.frame
+        module = self.MainFrameModule
+        folder = self.mkdir('shred-preview')
+        path = self.write_file(os.path.join(folder, 'example.txt'), b'test')
+        self.addCleanup(options.set, 'delete_confirmation',
+                        options.get('delete_confirmation'))
+        options.set('delete_confirmation', True)
+
+        def review(dlg):
+            shown.append((dlg.GetEscapeId(), dlg.GetDefaultItem().GetId(),
+                          {dlg.paths.GetItemText(i)
+                           for i in range(dlg.paths.GetItemCount())}))
+            return answer
+
+        for answer in (wx.ID_CANCEL, wx.ID_OK):
+            shown = []
+            with self.subTest(answer=answer), \
+                    mock.patch.object(module._ShredDialog, 'ShowModal', review), \
+                    mock.patch.object(frame, '_auto_exit', True), \
+                    mock.patch.object(frame, 'Close') as close:
+                frame._errors_only = True
+                try:
+                    frame.shred_paths([folder])
+                    thread = frame._worker_thread
+                    self.assertFalse(thread.worker.really_delete)
+                    thread.join(timeout=5)
+                    with mock.patch.object(frame, '_start_worker') as start:
+                        self.app.ProcessPendingEvents()
+                        self.app.ProcessPendingEvents()
+                    self.assertEqual([], thread.ui_errors)
+                    self.assertEqual(
+                        [(wx.ID_CANCEL, wx.ID_CANCEL, {path, folder})], shown)
+                    if answer == wx.ID_CANCEL:
+                        start.assert_not_called()
+                        close.assert_called_once()
+                        self.assertNotIn('_gui', module.backends)
+                    else:
+                        start.assert_called_once_with(True, {'_gui': ['files']})
+                        close.assert_not_called()
+                        self.assertIn('_gui', module.backends)
+                    self.assertTrue(os.path.isfile(path))
+                    self.assertEqual(0, frame.results.GetItemCount())
+                finally:
+                    frame._errors_only = False
+                    frame._refresh_results()
+                    frame._finish_worker()
+
+    def test_shred_incomplete_preview(self):
+        """Never ask to delete after abort, error, or an empty preview."""
+        frame = self.frame
+        module = self.MainFrameModule
+        with mock.patch.object(module, '_ShredDialog') as dialog, \
+                mock.patch.object(frame, '_start_worker') as start, \
+                mock.patch.object(frame, '_rows', [{'path': 'example'}]):
+            for aborted, errors, count in ((True, 0, 1), (False, 1, 1),
+                                           (False, 0, 0)):
+                module.backends['_gui'] = object()
+                frame._review_shred(mock.Mock(
+                    is_aborted=aborted, total_errors=errors, total_deleted=count))
+                self.assertNotIn('_gui', module.backends)
+            dialog.assert_not_called()
+            start.assert_not_called()
+
     def test_shred_paths_waits_for_loader(self):
         """A user-initiated shred cannot start during registration."""
         from bleachbit.Cleaner import backends
@@ -807,7 +872,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
         """Filters and pending batches must not change completion totals."""
         frame = self.frame
         translate = self.MainFrameModule._
-        worker = mock.Mock(is_aborted=False, total_deleted=17,
+        worker = mock.Mock(is_aborted=False, operations={}, total_deleted=17,
                            total_special=3, total_errors=2)
         with mock.patch.object(frame, 'Close'), \
                 mock.patch.object(frame.results, 'GetItemCount', return_value=0):
@@ -1585,7 +1650,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
                     frame, True, {BROWSER1_ID: ['cookies']})
                 worker.return_value.start.assert_called_once()
             finally:
-                frame._finish_worker(True)
+                frame._finish_worker()
 
     def test_delete_confirmation_needs_expert_mode(self):
         """Only expert mode can skip the delete confirmation."""
@@ -1608,13 +1673,11 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertEqual(asks, dialog.called)
                 self.assertEqual(not asks, result)
 
-                # Shredding files or folders asks in the same cases.
-                with mock.patch.object(module, 'delete_confirmation_dialog',
-                                       return_value=False) as dialog, \
-                        mock.patch.object(frame, '_start_worker') as start:
+                # Shredding starts with a preview when confirmation is on.
+                with mock.patch.object(frame, '_start_worker') as start:
                     frame.shred_paths([self.tempdir])
-                self.assertEqual(asks, dialog.called)
-                self.assertEqual(not asks, start.called)
+                start.assert_called_once_with(
+                    really_delete=not asks, operations={'_gui': ['files']})
         finally:
             for key, value in saved.items():
                 options.set(key, value)
@@ -1652,6 +1715,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
 
         class Worker:
             is_aborted = False
+            operations = {}
             total_deleted = total_special = total_errors = 0
 
         try:
