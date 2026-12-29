@@ -19,7 +19,7 @@ import wx.dataview as dv
 from bleachbit import APP_NAME, APP_VERSION, Cleaner, FileUtilities
 from bleachbit.Cleaner import backends
 from bleachbit.Constant import REQUIRES_EXPERT_MODE
-from bleachbit.General import run_external_nowait
+from bleachbit.General import run_external_nowait, sanitize_surrogates
 from bleachbit.Language import get_text as _
 from bleachbit.Log import GtkLoggerHandler
 from bleachbit.Options import options
@@ -33,7 +33,7 @@ from bleachbit.GUIwx.Dialogs import (SettingsReadErrorDialog,
 from bleachbit.GUIwx.LoaderThread import LoaderThread
 from bleachbit.GUIwx.Overview import Overview
 from bleachbit.GUIwx.PreferencesDialog import PreferencesDialog
-from bleachbit.GUIwx.Results import FileSearch, filter_rows
+from bleachbit.GUIwx.Results import FileSearch, display_path, filter_rows
 from bleachbit.GUIwx.WorkerThread import WorkerThread
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,8 @@ class _VirtualResultsList(wx.ListCtrl):
             return ''
         row = rows[item]
         field = self._fields[column]
+        if field == 'path':
+            return display_path(row.path)
         if field in ('cleaner_name', 'option_name'):
             return getattr(row.source, field)
         return getattr(row, field)
@@ -2055,7 +2057,7 @@ class MainFrame(wx.Frame):
             lines.append(('[!] ' + msg) if tag == 'error' else msg)
             self._log_display_count += 1
         if lines:
-            self.log.AppendText(''.join(lines))
+            self.log.AppendText(sanitize_surrogates(''.join(lines)))
 
     def _receive_results(self):
         """Take ownership after the worker has stopped appending rows."""
@@ -2205,7 +2207,7 @@ class MainFrame(wx.Frame):
         index = self.results.GetFirstSelected()
         path = self._visible[index].path if 0 <= index < len(
             self._visible) else ''
-        self.selected_path.ChangeValue(path)
+        self.selected_path.ChangeValue(display_path(path))
         self.btn_copy.Enable(bool(path))
         self.btn_keep.Enable(bool(path) and os.path.isabs(path))
         evt.Skip()
@@ -2317,7 +2319,7 @@ class MainFrame(wx.Frame):
             return
         try:
             wx.TheClipboard.SetData(
-                wx.TextDataObject('\n'.join(paths)))
+                wx.TextDataObject('\n'.join(display_path(p) for p in paths)))
         finally:
             wx.TheClipboard.Close()
         self.SetStatusText(

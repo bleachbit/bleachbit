@@ -43,10 +43,10 @@ from bleachbit.Constant import (EMPTY_SPACE_WARNING, REQUIRES_EXPERT_MODE,
 from bleachbit.Cookie import (COOKIE_KEEP_LIST_FILENAME, list_unique_cookies,
                               load_keep_list)
 from bleachbit.FileUtilities import is_privileged
-from bleachbit.General import sanitize_surrogates
 from bleachbit.GUIwx.Accessibility import (NoticeBar, set_accessible_description,
                                            set_accessible_name, set_tooltip)
 from bleachbit.GUIwx.Dialogs import open_url, warning_confirm_dialog
+from bleachbit.GUIwx.Results import display_path
 from bleachbit.Language import (find_supported_language_code,
                                 get_active_language_code,
                                 get_supported_language_code_name_dict,
@@ -845,7 +845,7 @@ class _LocationsPanel(wx.Panel):
             # TRANSLATORS: Noun used as a column header in the preferences dialog.
             type_str = _('File') if path_type == 'file' else _('Folder')
             idx = self._list.InsertItem(self._list.GetItemCount(), type_str)
-            self._list.SetItem(idx, 1, sanitize_surrogates(path))
+            self._list.SetItem(idx, 1, display_path(path))
 
     def _path_already_listed(self, pathname):
         """Show an error and return True if pathname is in either list."""
@@ -909,7 +909,7 @@ class _LocationsPanel(wx.Panel):
         _mark_preview_changed(self)
         self._reload_list()
         # TRANSLATORS: %s is a file or folder path that was just added
-        self._notify(_('Added: %s') % sanitize_surrogates(pathname))
+        self._notify(_('Added: %s') % display_path(pathname))
 
     def _on_add_file(self, _evt):
         with wx.FileDialog(
@@ -938,7 +938,7 @@ class _LocationsPanel(wx.Panel):
         _mark_preview_changed(self)
         self._reload_list()
         # TRANSLATORS: %s is a file or folder path that was just removed
-        self._notify(_('Removed: %s') % sanitize_surrogates(path))
+        self._notify(_('Removed: %s') % display_path(path))
 
 
 class _DrivesPanel(wx.Panel):

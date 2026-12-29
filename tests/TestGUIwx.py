@@ -289,6 +289,35 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertEqual([5, 10, 20], [r.size for r in frame._rows])
         self.assertEqual([], frame._selected_paths())
 
+    @common.skipUnlessLinux
+    def test_file_list_displays_nonprintable_paths(self):
+        """Keep a Linux path byte-for-byte while showing one readable row."""
+        from bleachbit.GUIwx.Results import Results
+        frame = self.frame
+        self.addCleanup(options.set_whitelist_paths,
+                        options.get_whitelist_paths())
+        self.addCleanup(frame._clear_results)
+        self.addCleanup(setattr, frame, '_filter_text', frame._filter_text)
+        raw = os.fsdecode(b'line\nbreak-\x80')
+        path = self.write_file(os.path.join(self.tempdir, raw), b'test')
+        data = Results()
+        data.append('system.tmp', 'Delete', 4, path)
+        frame._rows = data.rows
+        frame._filter_text = ''
+        frame._refresh_results()
+        shown = frame.results.GetItemText(0)
+        self.assertEqual(repr(path), shown)
+        self.assertTrue(shown.isprintable())
+        frame._filter_text = shown.lower()
+        frame._refresh_results()
+        self.assertEqual(1, frame.results.GetItemCount())
+        frame.results.Select(0)
+        frame._on_file_selection(mock.Mock())
+        self.assertEqual(shown, frame.selected_path.GetValue())
+        self.assertEqual([path], frame._selected_paths())
+        frame._on_keep_selected(None)
+        self.assertIn(('file', path), options.get_whitelist_paths())
+
     def test_file_search_ignores_stale_replies(self):
         """A previous filter cannot replace the view after a newer request."""
         from bleachbit.GUIwx.Results import Results

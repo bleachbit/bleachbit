@@ -36,6 +36,15 @@ class ResultRow(NamedTuple):
         return bytes_to_human(self.size) if self.size is not None else '?'
 
 
+def display_path(path):
+    """Keep one entry per line, even for filenames with undecodable bytes.
+
+    The quoted form distinguishes a line break from a literal backslash
+    and n. Never pass that representation back to the filesystem.
+    """
+    return path if path.isprintable() else repr(str(path))
+
+
 def filter_rows(rows, needle, cancelled=None):
     """Search each path, reusing matches shared by consecutive actions."""
     previous = None
@@ -50,7 +59,9 @@ def filter_rows(rows, needle, cancelled=None):
                       or needle in row.source.option_name.lower()
                       or needle in row.action.lower())
             previous = row
-        if common or needle in row.path.lower():
+        if (common or needle in row.path.lower()
+                or ('\\' in needle and not row.path.isprintable()
+                    and needle in display_path(row.path).lower())):
             matches.append(row)
     return matches
 

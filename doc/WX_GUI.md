@@ -101,7 +101,9 @@ include previously checked options hidden by a tree search.
   A row represents an action. For example, a path on the keep list may
   appear as *Skip* and contributes zero to the deletion count. Copy and
   keep-list actions are available as buttons and in the context menu.
-  - *Copy path* — join selected paths with newlines on the clipboard.
+  - *Copy path* copies one path per line. Names with control characters
+    or undecodable bytes are quoted and escaped in the list and on the
+    clipboard. File actions and the keep list use the original path.
   - *Open file location* — open the containing folder in the
     platform file manager (Explorer selects the file on Windows,
     Finder reveals it on macOS, `xdg-open` on Linux).
