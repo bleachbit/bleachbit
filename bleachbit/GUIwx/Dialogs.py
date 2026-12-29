@@ -106,24 +106,18 @@ class SettingsReadErrorDialog(wx.Dialog):
         self.SetSizerAndFit(layout)
 
 
-def delete_confirmation_dialog(parent, mention_preview):
+def delete_confirmation_dialog(parent, mention_preview, *, scope='',
+                               consequences=''):
     """Return whether it is OK to delete files.
 
     Like ``GuiBasic.delete_confirmation_dialog``: in expert mode the
     dialog has a *Confirm before delete* checkbox, which is saved to
     the ``delete_confirmation`` option whatever the answer.
     """
-    if mention_preview:
-        # TRANSLATORS: This message appears in a dialog window when the user
-        # asks the user to confirm deleting files when a preview was run.
-        question_text = _("Are you sure you want to permanently delete files "
-                          "according to the selected operations?  The actual files that will be "
-                          "deleted may have changed since you ran the preview.")
-    else:
-        # TRANSLATORS: This message appears in a dialog window when the user
-        # asks the user to confirm deleting files when no preview was run.
-        question_text = _("Are you sure you want to permanently delete "
-                          "these files?")
+    # Keep the question short enough for small screens. The actual scope
+    # and any consequences follow in the native extended message.
+    question_text = _("Are you sure you want to permanently delete "
+                      "these files?")
     # OK/Cancel (relabelled) rather than Yes/No, so Escape cancels.
     # Cancel is the default button, like the GTK dialog.
     dlg = wx.RichMessageDialog(
@@ -131,6 +125,20 @@ def delete_confirmation_dialog(parent, mention_preview):
         # TRANSLATORS: Title of the delete confirmation dialog.
         _("Delete confirmation"),
         wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_WARNING)
+    if scope or mention_preview or consequences:
+        message = scope
+        if mention_preview:
+            message = '\n'.join(s for s in (
+                scope, _('Files may have changed since the preview.')) if s)
+        if consequences:
+            if len(consequences) > 450 or consequences.count('\n') > 6:
+                # Keep Cancel reachable even for a very large selection.
+                message += '\n\n' + \
+                    _('Review the warnings in Details before deleting.')
+                dlg.ShowDetailedText(consequences)
+            else:
+                message += '\n\n' + consequences
+        dlg.SetExtendedMessage(message)
     dlg.SetOKCancelLabels(
         # TRANSLATORS: Label for the Delete button in the file choose dialog
         # and delete confirmation dialog.

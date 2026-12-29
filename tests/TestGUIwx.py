@@ -339,7 +339,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertEqual({BROWSER1_ID: ['cookies']}, frame._selection)
             frame.tree_search.SetValue('other')
             self.assertIn(module._('Hidden by search: %d') % 1,
-                          frame._selection_text())
+                          frame._selection_text(frame._selection))
             self.assertEqual(
                 {BROWSER1_ID: ['cookies']}, frame._collect_operations())
 
@@ -1834,18 +1834,138 @@ class GUIwxTestCase(common.BleachbitTestCase):
             with mock.patch.object(module.wx, 'CallAfter') as call_after:
                 self.assertFalse(frame._allow_enable(BROWSER1_ID, 'cache'))
             call_after.assert_called_once()
-            with mock.patch.object(module, 'warning_confirm_dialog',
-                                   return_value=(True, True)) as confirm:
-                frame._confirm_pending_warnings()
-            self.assertEqual('Fauxfox - Cache', confirm.call_args.args[1])
+            frame._confirm_pending_warnings()
+            self.assertIn('Fauxfox - Cache', frame.overview.readable_text())
+            self.assertIn('Risky', frame.overview.readable_text())
+            self.assertFalse(options.get_tree(BROWSER1_ID, 'cache'))
+            frame.overview.remember.SetValue(True)
+            frame._answer_warning(True)
             self.assertTrue(options.get_tree(BROWSER1_ID, 'cache'))
-            # The remembered choice skips the dialog next time.
+            # The remembered choice skips the inline review next time.
             self.assertTrue(frame._allow_enable(BROWSER1_ID, 'cache'))
         finally:
             frame._pending_warnings = []
             frame._confirming_warnings = False
             options.clear_warning_preferences()
             options.set('expert_mode', saved_expert)
+
+    def test_inline_warning_consent_and_cancellation(self):
+        """Bulk review never enables an option through focus or dismissal."""
+        from bleachbit.Cleaner import Cleaner, backends
+        frame = self.frame
+        module = self.MainFrameModule
+        cleaner = Cleaner(BROWSER1_ID, 'Fauxfox', 'A browser')
+        cleaner.add_option('cache', 'Cache', 'Temporary files')
+        cleaner.add_option('cookies', 'Cookies', 'Website data')
+        cleaner.warnings = {'cache': 'First warning',
+                            'cookies': 'Second warning'}
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(options.set, 'expert_mode', options.get('expert_mode'))
+        self.addCleanup(options.clear_warning_preferences)
+        options.clear_warning_preferences()
+        options.set('expert_mode', True)
+        with mock.patch.dict(backends, {BROWSER1_ID: cleaner}, clear=True), \
+                mock.patch.object(wx.RichMessageDialog, 'ShowModal') as modal:
+            frame._populate_tree()
+            model = frame._tree_model
+            parent = model.ObjectToItem(model.cleaner_node(BROWSER1_ID))
+            model.SetValue(True, parent, 0)
+            self.app.ProcessPendingEvents()
+            self.assertEqual({}, frame._collect_operations())
+            self.assertTrue(frame.overview.skip_all.IsShown())
+            self.assertIn('First warning', frame.overview.readable_text())
+            frame._allow_enable(BROWSER1_ID, 'cache')
+            self.app.ProcessPendingEvents()
+            self.assertEqual(2, len(frame._pending_warnings))
+            frame._focus_overview(None)
+            self.assertEqual(module.OVERVIEW, frame.notebook.GetSelection())
+            frame.overview.remember.SetValue(True)
+            frame._answer_warning(False)
+            self.assertIn('Second warning', frame.overview.readable_text())
+            self.assertFalse(frame.overview.remember.GetValue())
+            self.assertFalse(options.get_warning_preference(
+                frame._warning_key(BROWSER1_ID, 'cache')))
+            frame._answer_warning(True)
+            self.assertEqual(
+                {BROWSER1_ID: ['cookies']}, frame._collect_operations())
+            self.assertFalse(frame.overview.accept.IsShown())
+            self.assertFalse(frame.infobar.IsShown())
+            model.SetValue(False, parent, 0)
+
+            # The warning must still be the one that was shown.
+            frame._allow_enable(BROWSER1_ID, 'cache')
+            self.app.ProcessPendingEvents()
+            cleaner.warnings['cache'] = 'A new warning'
+            frame._answer_warning(True)
+            self.assertFalse(options.get_tree(BROWSER1_ID, 'cache'))
+
+            for cancel in (lambda: model.SetValue(False, parent, 0),
+                           lambda: frame._answer_warning(None),
+                           lambda: frame._on_deselect_all(None)):
+                model.SetValue(True, parent, 0)
+                self.app.ProcessPendingEvents()
+                cancel()
+                frame._answer_warning(True)
+                self.assertFalse(frame._pending_warnings)
+                self.assertEqual({}, frame._collect_operations())
+
+            frame._allow_enable(BROWSER1_ID, 'cache')
+            self.app.ProcessPendingEvents()
+            options.set('expert_mode', False)
+            frame._answer_warning(True)
+            self.assertFalse(options.get_tree(BROWSER1_ID, 'cache'))
+            modal.assert_not_called()
+
+    def test_hidden_consequences_reach_delete_confirmation(self):
+        """Tree search and file search cannot hide the scope of Clean."""
+        from bleachbit.Cleaner import Cleaner, backends
+        frame = self.frame
+        module = self.MainFrameModule
+        cleaner = Cleaner(BROWSER1_ID, 'Fauxfox', 'A browser')
+        cleaner.add_option('cache', 'Cache', 'Temporary files')
+        cleaner.add_option('cookies', 'Cookies', 'Website data')
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(frame.tree_search.SetValue, '')
+        self.addCleanup(options.set, 'expert_mode', options.get('expert_mode'))
+        options.set('expert_mode', False)
+        with mock.patch.dict(backends, {BROWSER1_ID: cleaner}, clear=True), \
+                mock.patch.object(frame, '_outcome', None), \
+                mock.patch.object(module, 'delete_confirmation_dialog',
+                                  return_value=False) as ask, \
+                mock.patch.object(frame, '_start_worker') as start:
+            frame._populate_tree()
+            frame._set_cleaner_children(BROWSER1_ID, True)
+            frame.tree_search.SetValue('Cache')
+            risk = module._('Removing cookies may sign you out of websites.')
+            self.assertIn(risk, frame.overview.readable_text())
+            frame._on_clean(None)
+            self.assertIn(module._('Hidden by search: %d') % 1,
+                          ask.call_args.kwargs['scope'])
+            self.assertIn('Fauxfox - Cookies',
+                          ask.call_args.kwargs['consequences'])
+            self.assertIn(risk, ask.call_args.kwargs['consequences'])
+            start.assert_not_called()
+
+    def test_clean_only_unacknowledged_warning(self):
+        """Clean only cannot silently bypass an unchecked protected option."""
+        frame = self.frame
+        module = self.MainFrameModule
+        self._register_fake_cleaner()
+        for key, value in (('expert_mode', True), ('delete_confirmation', False)):
+            self.addCleanup(options.set, key, options.get(key))
+            options.set(key, value)
+        options.clear_warning_preferences()
+        with mock.patch.object(module, 'delete_confirmation_dialog',
+                               return_value=False) as ask, \
+                mock.patch.object(frame, '_start_worker') as start:
+            frame._run_single_option(BROWSER1_ID, 'cache', True)
+            self.assertIn('Risky', ask.call_args.kwargs['consequences'])
+            self.assertFalse(options.get_tree(BROWSER1_ID, 'cache'))
+            start.assert_not_called()
+            frame._run_single_option(BROWSER1_ID, 'cookies', True)
+            ask.assert_called_once()
+            start.assert_called_once_with(
+                really_delete=True, operations={BROWSER1_ID: ['cookies']})
 
     def test_bulk_selection_guards_warning_options(self):
         """Checking many options at once still guards warning options."""
@@ -2298,6 +2418,12 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.checkbox = None
                 created.append(self)
 
+            def SetExtendedMessage(self, message):
+                self.extended = message
+
+            def ShowDetailedText(self, message):
+                self.details = message
+
             def SetOKCancelLabels(self, ok, cancel):
                 self.labels = (ok, cancel)
                 return True
@@ -2324,6 +2450,15 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertTrue(dlg.style & wx.CANCEL_DEFAULT)
                 self.assertNotIn('_', dlg.labels[0])
                 self.assertIsNone(dlg.checkbox)
+                Dialogs.delete_confirmation_dialog(
+                    None, True, scope='2 selected', consequences='May sign you out.')
+                self.assertIn('2 selected', created[-1].extended)
+                self.assertIn('May sign you out.', created[-1].extended)
+                many = 'Risky action\n' * 80
+                Dialogs.delete_confirmation_dialog(
+                    None, False, scope='80 selected', consequences=many)
+                self.assertEqual(many, created[-1].details)
+                self.assertIn('80 selected', created[-1].extended)
 
                 # In expert mode the dialog can turn the confirmation off.
                 options.set('expert_mode', True)

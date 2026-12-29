@@ -29,8 +29,7 @@ from bleachbit.Wipe import detect_orphaned_wipe_files
 from bleachbit.GUIwx.Accessibility import NoticeBar, set_accessible_name
 from bleachbit.GUIwx.Dialogs import (SettingsReadErrorDialog,
                                      delete_confirmation_dialog,
-                                     gtk_mnemonic_to_wx as _gtk_mnemonic_to_wx,
-                                     warning_confirm_dialog)
+                                     gtk_mnemonic_to_wx as _gtk_mnemonic_to_wx)
 from bleachbit.GUIwx.LoaderThread import LoaderThread
 from bleachbit.GUIwx.Overview import Overview
 from bleachbit.GUIwx.PreferencesDialog import PreferencesDialog
@@ -384,7 +383,8 @@ class _CleanerTreeModel(dv.PyDataViewModel):
                 self.ValueChanged(self.ObjectToItem(o), 0)
             self.ItemChanged(item)
         if self.on_change:
-            self.on_change()
+            uncheck = not new and isinstance(obj, _CleanerNode)
+            self.on_change(obj.cleaner_id if uncheck else None)
         return True
 
     def set_option_checked(self, cleaner_id, option_id, checked):
@@ -468,6 +468,7 @@ class MainFrame(wx.Frame):
         self._errors_only = False
         self._files_pending = False
         self._selection = {}
+        self._consequences = ''
         self._focused = None
         self._outcome = None
         self._run_scope = {}
@@ -480,6 +481,7 @@ class MainFrame(wx.Frame):
         # (cleaner_id, option_id, warning) tuples; see _allow_enable.
         self._pending_warnings = []
         self._confirming_warnings = False
+        self._review_notice = None
         # Startup notices about expert mode are logged after the first
         # load only, like the GTK startup messages.
         self._startup_notices_done = False
@@ -616,7 +618,8 @@ class MainFrame(wx.Frame):
 
         self.notebook = wx.Notebook(right)
         self.overview = Overview(self.notebook, self._find_options,
-                                 self._show_files, self._show_errors)
+                                 self._show_files, self._show_errors,
+                                 self._answer_warning)
         self.notebook.AddPage(self.overview, _('Overview'))
 
         # Results tab ---------------------------------------------------
@@ -1047,12 +1050,13 @@ class MainFrame(wx.Frame):
                 warning = cleaner.get_warning(option_id)
                 label = option_name
                 if warning:
-                    # Mark warnings with an exclamation mark; the full
-                    # text appears on hover / status.
-                    label = '\u26a0  ' + option_name
+                    label += '  ·  ' + _('Expert only')
+                elif option_id == 'cookies':
+                    label += '  ·  ' + _('May sign you out')
                 opts.append((option_id, label))
             entries.append((cleaner_id, name, opts))
         self._focused = None
+        self._pending_warnings.clear()
         self._tree_model.set_data(entries)
         self._selection_changed()
 
@@ -1110,9 +1114,13 @@ class MainFrame(wx.Frame):
             self.filter_entry.SetFocus()
 
     def _focus_overview(self, _evt):
-        self.notebook.SetSelection(OVERVIEW)
+        if self.notebook.GetSelection() != OVERVIEW:
+            self.notebook.SetSelection(OVERVIEW)
         self.overview.Scroll(0, 0)
-        self.overview.SetFocusIgnoringChildren()
+        if self._pending_warnings:
+            self.overview.decline.SetFocus()
+        else:
+            self.overview.SetFocusIgnoringChildren()
 
     def _find_options(self, option_id):
         """Search using an installed cleaner's translated option label."""
@@ -1151,11 +1159,49 @@ class MainFrame(wx.Frame):
             if oid == node.option_id:
                 label = _('%(cleaner)s - %(option)s') % {
                     'cleaner': cleaner.get_name(), 'option': name}
+                warning = cleaner.get_warning(oid)
+                if warning and not options.get_tree(node.cleaner_id, oid):
+                    description = '\n\n'.join(s for s in (description, warning)
+                                              if s)
                 return label, description or ''
         return '', ''
 
-    def _selection_changed(self):
+    @staticmethod
+    def _consequence_text(operations, *, include_names=True):
+        """Group identical consequences, including options hidden by search."""
+        groups = {}
+        for cid, ids in operations.items():
+            cleaner = backends.get(cid)
+            if not cleaner:
+                continue
+            names = dict(cleaner.get_options())
+            for oid in ids:
+                warning = cleaner.get_warning(oid)
+                if warning and not options.get('expert_mode'):
+                    warning = REQUIRES_EXPERT_MODE
+                if not warning and oid == 'cookies':
+                    warning = _(
+                        'Removing cookies may sign you out of websites.')
+                if warning:
+                    key = (names.get(oid, oid), warning)
+                    groups.setdefault(key, []).append(
+                        cleaner.get_name() or cid)
+        if not include_names:
+            return '\n'.join(message for _option, message in groups)
+        return '\n\n'.join(
+            _('%(cleaner)s - %(option)s') % {
+                'cleaner': ', '.join(cleaners), 'option': option}
+            + '\n' + message
+            for (option, message), cleaners in groups.items())
+
+    def _selection_changed(self, unchecked_cleaner=None):
+        if unchecked_cleaner:
+            self._pending_warnings = [
+                entry for entry in self._pending_warnings
+                if entry[0] != unchecked_cleaner]
         self._selection = self._collect_operations()
+        if self._loader_thread is None:
+            self._consequences = self._consequence_text(self._selection)
         if self._run_is_selection and self._selection != self._run_scope:
             self._invalidate_preview(
                 _('The selection changed. Preview again.'))
@@ -1168,12 +1214,12 @@ class MainFrame(wx.Frame):
         self._tree_model.clear_sizes()
         self._update_file_count()
 
-    def _selection_text(self):
-        count = sum(len(ids) for ids in self._selection.values())
+    def _selection_text(self, operations):
+        count = sum(len(ids) for ids in operations.values())
         text = _('Selected options: %d') % count
         if count and self._tree_filter_text:
             hidden = 0
-            for cid, selected in self._selection.items():
+            for cid, selected in operations.items():
                 shown = {
                     o.option_id for o in self._tree_model.visible_options(cid)}
                 hidden += sum(oid not in shown for oid in selected)
@@ -1184,16 +1230,35 @@ class MainFrame(wx.Frame):
     def _refresh_overview(self):
         if not hasattr(self, 'overview'):
             return
+        if self._review_notice and not self._pending_warnings:
+            if self.infobar.get_message() == self._review_notice:
+                self.infobar.Dismiss()
+            self._review_notice = None
         name, description = self._description()
-        selection = self._selection_text()
+        selection = self._selection_text(self._selection)
         self.SetStatusText(selection, 1)
-        if self._outcome is not None:
+        if self._pending_warnings:
+            cid, oid, warning = self._pending_warnings[0]
+            cleaner = backends.get(cid)
+            title = _('%(cleaner)s - %(option)s') % {
+                'cleaner': cleaner.get_name() if cleaner else cid,
+                'option': self._option_name(cid, oid)}
+            self.overview.display(
+                kicker=_('Review before enabling'), title=title,
+                summary=warning, review=(cid, oid, warning),
+                name=name if name != title else '',
+                description=description if name != title else '',
+                more=len(self._pending_warnings) > 1,
+                consequences=self._consequences)
+        elif self._outcome is not None:
             result = self._outcome
             if self._stale:
                 result = dict(result, kicker=_(
-                    'Previous preview · Nothing deleted'))
+                    'Previous preview'))
             self.overview.display(**result, name=name,
-                                  description=description, scope=self._stale)
+                                  description=description, scope=self._stale,
+                                  consequences=('' if self._current_really_delete
+                                                else self._consequences))
         elif self._worker_thread is not None:
             title = _('Cleaning\u2026') if self._current_really_delete else _(
                 'Previewing\u2026')
@@ -1208,12 +1273,14 @@ class MainFrame(wx.Frame):
                     self._focused.cleaner_id, ())
                 context = _('Selected') if checked else _('Not selected')
             self.overview.display(
-                kicker=context, title=name, summary=description)
+                kicker=context, title=name, summary=description,
+                consequences=self._consequences)
         elif self._selection:
             self.overview.display(
                 kicker=_('Your selection'), title=selection,
                 summary=_('Preview to estimate the space you can recover. '
-                          'Select an option in the tree to see what it does.'))
+                          'Select an option in the tree to see what it does.'),
+                consequences=self._consequences)
         else:
             self.overview.display(
                 kicker=_('Choose a starting point'),
@@ -1284,6 +1351,8 @@ class MainFrame(wx.Frame):
         click in the tree, checking an option with a warning goes
         through ``_allow_enable``.
         """
+        if not checked:
+            self._pending_warnings.clear()
         touched = set()
         for cn in self._tree_model.cleaner_nodes():
             for o in self._tree_model.all_options(cn.cleaner_id):
@@ -1443,11 +1512,10 @@ class MainFrame(wx.Frame):
         """Preview or clean a single (cleaner, option) without touching
         the user's tree selection.
         """
-        if self._worker_thread is not None and self._worker_thread.is_alive():
-            wx.MessageBox(
-                _('An operation is already running.'),
-                APP_NAME, wx.ICON_INFORMATION)
+        if self._worker_thread is not None:
+            self.show_infobar(_('An operation is already running.'))
             return
+        operations = {cleaner_id: [option_id]}
         if really_delete:
             # Block cleaning of warning options without expert mode,
             # as in GuiWindow.GUI.cb_run_option.
@@ -1456,11 +1524,16 @@ class MainFrame(wx.Frame):
                     and cleaner.get_warning(option_id)):
                 self.show_infobar(REQUIRES_EXPERT_MODE, wx.ICON_WARNING)
                 return
-            if not self._confirm_delete(False):
+            # Clean only can bypass the checkbox entirely. Include any
+            # unacknowledged warning in this one destructive decision.
+            unacknowledged = (cleaner and cleaner.get_warning(option_id)
+                              and not options.get_tree(cleaner_id, option_id)
+                              and not options.get_warning_preference(
+                                  self._warning_key(cleaner_id, option_id)))
+            if not self._confirm_delete(False, operations,
+                                        require_warning=unacknowledged):
                 return
-        self._start_worker(
-            really_delete=really_delete,
-            operations={cleaner_id: [option_id]})
+        self._start_worker(really_delete=really_delete, operations=operations)
 
     def _filter_files_by(self, text):
         self.notebook.SetSelection(FILES)
@@ -1486,7 +1559,7 @@ class MainFrame(wx.Frame):
             self._tree_model.ItemChanged(
                 self._tree_model.ObjectToItem(cn))
 
-        self._selection_changed()
+        self._selection_changed(None if checked else cleaner_id)
 
     def _on_preview(self, _evt):
         self._start_worker(really_delete=False)
@@ -1496,7 +1569,9 @@ class MainFrame(wx.Frame):
         if not operations:
             self._no_selection()
             return
-        if not self._confirm_delete(True):
+        previewed = bool(self._outcome and not self._current_really_delete
+                         and not self._stale and operations == self._run_scope)
+        if not self._confirm_delete(previewed, operations):
             return
         self._start_worker(really_delete=True, operations=operations)
 
@@ -1537,16 +1612,28 @@ class MainFrame(wx.Frame):
             self._reload_cleaners()
         return False
 
-    def _confirm_delete(self, mention_preview):
-        """Ask before deleting; only expert mode can skip the question.
-
-        Mirrors ``GuiWindow.GUI._confirm_delete``.
-        """
+    def _confirm_delete(self, mention_preview, operations=None, *,
+                        require_warning=False):
+        """Ask once about the actual scope, including filtered-out options."""
         if not self._resolve_settings_read_error():
             return False
-        if self._delete_confirmation_required():
+        if not (require_warning or self._delete_confirmation_required()):
+            return True
+        if not operations:
             return delete_confirmation_dialog(self, mention_preview)
-        return True
+        scope = self._selection_text(operations)
+        single = False
+        if len(operations) == 1:
+            cid, ids = next(iter(operations.items()))
+            if len(ids) == 1:
+                single = True
+                cleaner = backends.get(cid)
+                scope = _('%(cleaner)s - %(option)s') % {
+                    'cleaner': cleaner.get_name() if cleaner else cid,
+                    'option': self._option_name(cid, ids[0])}
+        return delete_confirmation_dialog(
+            self, mention_preview, scope=scope,
+            consequences=self._consequence_text(operations, include_names=not single))
 
     def _on_abort(self, _evt):
         if self._worker_thread is not None:
@@ -1639,37 +1726,55 @@ class MainFrame(wx.Frame):
         if options.get_warning_preference(
                 self._warning_key(cleaner_id, option_id)):
             return True
-        self._pending_warnings.append((cleaner_id, option_id, warning))
+        entry = (cleaner_id, option_id, warning)
+        if entry not in self._pending_warnings:
+            self._pending_warnings.append(entry)
         if not self._confirming_warnings:
             self._confirming_warnings = True
             wx.CallAfter(self._confirm_pending_warnings)
         return False
 
     def _confirm_pending_warnings(self):
-        """Ask to confirm each queued warning option, one at a time."""
-        try:
-            while self._pending_warnings:
-                cleaner_id, option_id, warning = self._pending_warnings.pop(0)
-                if options.get_tree(cleaner_id, option_id):
-                    continue
-                cleaner = backends.get(cleaner_id)
-                # TRANSLATORS: %(cleaner) may be Firefox, System, etc.
-                # %(option) may be cache, logs, cookies, etc.
-                option_name = _("%(cleaner)s - %(option)s") % {
-                    'cleaner': cleaner.get_name() if cleaner else cleaner_id,
-                    'option': self._option_name(cleaner_id, option_id),
-                }
-                confirmed, remember_choice = warning_confirm_dialog(
-                    self, option_name, warning)
-                if not confirmed:
-                    continue
-                if remember_choice:
-                    options.remember_warning_preference(
-                        self._warning_key(cleaner_id, option_id))
-                self._tree_model.set_option_checked(
-                    cleaner_id, option_id, True)
-        finally:
-            self._confirming_warnings = False
+        """Finish the native checkbox event before offering inline consent."""
+        self._confirming_warnings = False
+        if not self or not self._pending_warnings:
+            return
+        # Reselecting an active notebook page on wxGTK can focus the
+        # first button just as the inline review hides it.
+        self._refresh_overview()
+        if self.notebook.GetSelection() != OVERVIEW:
+            self.notebook.SetSelection(OVERVIEW)
+            self.tree.SetFocus()
+        self.overview.Scroll(0, 0)
+        self._review_notice = _(
+            'Review protected options in Overview.') + ' (Ctrl+I)'
+        self.show_infobar(self._review_notice, wx.ICON_WARNING)
+
+    def _answer_warning(self, accept):
+        """Only the explicit Enable button can check the displayed option."""
+        if (not self._pending_warnings or
+                self._pending_warnings[0] != self.overview.reviewing):
+            return
+        # Moving focus can deliver a tree selection event synchronously.
+        # Capture consent before that event refreshes the controls.
+        remember = self.overview.remember.GetValue()
+        cid, oid, warning = self._pending_warnings.pop(0)
+        # Move focus before a button or the Remember checkbox disappears.
+        if self._pending_warnings and accept is not None:
+            self.overview.decline.SetFocus()
+        else:
+            self.tree.SetFocus()
+        cleaner = backends.get(cid)
+        if accept is None:
+            self._pending_warnings.clear()
+        elif (accept and self._loader_thread is None and cleaner
+              and options.get('expert_mode') and cleaner.get_warning(oid) == warning):
+            if remember:
+                options.remember_warning_preference(
+                    self._warning_key(cid, oid))
+            self._tree_model.set_option_checked(cid, oid, True)
+        self._refresh_overview()
+        self.overview.Scroll(0, 0)
 
     def _restore_geometry(self):
         """Restore the window position, size and maximized state.
@@ -1813,12 +1918,14 @@ class MainFrame(wx.Frame):
         self.status.SetLabel('')
         self._current_really_delete = really_delete
         # Worker.run moves delayed options out of its copy of the lists.
+        self._pending_warnings.clear()
         self._run_is_selection = is_selection
         self._run_scope = {cid: list(ids) for cid, ids in operations.items()}
         self._worker_thread = worker_thread
         had_focus = wx.Window.FindFocus() in (self.btn_preview, self.btn_clean)
         self._set_busy(True)
-        self.notebook.SetSelection(OVERVIEW)
+        if self.notebook.GetSelection() != OVERVIEW:
+            self.notebook.SetSelection(OVERVIEW)
         if had_focus:
             self.btn_abort.SetFocus()
         self.overview.Scroll(0, 0)
@@ -2445,6 +2552,8 @@ class MainFrame(wx.Frame):
         if self._worker_thread is not None:
             self.show_infobar(_('An operation is already running.'))
             return
+        self._pending_warnings.clear()
+        self._refresh_overview()
         dlg = PreferencesDialog(
             self, page, cleaner_load_status=self._cleaner_load_status)
         self._preferences_dialog = dlg

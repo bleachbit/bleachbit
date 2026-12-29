@@ -208,24 +208,27 @@ GTK; a checkbox reads as on/off in screen readers), *Select All* and
 *Learn more* link.  If the keep list cannot be read, the page stays
 disabled rather than overwrite it.
 
-## Expert mode
+## Warnings and expert mode
 
-*Expert mode* (`expert_mode`) works as in GTK:
+Cookie options have a short *May sign you out* note. **Before you clean**
+groups consequences for the checked options, including any hidden by
+search. The final delete confirmation uses the requested scope. It shows
+short warnings directly and puts lengthy warnings in Details to keep
+Cancel within reach.
 
-- Checking it asks for confirmation (`Dialogs.warning_confirm_dialog`).
-- Without it, an option with a warning (marked ⚠ in the tree) cannot
-  be checked: the tree refuses and a notice says *This option is
-  protected. To bypass protection, enable expert mode.*  *Clean* skips
-  such options and logs an error for each; *Clean only* from the tree
-  menu is refused with a notice.  Preview is always allowed.
-- With it, checking an option with a warning shows the warning first;
-  *Remember my choice* stores it (`Options.remember_warning_preference`),
-  and *Reset warning confirmations* clears these choices.  The
-  confirmation is shown after the tree has handled the click or key
-  press (`MainFrame._allow_enable`), one at a time.
-- Only expert mode can turn off the delete confirmation
-  (`MainFrame._confirm_delete`); the confirmation then has a *Confirm
-  before delete* checkbox, as in `GuiBasic.delete_confirmation_dialog`.
+- Turning on *Expert mode* in Preferences still asks for confirmation.
+- Options with a cleaner warning are marked *Expert only*. Without
+  expert mode, checking them is refused with a notice. Clean skips them
+  and logs why. Preview remains available.
+- In expert mode, the option stays unchecked during inline review.
+  **Ctrl+I** focuses *Leave unchecked*. Only *Enable anyway* checks the
+  option. *Skip remaining* dismisses the rest of a group. *Remember my
+  choice* applies to the current option. *Reset warning confirmations*
+  in Preferences clears remembered choices.
+- Only experts can turn off the delete confirmation. *Clean only* can
+  bypass the checkbox. For an unchecked protected option without a
+  remembered approval it still requires one confirmation with the
+  warning, even when routine confirmations are off.
 - After the first cleaner load, the Log shows the GTK startup notices
   when checked options need expert mode, or when the delete
   confirmation is off without expert mode.

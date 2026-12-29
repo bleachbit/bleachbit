@@ -8,7 +8,8 @@
 
 import wx
 
-from bleachbit.GUIwx.Accessibility import set_accessible_name
+from bleachbit.GUIwx.Accessibility import (
+    set_accessible_description, set_accessible_name)
 from bleachbit.Language import get_text as _
 
 
@@ -19,7 +20,7 @@ class Overview(wx.ScrolledWindow):
     Ctrl+I focuses this page and exposes the same information as text.
     """
 
-    def __init__(self, parent, on_find, on_files, on_errors):
+    def __init__(self, parent, on_find, on_files, on_errors, on_answer):
         super().__init__(parent, style=wx.VSCROLL | wx.TAB_TRAVERSAL)
         self.SetScrollRate(0, self.FromDIP(10))
         self._margin = self.FromDIP(18)
@@ -30,6 +31,20 @@ class Overview(wx.ScrolledWindow):
         self.title = self._label(bold=True, scale=1.6)
         self.summary = self._label()
         self.scope = self._label(bold=True)
+        self.reviewing = None
+        self.remember = wx.CheckBox(self, label=_('Remember my choice'))
+        self._body.Add(self.remember, 0, wx.BOTTOM, self.FromDIP(10))
+        answers = wx.WrapSizer()
+        self.decline = wx.Button(self, label=_('Leave unchecked'))
+        self.accept = wx.Button(self, label=_('Enable anyway'))
+        self.skip_all = wx.Button(self, label=_('Skip remaining'))
+        for button, answer in ((self.decline, False), (self.accept, True),
+                               (self.skip_all, None)):
+            button.Bind(wx.EVT_BUTTON, lambda _evt,
+                        value=answer: on_answer(value))
+            set_accessible_description(button, self.readable_text)
+            answers.Add(button, 0, wx.RIGHT | wx.BOTTOM, self.FromDIP(8))
+        self._body.Add(answers, 0, wx.EXPAND)
         self._links = wx.WrapSizer()
         self.files = wx.Button(self, label=_('View all files'))
         self.files.Bind(wx.EVT_BUTTON, on_files)
@@ -55,6 +70,7 @@ class Overview(wx.ScrolledWindow):
         self.SetSizer(outer)
         set_accessible_name(self, self.readable_text)
         self.Bind(wx.EVT_SIZE, self._on_size)
+        set_accessible_description(self.remember, self.readable_text)
 
     def _label(self, bold=False, scale=1):
         label = wx.StaticText(self)
@@ -98,12 +114,19 @@ class Overview(wx.ScrolledWindow):
 
     def display(self, *, kicker, title, summary, scope='', files=False,
                 errors=False, start=False, name='', description='',
-                consequences=''):
+                consequences='', review=None, more=False):
         """Change information without moving focus out of the tree."""
         self._set_text(self.kicker, kicker)
         self._set_text(self.title, title)
         self._set_text(self.summary, summary)
         self._set_text(self.scope, scope)
+        if review != self.reviewing:
+            self.remember.SetValue(False)
+            self.reviewing = review
+        for control in (self.remember, self.decline, self.accept):
+            control.Enable(bool(review))
+            control.Show(bool(review))
+        self.skip_all.Show(more)
         self.files.Show(files)
         self.errors.Show(errors)
         self.caches.Show(start)
