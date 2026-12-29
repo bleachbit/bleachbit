@@ -295,17 +295,19 @@ class _CleanerTreeModel(dv.PyDataViewModel):
     def cleaner_nodes(self):
         return list(self._cleaners)
 
+    def _selection_counts(self, cleaner_id):
+        opts = self.visible_options(cleaner_id)
+        count = sum(1 for o in opts if options.get_tree(
+            cleaner_id, o.option_id))
+        return count, len(opts)
+
     def is_cleaner_partial(self, cleaner_id):
-        opts = self._options.get(cleaner_id, [])
-        if not opts:
-            return False
-        n = sum(1 for o in opts
-                if options.get_tree(cleaner_id, o.option_id))
-        return 0 < n < len(opts)
+        count, total = self._selection_counts(cleaner_id)
+        return 0 < count < total
 
     def is_cleaner_any_checked(self, cleaner_id):
         return any(options.get_tree(cleaner_id, o.option_id)
-                   for o in self._options.get(cleaner_id, ()))
+                   for o in self.visible_options(cleaner_id))
 
     # -- DataViewModel interface -------------------------------------
     def IsContainer(self, item):  # noqa: N802 - wx API
@@ -356,7 +358,14 @@ class _CleanerTreeModel(dv.PyDataViewModel):
             if isinstance(obj, _OptionNode):
                 return options.get_tree(obj.cleaner_id, obj.option_id)
             return self.is_cleaner_any_checked(obj.cleaner_id)
-        # Text column.
+        # Keep the native toggle. Bold alone cannot convey partial
+        # selection to someone reading the row with a screen reader.
+        if isinstance(obj, _CleanerNode):
+            count, total = self._selection_counts(obj.cleaner_id)
+            if 0 < count < total:
+                return obj.display + '  ·  ' + _(
+                    '%(count)d of %(total)d selected') % {
+                        'count': count, 'total': total}
         return obj.display
 
     def _allow_enable(self, node):
@@ -378,7 +387,8 @@ class _CleanerTreeModel(dv.PyDataViewModel):
                 # Recompute parent's check + bold attribute.
                 self.ItemChanged(self.ObjectToItem(cn))
         else:
-            for o in self._options.get(obj.cleaner_id, ()):
+            # A search such as Cache must not also check hidden Cookies.
+            for o in self.visible_options(obj.cleaner_id):
                 # Options blocked by expert mode, or waiting for the
                 # user to confirm a warning, stay unchecked, as in GTK.
                 if new and not self._allow_enable(o):
@@ -1243,6 +1253,11 @@ class MainFrame(wx.Frame):
                 self.infobar.Dismiss()
             self._review_notice = None
         name, description = self._description()
+        context = _('Cleaner')
+        if isinstance(self._focused, _OptionNode):
+            checked = self._focused.option_id in self._selection.get(
+                self._focused.cleaner_id, ())
+            context = _('Selected') if checked else _('Not selected')
         selection = self._selection_text(self._selection)
         self.SetStatusText(selection, 1)
         if self._pending_warnings:
@@ -1263,10 +1278,14 @@ class MainFrame(wx.Frame):
             if self._stale:
                 result = dict(result, kicker=_(
                     'Previous preview'))
-            self.overview.display(**result, name=name,
-                                  description=description, scope=self._stale,
-                                  consequences=('' if self._current_really_delete
-                                                else self._consequences))
+            # The highlighted option may have nothing to do with this
+            # run. Distinguish its current state from the report above.
+            if name and isinstance(self._focused, _OptionNode):
+                name = context + '  ·  ' + name
+            self.overview.display(
+                **result, name=name, description=description, scope=self._stale,
+                consequences=self._consequences,
+                after_clean=self._current_really_delete)
         elif self._worker_thread is not None:
             title = _('Cleaning\u2026') if self._current_really_delete else _(
                 'Previewing\u2026')
@@ -1275,11 +1294,6 @@ class MainFrame(wx.Frame):
             self.overview.display(
                 kicker=selection, title=title, summary=detail)
         elif name:
-            context = _('Cleaner')
-            if isinstance(self._focused, _OptionNode):
-                checked = self._focused.option_id in self._selection.get(
-                    self._focused.cleaner_id, ())
-                context = _('Selected') if checked else _('Not selected')
             self.overview.display(
                 kicker=context, title=name, summary=description,
                 consequences=self._consequences)

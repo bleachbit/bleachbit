@@ -210,6 +210,9 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertTrue(options.get_tree(BROWSER1_ID, 'cache'))
         self.assertTrue(model.GetValue(b1_item, 0))
         self.assertTrue(model.is_cleaner_partial(BROWSER1_ID))
+        count = self.MainFrameModule._('%(count)d of %(total)d selected') % {
+            'count': 1, 'total': 2}
+        self.assertIn(count, model.GetValue(b1_item, 1))
 
         cleaner_attr = self.MainFrameModule.dv.DataViewItemAttr()
         self.assertTrue(model.GetAttr(b1_item, 1, cleaner_attr))
@@ -218,11 +221,33 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertTrue(options.get_tree(BROWSER1_ID, 'cache'))
         self.assertTrue(options.get_tree(BROWSER1_ID, 'cookies'))
         self.assertFalse(model.is_cleaner_partial(BROWSER1_ID))
+        self.assertNotIn(count, model.GetValue(b1_item, 1))
 
         self.assertTrue(model.SetValue(False, b1_item, 0))
         self.assertFalse(options.get_tree(BROWSER1_ID, 'cache'))
         self.assertFalse(options.get_tree(BROWSER1_ID, 'cookies'))
         self.assertFalse(model.GetValue(b1_item, 0))
+
+    def test_filtered_parent_changes_only_visible_options(self):
+        """Checking a Cache search result must never silently add Cookies."""
+        model = self.MainFrameModule._CleanerTreeModel()
+        model.set_data([(BROWSER1_ID, 'Fauxfox', [
+            ('cache', 'Cache'), ('cookies', 'Cookies')])])
+        model.set_filter('cache')
+        parent = model.ObjectToItem(model.cleaner_node(BROWSER1_ID))
+        self.assertTrue(model.SetValue(True, parent, 0))
+        self.assertTrue(options.get_tree(BROWSER1_ID, 'cache'))
+        self.assertFalse(options.get_tree(BROWSER1_ID, 'cookies'))
+        self.assertFalse(model.is_cleaner_partial(BROWSER1_ID))
+        model.set_filter('cookies')
+        parent = model.ObjectToItem(model.cleaner_node(BROWSER1_ID))
+        self.assertFalse(model.GetValue(parent, 0))
+        self.assertTrue(model.SetValue(True, parent, 0))
+        self.assertTrue(model.SetValue(False, parent, 0))
+        self.assertTrue(options.get_tree(BROWSER1_ID, 'cache'))
+        self.assertFalse(options.get_tree(BROWSER1_ID, 'cookies'))
+        model.set_filter('')
+        self.assertTrue(model.is_cleaner_partial(BROWSER1_ID))
 
     def test_results_rows_filter_and_sort(self):
         """Filtering or sorting must never transfer selection to another path."""
@@ -381,6 +406,16 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertEqual({}, frame._collect_operations())
             self.assertTrue(model.SetValue(True, evt.GetItem(), 0))
             self.assertEqual({BROWSER1_ID: ['cookies']}, frame._selection)
+            frame._outcome = {'kicker': 'Run',
+                              'title': '1 MB', 'summary': 'Done'}
+            frame._focused = model.option_node(BROWSER1_ID, 'cache')
+            frame._refresh_overview()
+            self.assertIn(module._('Not selected'),
+                          frame.overview.readable_text())
+            with mock.patch.object(frame, '_current_really_delete', True):
+                frame._refresh_overview()
+                self.assertIn(module._('For your next clean'),
+                              frame.overview.readable_text())
             frame.tree_search.SetValue('other')
             self.assertIn(module._('Hidden by search: %d') % 1,
                           frame._selection_text(frame._selection))

@@ -114,7 +114,7 @@ class Overview(wx.ScrolledWindow):
 
     def display(self, *, kicker, title, summary, scope='', files=False,
                 errors=False, start=False, name='', description='',
-                consequences='', review=None, more=False):
+                consequences='', review=None, more=False, after_clean=False):
         """Change information without moving focus out of the tree."""
         self._set_text(self.kicker, kicker)
         self._set_text(self.title, title)
@@ -140,8 +140,9 @@ class Overview(wx.ScrolledWindow):
         self._line.Show(bool(name or consequences))
         self._set_text(self.name, name)
         self._set_text(self.description, description)
-        self._set_text(self.caution, _('Before you clean')
-                       if consequences else '')
+        heading = _('For your next clean') if after_clean else _(
+            'Before you clean')
+        self._set_text(self.caution, heading if consequences else '')
         self._set_text(self.consequences, consequences)
         self.Layout()
         self.FitInside()
