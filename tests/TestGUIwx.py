@@ -2164,6 +2164,37 @@ class GUIwxTestCase(common.BleachbitTestCase):
             else:
                 backends['_gui'] = saved_gui
 
+    def test_preview_invalidation_from_preferences(self):
+        """Only saved cleaning changes invalidate a completed preview."""
+        frame = self.frame
+        dialog = self.PreferencesModule.PreferencesDialog
+        path = self.write_file(os.path.join(self.tempdir, 'keep.tmp'), b'test')
+        self.addCleanup(options.set_whitelist_paths,
+                        options.get_whitelist_paths())
+        self.addCleanup(options.set, 'shred', options.get('shred'))
+
+        def edit_keep_list(dlg):
+            dlg.get_page('keep-list')._add(path, 'file')
+            return wx.ID_CANCEL
+
+        def toggle_overwrite(dlg):
+            box = dlg._checkboxes['shred']
+            box.SetValue(not box.GetValue())
+            return wx.ID_OK
+
+        with mock.patch.object(frame, '_invalidate_preview') as invalidate:
+            with mock.patch.object(dialog, 'ShowModal', return_value=wx.ID_OK):
+                frame._show_preferences()
+            invalidate.assert_not_called()
+            with mock.patch.object(dialog, 'ShowModal', edit_keep_list):
+                frame._show_preferences('keep-list')
+            self.assertIn(('file', path), options.get_whitelist_paths())
+            invalidate.assert_called_once()
+            invalidate.reset_mock()
+            with mock.patch.object(dialog, 'ShowModal', toggle_overwrite):
+                frame._show_preferences()
+            invalidate.assert_called_once()
+
     def test_preferences_wait_for_worker_completion(self):
         """Preferences stay closed until the worker callback runs."""
         frame = self.frame

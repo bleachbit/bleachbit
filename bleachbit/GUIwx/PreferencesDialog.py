@@ -221,6 +221,13 @@ def _split_link_markup(markup):
     return tuple(html.unescape(part) for part in match.groups())
 
 
+def _mark_preview_changed(panel):
+    """Remember immediate saves even when the dialog closes with Cancel."""
+    dialog = wx.GetTopLevelParent(panel)
+    if isinstance(dialog, PreferencesDialog):
+        dialog.preview_changed = True
+
+
 class _LanguagesPanel(wx.Panel):
     """Panel for the GTK *Languages* page.
 
@@ -334,6 +341,7 @@ class _LanguagesPanel(wx.Panel):
             return
         langid = self._keep_list.GetTextValue(row, 1)
         options.set_language(langid, self._keep_list.GetToggleValue(row, 0))
+        _mark_preview_changed(self)
 
     def _select_supported_language(self, lang_code):
         """Select the best matching language in the dropdown.
@@ -713,6 +721,7 @@ class _CookiesPanel(wx.Panel):
             _replace_file(self.keep_list_path,
                           lambda f: json.dump(keep_list, f, indent=2))
             self.saved_domains = set(keep_list)
+            _mark_preview_changed(self)
             return None
         except OSError as exc:
             logger.error('Failed to save cookie keep list %s: %s',
@@ -897,6 +906,7 @@ class _LocationsPanel(wx.Panel):
             return
         self._pathnames.append((path_type, pathname))
         self._save(self._pathnames)
+        _mark_preview_changed(self)
         self._reload_list()
         # TRANSLATORS: %s is a file or folder path that was just added
         self._notify(_('Added: %s') % sanitize_surrogates(pathname))
@@ -925,6 +935,7 @@ class _LocationsPanel(wx.Panel):
             return
         _path_type, path = self._pathnames.pop(idx)
         self._save(self._pathnames)
+        _mark_preview_changed(self)
         self._reload_list()
         # TRANSLATORS: %s is a file or folder path that was just removed
         self._notify(_('Removed: %s') % sanitize_surrogates(path))
@@ -983,6 +994,7 @@ class _DrivesPanel(wx.Panel):
         self._pathnames.append(pathname)
         self._list.Append(pathname)
         options.set_list('shred_drives', self._pathnames)
+        _mark_preview_changed(self)
 
     def _on_add(self, _evt):
         with wx.DirDialog(
@@ -1000,6 +1012,7 @@ class _DrivesPanel(wx.Panel):
         del self._pathnames[idx]
         self._list.Delete(idx)
         options.set_list('shred_drives', self._pathnames)
+        _mark_preview_changed(self)
 
 
 class PreferencesDialog(wx.Dialog):
@@ -1023,6 +1036,7 @@ class PreferencesDialog(wx.Dialog):
         # Set when the cleaner tree must be reloaded (the counterpart
         # of the GTK ``refresh_operations`` flag).
         self.refresh_operations = False
+        self.preview_changed = False
         self._checkboxes = {}
         self._requires = {}
         self._btn_reset_warnings = None
@@ -1320,6 +1334,8 @@ class PreferencesDialog(wx.Dialog):
         if 'debug' in changed:
             from bleachbit.Log import set_root_log_level  # pylint: disable=import-outside-toplevel
             set_root_log_level(options.get('debug'))
+        if changed & {'shred', 'expert_mode'}:
+            self.preview_changed = True
         if 'auto_hide' in changed:
             self.refresh_operations = True
         if 'kde_shred_menu_option' in changed:

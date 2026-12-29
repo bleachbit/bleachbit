@@ -164,7 +164,10 @@ The file context menu can shred selected paths with a separate review.
   cleaner tree.  If the KDE service menu cannot be added or removed,
   the main window shows the error and the option keeps its old value.  While the dialog is open, dependent controls follow
   the checkboxes (e.g. checking *Expert mode* enables *Confirm before
-  delete*).  The other pages save changes immediately, as in GTK.
+  delete*). The other pages save changes immediately, as in GTK.
+  A change to saved cleaning settings marks the last preview out of
+  date, even if the dialog closes with Cancel after a keep-list edit.
+  Opening and closing Preferences without edits preserves the estimate.
 - Notices appear in a `NoticeBar` at the top of the dialog, the
   counterpart of the GTK info bar.
 - `MainFrame._show_preferences(page)` opens the dialog at a page.  The

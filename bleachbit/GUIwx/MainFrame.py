@@ -2588,6 +2588,8 @@ class MainFrame(wx.Frame):
         try:
             if dlg.ShowModal() == wx.ID_OK:
                 dlg.commit()
+            # Some pages, including the keep list, save edits immediately.
+            if dlg.preview_changed or dlg.refresh_operations:
                 self._invalidate_preview(_('Settings changed. Preview again.'))
                 self._selection_changed()
             refresh_operations = dlg.refresh_operations
