@@ -54,7 +54,7 @@ class Worker:
 
     """Perform the preview or delete operations"""
 
-    def __init__(self, ui, really_delete, operations):
+    def __init__(self, ui, really_delete, operations, *, result_callback=None):
         """Create a Worker
 
         ui: an instance with methods
@@ -66,8 +66,12 @@ class Worker:
         really_delete: (boolean) preview or make real changes?
         operations: dictionary where operation-id is the key and
             operation-id are values
+        result_callback: optional collector for unformatted command results.
+            Runs on the worker's thread instead of sending individual
+            file lines to the UI. Errors and summaries still go to ui.
         """
         self.ui = ui
+        self._result_callback = result_callback
         self.really_delete = really_delete
         assert isinstance(operations, dict)
         self.operations = operations
@@ -187,20 +191,20 @@ class Worker:
             if ret is None:
                 return
             if isinstance(ret['size'], int):
-                size = FileUtilities.bytes_to_human(ret['size'])
                 self.size += ret['size']
                 self.total_bytes += ret['size']
-            else:
-                size = "?B"
-
-            path = ret['path'] or ''
-
-            line = "%s %s %s\n" % (ret['label'], size, path)
             self.total_deleted += ret['n_deleted']
             self.total_special += ret['n_special']
             if ret['label']:
                 # the label may be a hidden operation
                 # (e.g., win.shell.change.notify)
+                if self._result_callback is not None:
+                    self._result_callback(operation_option, ret['label'],
+                                          ret['size'], ret['path'])
+                    return
+                size = (FileUtilities.bytes_to_human(ret['size'])
+                        if isinstance(ret['size'], int) else "?B")
+                line = "%s %s %s\n" % (ret['label'], size, ret['path'] or '')
                 self.ui.append_text(line)
                 # Optional structured-row hook for UIs that want a table
                 # view instead of (or in addition to) the plain-text log.

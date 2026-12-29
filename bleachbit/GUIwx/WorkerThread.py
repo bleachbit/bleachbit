@@ -28,12 +28,14 @@ arbitrary target object on the main thread.
 
 # pylint: disable=duplicate-code
 
+from collections import deque
 import logging
 import threading
 
 import wx
 
 from bleachbit import Worker
+from bleachbit.GUIwx.Results import Results
 
 logger = logging.getLogger(__name__)
 
@@ -41,14 +43,8 @@ logger = logging.getLogger(__name__)
 class WxUIProxy:
     """Thread-safe, batching proxy for Worker UI callbacks.
 
-    The worker can emit tens of thousands of ``append_text`` /
-    ``append_row`` calls in a very short burst (e.g. Firefox cache
-    clean).  Forwarding each one through its own :func:`wx.CallAfter`
-    floods the wx main-thread event queue and blocks the UI until
-    every event has been processed, which appears to the user as a
-    frozen window with all rows arriving at once at the end.
-
-    Instead, every call is appended to an in-memory queue, and at most
+    File details stay on the worker until completion. Progress, errors,
+    and summaries are appended to an in-memory queue, and at most
     one flush is scheduled via ``wx.CallAfter`` at a time.  The flush
     drains the queue in capped chunks so the main thread can repaint
     between chunks; if there are still queued events after a chunk, a
@@ -57,13 +53,12 @@ class WxUIProxy:
     If the ``target`` exposes ``begin_batch()`` / ``end_batch()``, they
     are called around each chunk; :class:`MainFrame` uses them to
     :meth:`wx.Window.Freeze` / :meth:`wx.Window.Thaw` the heavy widgets
-    so rapid ``InsertItem`` and ``AppendText`` calls do not trigger a
+    so rapid ``AppendText`` calls do not trigger a
     re-layout per item.
     """
 
     _FORWARDED = (
         'append_text',
-        'append_row',
         'update_progress_bar',
         'update_total_size',
         'update_item_size',
@@ -71,14 +66,12 @@ class WxUIProxy:
         'worker_failed',
     )
 
-    # Maximum number of queued events to process in one flush before
-    # yielding back to the main loop.  Tuned so a 10k-row preview is
-    # broken into ~10 repaints rather than a single multi-second block.
+    # Yield to the main loop even during a burst of errors.
     _CHUNK_SIZE = 1000
 
     def __init__(self, target):
         self._target = target
-        self._queue = []
+        self._queue = deque()
         self._lock = threading.Lock()
         self._scheduled = False
         self._errors = []
@@ -107,8 +100,8 @@ class WxUIProxy:
     def _flush(self):
         """Drain up to ``_CHUNK_SIZE`` queued events on the main thread."""
         with self._lock:
-            chunk = self._queue[:self._CHUNK_SIZE]
-            self._queue = self._queue[self._CHUNK_SIZE:]
+            count = min(len(self._queue), self._CHUNK_SIZE)
+            chunk = [self._queue.popleft() for _ in range(count)]
             more = bool(self._queue)
             # Keep _scheduled True across the re-schedule so no other
             # thread posts a duplicate CallAfter in between.
@@ -155,7 +148,9 @@ class WorkerThread(threading.Thread):
         super().__init__(name='BleachBitWorker', daemon=True)
         self._ui_proxy = WxUIProxy(ui_target)
         # Validate settings before the frame switches to its busy state.
-        self.worker = Worker.Worker(self._ui_proxy, really_delete, operations)
+        self.results = Results()
+        self.worker = Worker.Worker(self._ui_proxy, really_delete, operations,
+                                    result_callback=self.results.append)
 
     def abort(self):
         """Request the worker to stop at the next safe point."""

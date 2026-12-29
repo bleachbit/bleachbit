@@ -42,14 +42,8 @@ logger = logging.getLogger(__name__)
 # simple; the logic may later move to CleanerML metadata.
 _SAFE_OPTION_KEYWORDS = ('cache', 'log', 'vacuum', 'temp')
 
-# Hard cap on the number of lines that the Log ``wx.TextCtrl`` will
-# render.  Previewing a large cache (e.g. 100k+ Firefox files) calls
-# ``append_text`` once per file; every batched ``Thaw`` then re-lays
-# out the entire text buffer, which on GTK is roughly O(N) per thaw
-# and freezes the UI.  All entries are still retained in
-# ``_log_entries`` (so a filtered view can re-render up to the cap),
-# but the widget itself is capped.  The structured Results tab is
-# virtual and has no such cap.
+# Bound the amount of error text rendered by the native text control.
+# File details live in a separate, uncapped virtual list.
 _LOG_DISPLAY_LINE_CAP = 5000
 
 
@@ -64,14 +58,7 @@ _ROW_FIELDS = ('cleaner_name', 'option_name', 'path', 'size_human', 'action')
 
 
 class _VirtualResultsList(wx.ListCtrl):
-    """Virtual ``wx.ListCtrl`` backed by ``MainFrame.visible_rows()``.
-
-    A virtual control renders only the visible items on demand, so
-    ``append_row`` becomes O(1) regardless of how many rows we have
-    already accumulated.  Without this, inserting tens of thousands
-    of rows during a preview of, for example, Firefox cache freezes
-    the wx main thread for many seconds.
-    """
+    """Ask for a cell only when wx needs to paint or read it."""
 
     def __init__(self, parent, rows_getter, fields=_ROW_FIELDS):
         super().__init__(
@@ -89,7 +76,9 @@ class _VirtualResultsList(wx.ListCtrl):
             return ''
         row = rows[item]
         field = self._fields[column]
-        return row[field]
+        if field in ('cleaner_name', 'option_name'):
+            return getattr(row.source, field)
+        return getattr(row, field)
 
 
 class _ShredDialog(wx.Dialog):
@@ -448,11 +437,8 @@ class MainFrame(wx.Frame):
         # startup shred completes or is cancelled.  Mirrors the GTK
         # ``auto_exit`` behavior in :class:`bleachbit.GuiApplication`.
         self._auto_exit = auto_exit
-        # All result rows as dicts {cleaner_id, option_id, cleaner_name,
-        # option_name, path, size, size_human, action}.  ``_visible`` is
-        # the filtered/sorted projection that the virtual ListCtrl reads
-        # from; it is the same list object as ``_rows`` when no filter
-        # is active.
+        # Share the completed run with the virtual list. A filter
+        # creates a projection of row references only when needed.
         self._rows = []
         self._visible = self._rows
         # All log entries as (msg, tag).  The log TextCtrl is a filtered
@@ -468,8 +454,6 @@ class MainFrame(wx.Frame):
         self._errors_only = False
         # Current tree filter query (case-insensitive substring match).
         self._tree_filter_text = ''
-        # True while WxUIProxy is delivering a batch of worker callbacks.
-        self._in_batch = False
         # Warning options waiting for the user to confirm them, as
         # (cleaner_id, option_id, warning) tuples; see _allow_enable.
         self._pending_warnings = []
@@ -655,13 +639,8 @@ class MainFrame(wx.Frame):
         self.notebook = wx.Notebook(right)
 
         # Results tab ---------------------------------------------------
-        # Virtual list: the widget pulls cells from ``self._visible``
-        # via ``_VirtualResultsList.OnGetItemText`` on demand, which
-        # keeps append_row O(1) even for very large previews.
-        # The list sits on a wx.Panel page: on Windows, wx.Notebook
-        # treats Tab pressed in a page that is not a panel as coming
-        # from the tab strip and puts focus back into the page, so Tab
-        # could not leave the list.
+        # Use a panel with TAB_TRAVERSAL around the virtual list so
+        # keyboard users can leave the list with Tab on Windows.
         results_page = wx.Panel(self.notebook)
         self.results = _VirtualResultsList(results_page, self.visible_rows)
         self.results.SetName(_('Results'))
@@ -1628,23 +1607,11 @@ class MainFrame(wx.Frame):
     # Worker UI callbacks (invoked on main thread via WxUIProxy)
     # ------------------------------------------------------------------
     def begin_batch(self):
-        """Freeze heavy widgets around a chunk of worker callbacks.
-
-        Called by :class:`WxUIProxy` before a batch of queued events is
-        delivered, so thousands of ``AppendText`` calls do not trigger a
-        repaint per item.  We also suppress per-row ``SetItemCount``
-        calls inside :meth:`append_row`; the count is synced in
-        :meth:`end_batch` instead.
-        """
-        self._in_batch = True
+        """Avoid repainting the log while delivering a batch of messages."""
         self.log.Freeze()
 
     def end_batch(self):
-        """Thaw the widgets frozen by :meth:`begin_batch` and sync row count."""
         self.log.Thaw()
-        self._in_batch = False
-        # Single SetItemCount per chunk instead of one per appended row.
-        self.results.SetItemCount(len(self._visible))
 
     def _log_from_any_thread(self, msg, tag=None):
         """Route a logger record to :meth:`append_text` safely.
@@ -1686,50 +1653,11 @@ class MainFrame(wx.Frame):
         self.log.AppendText(display)
         self._log_display_count += 1
 
-    def append_row(self, operation_option, label, size, path):
-        """Add one structured result row (called via WxUIProxy).
-
-        ``operation_option`` is 'operation.option_id' as passed to
-        :meth:`bleachbit.Worker.Worker.execute`.  ``label`` is the
-        action label ('delete', 'shred', 'truncate', ...).
-        """
-        if '.' in operation_option:
-            op_id, opt_id = operation_option.split('.', 1)
-        else:
-            op_id, opt_id = operation_option, ''
-        cleaner = backends.get(op_id)
-        cleaner_name = cleaner.get_name() if cleaner else op_id
-        option_name = opt_id
-        if cleaner:
-            for o_id, o_name in cleaner.get_options():
-                if o_id == opt_id:
-                    option_name = o_name
-                    break
-        if isinstance(size, int):
-            human_size = FileUtilities.bytes_to_human(size)
-            size_sort = size
-        else:
-            human_size = '?'
-            size_sort = -1
-        row = {
-            'cleaner_id': op_id,
-            'option_id': opt_id,
-            'cleaner_name': cleaner_name,
-            'option_name': option_name,
-            'path': path or '',
-            'size': size_sort,
-            'size_human': human_size,
-            'action': label or '',
-        }
-        self._rows.append(row)
-        # Fast path: when no filter is active ``_visible`` is the same
-        # list object as ``_rows`` and is therefore already up to date.
-        if self._visible is not self._rows and self._row_visible(row):
-            self._visible.append(row)
-        # Inside a WxUIProxy batch, SetItemCount is deferred to
-        # end_batch so we do not call it thousands of times per second.
-        if not getattr(self, '_in_batch', False):
-            self.results.SetItemCount(len(self._visible))
+    def _receive_results(self):
+        """Take ownership after the worker has stopped appending rows."""
+        if self._worker_thread is not None:
+            self._rows = self._worker_thread.results.rows
+            self._refresh_results()
 
     def update_progress_bar(self, value):
         if isinstance(value, str):
@@ -1773,6 +1701,7 @@ class MainFrame(wx.Frame):
         self.btn_abort.Disable()
 
     def worker_failed(self, message):
+        self._receive_results()
         self._finish_worker()
         self.gauge.SetValue(0)
         self.status.SetLabel(message)
@@ -1780,6 +1709,7 @@ class MainFrame(wx.Frame):
             self.Close()
 
     def worker_done(self, worker, really_delete):
+        self._receive_results()
         self.gauge.SetValue(100)
         if worker.is_aborted:
             done_msg = _('Aborted.')
@@ -1827,13 +1757,13 @@ class MainFrame(wx.Frame):
         return idxs
 
     def _selected_rows(self):
-        """Return the row dicts behind the selected ListCtrl rows."""
+        """Return the records behind the selected ListCtrl rows."""
         visible = self.visible_rows()
         return [visible[i] for i in self._selected_indices()
                 if i < len(visible)]
 
     def _selected_paths(self):
-        return [r['path'] for r in self._selected_rows() if r['path']]
+        return [r.path for r in self._selected_rows() if r.path]
 
     def _on_result_key_context_menu(self, evt):
         """Open the Results menu for Shift+F10 and the Menu key.
@@ -1855,7 +1785,7 @@ class MainFrame(wx.Frame):
 
     def _on_result_context_menu(self, _evt, pos=wx.DefaultPosition):
         rows = self._selected_rows()
-        paths = [r['path'] for r in rows if r['path']]
+        paths = [r.path for r in rows if r.path]
         if not rows:
             return
         menu = wx.Menu()
@@ -1879,11 +1809,12 @@ class MainFrame(wx.Frame):
         opt_keys = []
         seen = set()
         for row in rows:
-            key = (row['cleaner_id'], row['option_id'])
-            if key in seen or not row['option_id']:
+            source = row.source
+            key = (source.cleaner_id, source.option_id)
+            if key in seen or not source.option_id:
                 continue
             seen.add(key)
-            opt_keys.append((key, row['cleaner_name'], row['option_name']))
+            opt_keys.append((key, source.cleaner_name, source.option_name))
         if opt_keys:
             menu.AppendSeparator()
         uncheck_items = []
@@ -1991,11 +1922,11 @@ class MainFrame(wx.Frame):
     def _on_result_col_click(self, evt):
         col = evt.GetColumn()
         keys = {
-            COL_CLEANER: lambda r: r['cleaner_name'].lower(),
-            COL_OPTION: lambda r: r['option_name'].lower(),
-            COL_PATH: lambda r: r['path'].lower(),
-            COL_SIZE: lambda r: r['size'],
-            COL_ACTION: lambda r: r['action'].lower(),
+            COL_CLEANER: lambda r: r.source.cleaner_name.lower(),
+            COL_OPTION: lambda r: r.source.option_name.lower(),
+            COL_PATH: lambda r: r.path.lower(),
+            COL_SIZE: lambda r: r.size if r.size is not None else -1,
+            COL_ACTION: lambda r: r.action.lower(),
         }
         # Sort the underlying list, then rebuild the filter projection.
         self._rows.sort(key=keys.get(col, keys[COL_CLEANER]))
@@ -2018,19 +1949,6 @@ class MainFrame(wx.Frame):
         self._refresh_results()
         self._refresh_log()
 
-    def _row_visible(self, row):
-        if self._errors_only:
-            # Results rows have no error concept; hide them all when
-            # "errors only" is active.
-            return False
-        if not self._filter_text:
-            return True
-        needle = self._filter_text
-        for field in ('cleaner_name', 'option_name', 'path', 'action'):
-            if needle in row[field].lower():
-                return True
-        return False
-
     def _log_entry_visible(self, msg, tag):
         if self._errors_only and tag != 'error':
             return False
@@ -2042,21 +1960,16 @@ class MainFrame(wx.Frame):
         return self._visible
 
     def _refresh_results(self):
-        """Rebuild ``self._visible`` from ``self._rows`` + filter."""
+        """Rebuild the view without transferring selection to other files."""
+        for index in self._selected_indices():
+            self.results.Select(index, False)
         if self._errors_only:
-            # Results have no 'error' concept.
             self._visible = []
-        elif not self._filter_text:
-            self._visible = self._rows
-        else:
-            needle = self._filter_text
+        elif self._filter_text:
             self._visible = [
-                r for r in self._rows
-                if needle in r['cleaner_name'].lower()
-                or needle in r['option_name'].lower()
-                or needle in r['path'].lower()
-                or needle in r['action'].lower()
-            ]
+                r for r in self._rows if r.matches(self._filter_text)]
+        else:
+            self._visible = self._rows
         self.results.SetItemCount(len(self._visible))
         self.results.Refresh()
 

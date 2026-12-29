@@ -48,6 +48,7 @@ bleachbit/GUIwx/
     MainFrame.py                # main window, tree, results table, log
     LoaderThread.py             # threads bleachbit.Cleaner.register_cleaners
     PreferencesDialog.py        # preferences: the seven pages of the GTK dialog
+    Results.py                  # compact, per-run file details
     WorkerThread.py             # threads bleachbit.Worker.Worker
 ```
 
@@ -56,20 +57,18 @@ are untouched.
 
 ## Architecture
 
-- `bleachbit.Cleaner`, `bleachbit.CleanerML`, `bleachbit.Options` and
-  `bleachbit.Worker` are reused unchanged apart from one optional hook
-  (see below).
-- `bleachbit.Worker.Worker` expects a UI object with
-  `append_text`, `update_progress_bar`, `update_total_size`,
-  `update_item_size`, and `worker_done` methods.  It also calls an
-  optional `append_row(operation_option, label, size, path)` when that
-  attribute is present, so a UI can build a structured results view
-  without parsing the plain-text log.  The GTK front-end does not
-  implement `append_row` and is therefore unaffected.
-- `WorkerThread.WxUIProxy` implements that interface and forwards every
-  call to `MainFrame` via `wx.CallAfter`, so the `Worker` generator can
-  be drained on a background thread while all widget updates happen on
-  the wx main thread.
+- wx reuses the existing `Cleaner`, `CleanerML`, `Options`, and `Worker`
+  modules. Its `WorkerThread` passes a `result_callback` to `Worker`.
+  Each visible command result is collected on the worker thread. The
+  default worker still emits plain text and supports `append_row`.
+- `Results` holds a path, action, raw size, and reference to a shared
+  cleaner and option for each record. The main thread takes the list
+  once at completion, including partial results on abort or failure.
+  This uses memory proportional to the number of results. No file
+  listing is saved to disk. The virtual list formats sizes as needed.
+- `WorkerThread.WxUIProxy` delivers progress, diagnostics, and the
+  final summary in batches via `wx.CallAfter`. Ordinary file records
+  require no GUI callbacks.
 - `LoaderThread` drains `Cleaner.register_cleaners()` on a background
   thread so the UI remains responsive while CleanerML and Winapp2.ini
   cleaners are loaded.  Progress messages are forwarded to the status
@@ -96,7 +95,8 @@ The right pane is a `wx.Notebook` with two tabs:
   - *Uncheck option: \<Cleaner\> — \<Option\>* — one entry per
     distinct `(cleaner_id, option_id)` across the selection; toggles
     the matching tree checkbox off and persists via `set_tree`.
-- **Log** — plain-text log.
+- **Log** holds messages, errors, and totals. Use the file list for
+  individual actions and paths.
 
 A filter bar above the notebook applies to both tabs:
 

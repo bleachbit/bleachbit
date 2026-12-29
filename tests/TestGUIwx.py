@@ -225,75 +225,86 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertFalse(model.GetValue(b1_item, 0))
 
     def test_results_rows_filter_and_sort(self):
-        """Test results row filtering, errors-only, and sorting."""
-        main_frame = self.MainFrameModule.MainFrame
+        """Filtering or sorting must never transfer selection to another path."""
+        from bleachbit.GUIwx.Results import ResultRow, Source
+        frame = self.frame
+        self.addCleanup(frame._clear_results)
+        self.addCleanup(setattr, frame, '_filter_text', frame._filter_text)
+        self.addCleanup(setattr, frame, '_errors_only', frame._errors_only)
+        frame._filter_text = ''
+        frame._errors_only = False
+        frame._rows = [
+            ResultRow(Source('system', 'cache', 'System', 'Cache'),
+                      'delete', 20, '/tmp/b'),
+            ResultRow(Source('firefox', 'cache', 'Firefox', 'Cache'),
+                      'truncate', 5, '/home/user/.mozilla/cache'),
+            ResultRow(Source('chromium', 'history', 'Chromium', 'History'),
+                      'delete', 10, '/home/user/.config/chromium')]
+        frame._refresh_results()
+        self.assertIs(frame._visible, frame._rows)
+        self.assertEqual(3, frame.results.GetItemCount())
+        frame.results.Select(0)
+        self.assertEqual(['/tmp/b'], frame._selected_paths())
+        for needle in ('mozilla', 'firefox', 'truncate'):
+            frame._filter_text = needle
+            frame._refresh_results()
+            self.assertEqual([frame._rows[1]], frame._visible)
+            self.assertEqual([], frame._selected_paths())
+        frame._errors_only = True
+        frame._refresh_results()
+        self.assertEqual(0, frame.results.GetItemCount())
+        frame._errors_only = False
+        frame._filter_text = ''
+        frame._refresh_results()
+        frame.results.Select(0)
+        event = mock.Mock()
+        event.GetColumn.return_value = self.MainFrameModule.COL_SIZE
+        frame._on_result_col_click(event)
+        self.assertEqual([5, 10, 20], [r.size for r in frame._rows])
+        self.assertEqual([], frame._selected_paths())
 
-        class FakeResults:
-            def __init__(self):
-                self.item_count = None
-                self.refresh_count = 0
+    def test_large_preview_keeps_detail_off_ui_queue(self):
+        """The worker hands off all rows without per-file UI callbacks."""
+        from bleachbit.Cleaner import Cleaner, backends
+        from bleachbit.GUIwx import Results
 
-            def SetItemCount(self, count):
-                self.item_count = count
+        class Command:
+            def __init__(self, number):
+                self.number = number
 
-            def Refresh(self):
-                self.refresh_count += 1
+            def execute(self, _delete):
+                yield {'label': 'Delete', 'path': 'item-%d' % self.number,
+                       'size': 20, 'n_deleted': 1, 'n_special': 0}
 
-        class ResultsOwner:
-            _row_visible = main_frame._row_visible
-            _refresh_results = main_frame._refresh_results
-            _on_result_col_click = main_frame._on_result_col_click
-
-        class Event:
-            def __init__(self, column):
-                self._column = column
-
-            def GetColumn(self):
-                return self._column
-
-        owner = ResultsOwner()
-        owner._errors_only = False
-        owner._filter_text = ''
-        owner.results = FakeResults()
-        owner._rows = [
-            {
-                'cleaner_name': 'System', 'option_name': 'Cache',
-                'path': '/tmp/b', 'size': 20, 'size_human': '20 B',
-                'action': 'delete',
-            },
-            {
-                'cleaner_name': 'Firefox', 'option_name': 'Cache',
-                'path': '/home/user/.mozilla/cache', 'size': 5,
-                'size_human': '5 B', 'action': 'truncate',
-            },
-            {
-                'cleaner_name': 'Chromium', 'option_name': 'History',
-                'path': '/home/user/.config/chromium', 'size': 10,
-                'size_human': '10 B', 'action': 'delete',
-            },
-        ]
-        owner._visible = owner._rows
-
-        owner._refresh_results()
-        self.assertIs(owner._visible, owner._rows)
-        self.assertEqual(3, owner.results.item_count)
-
-        owner._filter_text = 'mozilla'
-        owner._refresh_results()
-        self.assertEqual(
-            ['/home/user/.mozilla/cache'],
-            [row['path'] for row in owner._visible])
-
-        owner._errors_only = True
-        owner._refresh_results()
-        self.assertEqual([], owner._visible)
-        self.assertEqual(0, owner.results.item_count)
-
-        owner._errors_only = False
-        owner._filter_text = ''
-        owner._on_result_col_click(Event(self.MainFrameModule.COL_SIZE))
-        self.assertEqual([5, 10, 20], [row['size'] for row in owner._rows])
-        self.assertEqual(4, owner.results.refresh_count)
+        count = 10000
+        cleaner = Cleaner(BROWSER1_ID, 'Browser')
+        cleaner.add_option('cache', 'Cache', 'Browser cache')
+        cleaner.get_commands = lambda _oid: (Command(i) for i in range(count))
+        frame = self.frame
+        self.addCleanup(frame._clear_results)
+        with mock.patch.dict(backends, {BROWSER1_ID: cleaner}), \
+                mock.patch.object(Results, 'bytes_to_human') as fmt:
+            frame._start_worker(False, {BROWSER1_ID: ['cache']})
+            thread = frame._worker_thread
+            thread.join(timeout=10)
+            self.assertFalse(thread.is_alive())
+            self.assertFalse(frame._rows)
+            self.assertLess(len(thread._ui_proxy._queue), 20)
+            self.app.ProcessPendingEvents()
+            self.assertEqual([], thread.ui_errors)
+            self.assertIsNone(frame._worker_thread)
+            self.assertEqual(count, thread.worker.total_deleted)
+            self.assertEqual(count * 20, thread.worker.total_bytes)
+            self.assertIs(frame._rows, thread.results.rows)
+            self.assertEqual(count, len(frame._rows))
+            self.assertIs(frame._rows[0].source, frame._rows[-1].source)
+            self.assertNotIn('item-0', frame.log.GetValue())
+            fmt.assert_not_called()
+            fmt.return_value = '20 B'
+            self.assertEqual('20 B', frame._rows[-1].size_human)
+            fmt.assert_called_once_with(20)
+        self.assertEqual('item-9999', frame._rows[-1].path)
+        self.assertEqual('Browser', frame._rows[-1].source.cleaner_name)
 
     def _record_navigation(self, window):
         """Capture navigation events that reach ``window``.
@@ -397,9 +408,9 @@ class GUIwxTestCase(common.BleachbitTestCase):
     def test_keyboard_opens_results_context_menu(self):
         """Shift+F10 in the Results list opens its menu (issue #2352)."""
         results = self.frame.results
-        row = {'path': 'C:\\a.txt', 'cleaner_id': BROWSER1_ID,
-               'option_id': 'cache', 'cleaner_name': 'Browser',
-               'option_name': 'Cache'}
+        from bleachbit.GUIwx.Results import ResultRow, Source
+        row = ResultRow(Source(BROWSER1_ID, 'cache', 'Browser', 'Cache'),
+                        'delete', 5, os.path.join(self.tempdir, 'a.txt'))
         results.SetItemCount(1)
         results.Focus(0)
         rect = results.GetItemRect(0)

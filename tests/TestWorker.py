@@ -258,6 +258,38 @@ class WorkerTestCase(common.BleachbitTestCase):
             self.assertEqual(worker.total_bytes, bytes_expected_nt)
             self.assertEqual(worker.total_deleted, count_deleted_nt)
 
+    def test_result_callback(self):
+        """A collector can opt out of formatting without affecting totals."""
+        ui = mock.Mock()
+        cmd = mock.Mock()
+        collect = mock.Mock()
+        worker = Worker(ui, False, {'test': ['cache']},
+                        result_callback=collect)
+        with mock.patch.object(FileUtilities, 'bytes_to_human') as fmt:
+            for label, size in (('Delete', 42), ('Clear', None), ('', 3)):
+                cmd.execute.return_value = [
+                    {'label': label, 'path': 'path', 'size': size,
+                     'n_deleted': 1, 'n_special': 2}]
+                list(worker.execute(cmd, 'test.cache'))
+            fmt.assert_not_called()
+        self.assertEqual([mock.call('test.cache', 'Delete', 42, 'path'),
+                          mock.call('test.cache', 'Clear', None, 'path')],
+                         collect.call_args_list)
+        self.assertEqual((45, 3, 6), (worker.total_bytes, worker.total_deleted,
+                                      worker.total_special))
+        ui.append_text.assert_not_called()
+        ui.append_row.assert_not_called()
+
+        # Other front-ends retain their plain text and optional row callback.
+        worker = Worker(ui, False, {'test': ['cache']})
+        cmd.execute.return_value = [
+            {'label': 'Clear', 'path': 'path', 'size': None,
+             'n_deleted': 0, 'n_special': 1}]
+        list(worker.execute(cmd, 'test.cache'))
+        ui.append_text.assert_called_once_with('Clear ?B path\n')
+        ui.append_row.assert_called_once_with(
+            'test.cache', 'Clear', None, 'path')
+
     def test_run_invalidates_process_cache(self):
         """Each run rescans instead of reusing a cached process list"""
         missing = os.path.join(self.tempdir, 'does-not-exist')
