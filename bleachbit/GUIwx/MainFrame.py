@@ -517,6 +517,7 @@ class MainFrame(wx.Frame):
         self._outcome = None
         self._run_scope = {}
         self._run_is_selection = False
+        self._partial = False
         self._stale = ''
         self._current_really_delete = False
         # Current tree filter query (case-insensitive substring match).
@@ -1325,8 +1326,10 @@ class MainFrame(wx.Frame):
         elif self._outcome is not None:
             result = self._outcome
             if self._stale:
-                result = dict(result, kicker=_(
-                    'Previous preview'))
+                heading = _('Previous preview')
+                if self._partial:
+                    heading += ' · ' + _('Partial results.')
+                result = dict(result, kicker=heading)
             # The highlighted option may have nothing to do with this
             # run. Distinguish its current state from the report above.
             if name and isinstance(self._focused, _OptionNode):
@@ -1695,6 +1698,10 @@ class MainFrame(wx.Frame):
                 scope = _('%(cleaner)s - %(option)s') % {
                     'cleaner': cleaner.get_name() if cleaner else cid,
                     'option': self._option_name(cid, ids[0])}
+        if mention_preview and self._partial:
+            scope += '\n' + _('The preview was incomplete. Cleaning may affect '
+                              'files that were not shown.')
+            mention_preview = False
         return delete_confirmation_dialog(
             self, mention_preview, scope=scope,
             consequences=self._consequence_text(operations, include_names=not single))
@@ -1725,7 +1732,9 @@ class MainFrame(wx.Frame):
         adv.AboutBox(info)
 
     def _on_close(self, evt):
-        if self._worker_thread is not None and self._worker_thread.is_alive():
+        thread = self._worker_thread
+        if (thread is not None and thread.is_alive()
+                and self._current_really_delete and evt.CanVeto()):
             dlg = wx.MessageDialog(
                 self,
                 _('A cleaning operation is running.  Abort and exit?'),
@@ -1736,8 +1745,13 @@ class MainFrame(wx.Frame):
                     return
             finally:
                 dlg.Destroy()
-            self._worker_thread.abort()
-            self._worker_thread.join(timeout=5.0)
+        # A preview can be cancelled without a decision. During a clean
+        # the worker may already have finished inside ShowModal.
+        if not self or self.IsBeingDeleted():
+            evt.Skip()
+            return
+        if thread is not None and thread is self._worker_thread:
+            thread.shutdown()
         self._cancel_file_search()
         self._save_geometry()
         # Detach the log handler so any stray worker-thread log
@@ -1976,6 +1990,7 @@ class MainFrame(wx.Frame):
             return
         # A refused operation must leave the previous details intact.
         self._outcome = None
+        self._partial = False
         self._stale = ''
         self._run_scope = {}
         self._tree_model.clear_sizes()
@@ -2145,6 +2160,7 @@ class MainFrame(wx.Frame):
         self._update_file_count()
 
     def worker_failed(self, message):
+        self._partial = True
         self._receive_results()
         self._outcome = {
             'kicker': _('Cleaning') if self._current_really_delete else _('Preview'),
@@ -2157,6 +2173,7 @@ class MainFrame(wx.Frame):
             self.Close()
 
     def worker_done(self, worker, really_delete):
+        self._partial = worker.is_aborted or bool(worker.total_errors)
         self._receive_results()
         self.gauge.SetValue(100)
         if worker.is_aborted:
@@ -2189,6 +2206,8 @@ class MainFrame(wx.Frame):
                     'option': self._option_name(cid, ids[0])}
         if worker.is_aborted:
             heading = _('Aborted. Partial results.') + ' ' + heading
+        elif self._partial:
+            heading = _('Partial results.') + ' ' + heading
         self._outcome = {
             'kicker': heading,
             'title': FileUtilities.bytes_to_human(worker.total_bytes),
@@ -2505,8 +2524,6 @@ class MainFrame(wx.Frame):
             text = _('File details will be available when the operation finishes.')
         elif self._file_search is not None:
             text = _('Searching files\u2026')
-        elif self._stale:
-            text = self._stale
         elif not self._outcome:
             text = _('Run a preview to see files.')
         elif self._filter_text:
@@ -2514,6 +2531,10 @@ class MainFrame(wx.Frame):
                 'shown': len(self._visible), 'total': len(self._rows)}
         else:
             text = _('Actions: %d') % len(self._rows)
+        if self._partial:
+            text = _('Partial results.') + ' ' + text
+        if self._stale:
+            text = self._stale + '   ' + text
         self.file_count.SetLabelText(text)
         self.file_count.GetParent().Layout()
 

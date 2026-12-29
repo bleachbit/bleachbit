@@ -125,9 +125,13 @@ Preview and Clean include previously checked options hidden by a search.
 Files and Log have independent searches. File search matches the path,
 cleaner, option, or action. Large searches run on a background thread.
 A new query, sort, or run cancels the previous search and discards late
-results. *Errors only* affects only the Log. File
-search and row selection never limit the scope of the main Clean action.
-The file context menu can shred selected paths with a separate review.
+results. *Errors only* affects only the Log. File search and row selection
+never limit the scope of the main Clean action. The file context menu can
+shred selected paths with a separate review.
+
+Files labels partial results after an abort, error, or failure. If Clean
+would run the same options after an incomplete preview, the normal
+confirmation explains that more files may be affected.
 
 ## Persistence and preferences
 
@@ -349,8 +353,10 @@ confirmation, including in expert mode.
 
 ## Aborting a long-running operation
 
-During a run, **Abort** replaces the action buttons and sets `Worker.is_aborted = True`.  The
-worker generator checks that flag at every yield point, including the
+Closing the window cancels a preview without a dialog. During cleaning,
+wx asks whether to abort and exit. **Abort** replaces the action buttons
+while the worker runs and sets `Worker.is_aborted = True`. The worker
+generator checks that flag at every yield point, including the
 2-second yield inside `Wipe.wipe_path` used for `system.empty_space`,
 so pressing Abort during a free-space wipe causes the wipe to stop
 and clean up its temporary files at the next checkpoint (up to a

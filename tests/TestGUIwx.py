@@ -843,6 +843,47 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertIsNone(frame._worker_thread)
         self.assertEqual(enabled, [btn.IsEnabled() for btn in buttons])
 
+    def test_close_during_a_run(self):
+        """Preview closes quietly. A clean can finish during the question."""
+        frame = self.frame
+        thread = mock.Mock()
+        event = mock.Mock()
+
+        def finish():
+            frame._worker_thread = None
+            return wx.ID_YES
+
+        with mock.patch.object(frame, '_worker_thread', thread), \
+                mock.patch.object(frame, '_current_really_delete', True), \
+                mock.patch.object(frame, '_log_handler', None), \
+                mock.patch.object(frame, '_save_geometry'), \
+                mock.patch.object(wx.MessageDialog, 'ShowModal',
+                                  return_value=wx.ID_NO) as ask:
+            frame._on_close(event)
+            event.Veto.assert_called_once()
+            thread.shutdown.assert_not_called()
+            ask.side_effect = finish
+            frame._on_close(event)
+            event.Skip.assert_called_once()
+            thread.shutdown.assert_not_called()
+            frame._worker_thread = thread
+            frame._current_really_delete = False
+            frame._on_close(event)
+            self.assertEqual(2, ask.call_count)
+            thread.shutdown.assert_called_once()
+
+    def test_shutdown_drops_worker_callbacks(self):
+        """An already queued completion should not touch a closed frame."""
+        target = mock.Mock()
+        thread = self.WorkerThreadModule.WorkerThread(
+            target, False, {'system': ['tmp']})
+        thread.worker.ui.worker_done(thread.worker, False)
+        thread.shutdown()
+        thread.log_message('late error', 'error')
+        self.app.ProcessPendingEvents()
+        self.assertEqual([], target.mock_calls)
+        self.assertEqual([], thread.ui_errors)
+
     def test_worker_abort_delivers_completion(self):
         """Let the generator send worker_done even after an abort."""
         target = mock.Mock()
@@ -1351,6 +1392,35 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertIn(label % 17, summary)
                 self.assertIn(translate("Special operations: %d") % 3, summary)
                 self.assertIn(translate("Errors: %d") % 2, summary)
+
+    def test_incomplete_preview_remains_identifiable(self):
+        """Keep partial results distinct in Files and in the final decision."""
+        frame = self.frame
+        module = self.MainFrameModule
+        scope = {'system': ['tmp']}
+        with mock.patch.object(frame, '_run_scope', scope), \
+                mock.patch.object(frame, '_current_really_delete', False), \
+                mock.patch.object(frame, '_stale', ''), \
+                mock.patch.object(frame, '_partial', False), \
+                mock.patch.object(frame, '_outcome', None), \
+                mock.patch.object(frame, '_collect_operations', return_value=scope), \
+                mock.patch.object(frame, '_delete_confirmation_required', return_value=True), \
+                mock.patch.object(module, 'delete_confirmation_dialog',
+                                  return_value=False) as ask, \
+                mock.patch.object(frame, '_start_worker') as start:
+            for aborted, errors in ((True, 0), (False, 1)):
+                worker = mock.Mock(is_aborted=aborted, operations=scope,
+                                   total_deleted=7, total_special=0,
+                                   total_errors=errors, total_bytes=42)
+                frame.worker_done(worker, False)
+                self.assertIn(module._('Partial results.'),
+                              frame.file_count.GetLabelText())
+                frame._on_clean(None)
+                self.assertFalse(ask.call_args.args[1])
+                self.assertIn(module._('The preview was incomplete. Cleaning may affect '
+                                       'files that were not shown.'),
+                              ask.call_args.kwargs['scope'])
+                start.assert_not_called()
 
     def test_worker_done_removes_gui_cleaner(self):
         """The transient shred cleaner does not leak after deleting."""

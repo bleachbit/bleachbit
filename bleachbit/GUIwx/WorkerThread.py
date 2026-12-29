@@ -83,12 +83,20 @@ class WxUIProxy:
         with self._lock:
             return list(self._errors)
 
+    def detach(self):
+        """Discard pending callbacks before the main window is destroyed."""
+        with self._lock:
+            self._target = None
+            self._queue.clear()
+
     def __getattr__(self, name):
         if name not in self._FORWARDED:
             raise AttributeError(name)
 
         def _enqueue(*args, **kwargs):
             with self._lock:
+                if self._target is None:
+                    return
                 if name == 'append_messages' and self._queue:
                     # Extend only the last undelivered batch, preserving
                     # order relative to progress and final totals.
@@ -167,6 +175,13 @@ class WorkerThread(threading.Thread):
     def abort(self):
         """Request the worker to stop at the next safe point."""
         self.worker.abort()
+
+    def shutdown(self):
+        """Stop delivery even if the worker has just left its final batch."""
+        self._ui_proxy.detach()
+        if self.is_alive():
+            self.abort()
+            self.join(timeout=5.0)
 
     @property
     def ui_errors(self):
