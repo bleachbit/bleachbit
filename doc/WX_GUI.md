@@ -82,13 +82,17 @@ are untouched.
 
 The cleaner tree is the only checklist. Search for cleaners and options,
 or use *Find caches* and *Find cookies* as starting points. These searches
-leave all checkboxes unchanged. *Quick select* replaces the selection
-using the existing keyword heuristic. A cleaner's checkbox applies only
-to options visible under that cleaner. Searching for Cache and checking
-a browser therefore leaves hidden cookies alone. A partially checked
-group shows its selection count in the native row text. The context
-menu can still select every option in a cleaner. Preview and Clean
-include previously checked options hidden by a tree search.
+leave all checkboxes unchanged. *Quick select* clears the tree search
+and replaces the selection across all cleaners using known option IDs
+for caches, temporary files, and vacuuming. It excludes protected
+options. Some cleaners use the same ID for conversations and diagnostic
+logs, so users select logs manually. Review the selection before cleaning.
+
+A cleaner's checkbox applies only to options visible under that cleaner.
+Searching for Cache and checking a browser leaves hidden cookies alone.
+A partially checked group shows its selection count in the native row
+text. The context menu can still select every option in a cleaner.
+Preview and Clean include previously checked options hidden by a search.
 
 - **Overview** explains the highlighted cleaner or option and shows the
   worker's totals after a run. The tree shows per-cleaner and per-option

@@ -1372,8 +1372,35 @@ class GUIwxTestCase(common.BleachbitTestCase):
             else:
                 backends['_gui'] = saved_gui
 
-    def test_select_safe_preserves_selection_during_cleaner_reload(self):
-        """Select safe keeps the existing checks while enabling is blocked."""
+    def test_quick_select_excludes_chat_logs(self):
+        """Translated labels are not a safe way to choose what to delete."""
+        from bleachbit.Cleaner import Cleaner, backends
+        frame = self.frame
+        cleaner = Cleaner(BROWSER1_ID, 'Example')
+        # Pidgin uses 'logs' for chat logs, and Skype uses 'chat_logs'.
+        for oid, label in (('logs', 'Chat logs'), ('chat_logs', 'Chat logs'),
+                           ('passwords', 'Saved logins'), ('cookies', 'Cookies'),
+                           ('cache', 'Zwischenspeicher'), ('tmp', 'Temporary files'),
+                           ('vacuum', 'Vacuum')):
+            cleaner.add_option(oid, label, 'Example')
+            self.addCleanup(options.set_tree, BROWSER1_ID, oid,
+                            options.get_tree(BROWSER1_ID, oid))
+        cleaner.warnings['tmp'] = 'Needs confirmation'
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(frame.tree_search.SetValue, '')
+        with mock.patch.dict(backends, {BROWSER1_ID: cleaner}, clear=True):
+            frame._populate_tree()
+            frame._tree_model.set_option_checked(BROWSER1_ID, 'cookies', True)
+            frame.tree_search.SetValue('Chat')
+            frame._on_quick_select(None)
+            self.assertEqual('', frame.tree_search.GetValue())
+            self.assertEqual('', frame._tree_filter_text)
+            self.assertEqual({BROWSER1_ID: ['cache', 'vacuum']},
+                             frame._collect_operations())
+            self.assertFalse(frame._pending_warnings)
+
+    def test_quick_select_preserves_selection_during_cleaner_reload(self):
+        """Quick select keeps the existing checks while enabling is blocked."""
         frame = self.frame
         module = self.MainFrameModule
         model = module._CleanerTreeModel()
@@ -1388,7 +1415,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 mock.patch.object(frame, '_loader_thread', object()), \
                 mock.patch.object(frame, 'show_infobar') as notice, \
                 mock.patch.object(frame, 'SetStatusText') as status:
-            frame._on_select_safe(None)
+            frame._on_quick_select(None)
             self.assertEqual(
                 {BROWSER1_ID: ['cookies']}, frame._collect_operations())
             notice.assert_called_once_with(
@@ -2210,11 +2237,11 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 frame._pending_warnings = []
                 frame._confirming_warnings = False
 
-                # "Select safe" never picks an option with a warning.
-                with mock.patch.object(module, '_SAFE_OPTION_KEYWORDS',
-                                       ('cache', 'cookies')), \
+                # Quick select never picks an option with a warning.
+                with mock.patch.object(module, '_QUICK_OPTION_IDS',
+                                       {'cache', 'cookies'}), \
                         mock.patch.object(module.wx, 'CallAfter') as call_after:
-                    frame._on_select_safe(None)
+                    frame._on_quick_select(None)
                 call_after.assert_not_called()
                 self.assertEqual([False, True], checked())
         finally:

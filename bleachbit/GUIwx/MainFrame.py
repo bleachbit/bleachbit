@@ -26,7 +26,7 @@ from bleachbit.Options import options
 from bleachbit.SystemInformation import get_outdated_build_notice
 from bleachbit.Wipe import detect_orphaned_wipe_files
 
-from bleachbit.GUIwx.Accessibility import NoticeBar, set_accessible_name
+from bleachbit.GUIwx.Accessibility import NoticeBar, set_accessible_name, set_tooltip
 from bleachbit.GUIwx.Dialogs import (SettingsReadErrorDialog,
                                      delete_confirmation_dialog,
                                      gtk_mnemonic_to_wx as _gtk_mnemonic_to_wx)
@@ -38,10 +38,11 @@ from bleachbit.GUIwx.WorkerThread import WorkerThread
 
 logger = logging.getLogger(__name__)
 
-# Keywords used by the "Select safe" toolbar button to select low-risk
-# options (caches, logs, vacuum, temporary files).  Kept intentionally
-# simple; the logic may later move to CleanerML metadata.
-_SAFE_OPTION_KEYWORDS = ('cache', 'log', 'vacuum', 'temp')
+# Match known option IDs, never words in translated labels. In particular,
+# "log" also matches "Chat logs", sometimes even with the ID "logs".
+_QUICK_OPTION_IDS = frozenset((
+    'cache', 'ide_cache', 'vacuum', 'tmp', 'temp', 'temporary_files',
+))
 
 # Bound the amount of error text rendered by the native text control.
 # File details live in a separate, uncapped virtual list.
@@ -762,9 +763,10 @@ class MainFrame(wx.Frame):
 
     def _build_actions(self, panel, outer):
         self._actions = wx.BoxSizer(wx.HORIZONTAL)
-        self.btn_select_safe = wx.Button(panel, label=_('Quick select'))
-        self.btn_select_safe.SetToolTip(
-            _('Replace the selection with matching caches, logs, and temporary files.'))
+        self.btn_quick = wx.Button(panel, label=_('Quick select'))
+        set_tooltip(self.btn_quick, _(
+            'Replace the selection with caches, temporary files, and '
+            'database vacuuming. Review the checked options before cleaning.'))
         self.btn_deselect_all = wx.Button(panel, label=_('Deselect All'))
         self.btn_back = wx.Button(panel, label=_('Back to overview'))
         self.btn_back.Bind(wx.EVT_BUTTON, self._focus_overview)
@@ -783,14 +785,14 @@ class MainFrame(wx.Frame):
         self.btn_preview.Bind(wx.EVT_BUTTON, self._on_preview)
         self.btn_clean.Bind(wx.EVT_BUTTON, self._on_clean)
         self.btn_abort.Bind(wx.EVT_BUTTON, self._on_abort)
-        self.btn_select_safe.Bind(wx.EVT_BUTTON, self._on_select_safe)
+        self.btn_quick.Bind(wx.EVT_BUTTON, self._on_quick_select)
         self.btn_deselect_all.Bind(wx.EVT_BUTTON, self._on_deselect_all)
         self.gauge = wx.Gauge(panel, range=100)
         self.gauge.SetName(_('Progress'))
         self.status = wx.StaticText(panel, label='', style=wx.ST_ELLIPSIZE_END)
         self.status.SetName(_('Status'))
         gap = self.FromDIP(8)
-        for button in (self.btn_select_safe, self.btn_deselect_all, self.btn_back):
+        for button in (self.btn_quick, self.btn_deselect_all, self.btn_back):
             self._actions.Add(
                 button, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
         self._actions.Add(
@@ -816,7 +818,7 @@ class MainFrame(wx.Frame):
         self.btn_abort.GetParent().Layout()
 
     def _show_selection_actions(self, busy, page):
-        self.btn_select_safe.Show(not busy and page != FILES)
+        self.btn_quick.Show(not busy and page != FILES)
         self.btn_deselect_all.Show(not busy and page != FILES)
         self.btn_back.Show(not busy and page == FILES)
         self.btn_clean.SetLabel(
@@ -1412,28 +1414,21 @@ class MainFrame(wx.Frame):
         evt.Skip()
 
     def _set_all_checked(self, checked, predicate=None):
-        """Check or uncheck every option that ``predicate`` accepts.
+        """Replace the whole selection, including options hidden by search.
 
-        ``predicate`` receives ``(cleaner_id, option_id, option_label)``.
-        Iterates over the model's full dataset (not the live view) so
-        options hidden by the current filter are still updated.  Like a
-        click in the tree, checking an option with a warning goes
-        through ``_allow_enable``.
+        When checking, an optional predicate limits the new selection.
+        The usual warning and expert restrictions still apply.
         """
-        if not checked:
-            self._pending_warnings.clear()
+        self._pending_warnings.clear()
         touched = set()
         for cn in self._tree_model.cleaner_nodes():
             for o in self._tree_model.all_options(cn.cleaner_id):
-                if predicate is not None and not predicate(
-                        o.cleaner_id, o.option_id, o.label):
-                    continue
-                cur = options.get_tree(o.cleaner_id, o.option_id)
-                if cur != checked:
-                    if checked and not self._allow_enable(
-                            o.cleaner_id, o.option_id):
+                wanted = checked and (predicate is None or
+                                      predicate(o.cleaner_id, o.option_id))
+                if options.get_tree(o.cleaner_id, o.option_id) != wanted:
+                    if wanted and not self._allow_enable(o.cleaner_id, o.option_id):
                         continue
-                    options.set_tree(o.cleaner_id, o.option_id, checked)
+                    options.set_tree(o.cleaner_id, o.option_id, wanted)
                     self._tree_model.ValueChanged(
                         self._tree_model.ObjectToItem(o), 0)
                     touched.add(o.cleaner_id)
@@ -1445,25 +1440,23 @@ class MainFrame(wx.Frame):
 
         self._selection_changed()
 
-    def _on_select_safe(self, _evt):
-        """Check only low-risk options; uncheck everything else."""
+    def _on_quick_select(self, _evt):
+        """Select known option types without inferring safety from labels."""
         if self._loader_thread is not None:
             self.show_infobar(_('Loading native cleaners\u2026'))
             return
 
-        def is_safe(cid, oid, label):
-            # An option with a warning is not low-risk, whatever its name.
+        def include(cid, oid):
             cleaner = backends.get(cid)
-            if cleaner is not None and cleaner.get_warning(oid):
-                return False
-            low = label.lower()
-            return any(k in low for k in _SAFE_OPTION_KEYWORDS)
-        # First uncheck all, then check the safe ones.  Doing it in two
-        # passes keeps the final state deterministic regardless of the
-        # user's previous selections.
-        self._set_all_checked(False)
-        self._set_all_checked(True, predicate=is_safe)
-        self.SetStatusText(_('Selected low-risk options.'))
+            return (oid.lower() in _QUICK_OPTION_IDS
+                    and cleaner is not None and not cleaner.get_warning(oid))
+
+        # The replacement is global. Show the full tree so the new
+        # selection cannot be hidden by a previous search.
+        if self._tree_filter_text:
+            self.tree_search.SetValue('')
+        self._set_all_checked(True, predicate=include)
+        self.SetStatusText(_('Review the checked options before cleaning.'))
 
     def _on_deselect_all(self, _evt):
         self._set_all_checked(False)
@@ -1571,9 +1564,9 @@ class MainFrame(wx.Frame):
         mi_deselect = menu.Append(
             wx.ID_ANY, _('Deselect All'))
         menu.Bind(wx.EVT_MENU, self._on_deselect_all, mi_deselect)
-        mi_safe = menu.Append(
-            wx.ID_ANY, _('Select safe (cache, log, vacuum, temp)'))
-        menu.Bind(wx.EVT_MENU, self._on_select_safe, mi_safe)
+        mi_quick = menu.Append(
+            wx.ID_ANY, _('Quick select (caches, temporary files, vacuum)'))
+        menu.Bind(wx.EVT_MENU, self._on_quick_select, mi_quick)
         try:
             self.tree.PopupMenu(menu, pos)
         finally:
