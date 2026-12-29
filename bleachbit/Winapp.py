@@ -542,7 +542,7 @@ class Winapp:
         if recurse:
             search = 'walk.files'
             path = dirname
-            if filename == '*.*':
+            if filename in ('*', '*.*'):
                 # With an ExcludeKey the folders are a separate step below
                 if removeself and not excludekeys:
                     search = 'walk.all'
@@ -577,7 +577,7 @@ class Winapp:
             attrs_dir = {'command': 'delete', 'path': dirname, 'type': 'd'}
             if excludekeys:
                 attrs_dir['nwholeregex'] = attrs['nwholeregex']
-                if filename == '*.*':
+                if filename in ('*', '*.*'):
                     yield Delete(_ActionNode({**attrs_dir, 'search': 'walk.all'}))
             search = 'file'
             if dirname.find('*') > -1:
