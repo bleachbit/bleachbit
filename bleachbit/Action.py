@@ -323,6 +323,11 @@ class FileActionProvider(ActionProvider):
             if nwholeregex and nwholeregex_c_search(path):
                 continue
 
+            # A folder whose whole contents are excluded is excluded too
+            if nwholeregex and 'd' == object_type and \
+                    nwholeregex_c_search(path + os.sep):
+                continue
+
             if object_type:
                 if 'f' == object_type and not os.path.isfile(path):
                     continue
