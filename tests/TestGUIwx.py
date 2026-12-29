@@ -264,6 +264,50 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertEqual([5, 10, 20], [r.size for r in frame._rows])
         self.assertEqual([], frame._selected_paths())
 
+    def test_file_search_ignores_stale_replies(self):
+        """A previous filter cannot replace the view after a newer request."""
+        from bleachbit.GUIwx.Results import Results
+        frame = self.frame
+        module = self.MainFrameModule
+        data = Results()
+        for name in ('first', 'middle', 'last'):
+            data.append('demo.cache', 'Delete', 12, name)
+        data.append('demo.history', 'Skip', None, 'other')
+        self.addCleanup(frame._clear_results)
+        self.addCleanup(setattr, frame, '_filter_text', frame._filter_text)
+        frame._rows = data.rows
+
+        def search(text):
+            frame._filter_text = text
+            frame._refresh_results()
+            job = frame._file_search
+            self.assertIsNotNone(job)
+            job.join(timeout=5)
+            self.assertFalse(job.is_alive())
+            # The reply is pending on the main thread.
+            self.assertEqual(0, frame.results.GetItemCount())
+            return job
+
+        with mock.patch.object(module, '_BACKGROUND_SEARCH_ROWS', 2):
+            old = search('first')
+            search('last')
+            self.app.ProcessPendingEvents()
+            self.assertEqual(['last'], [r.path for r in frame._visible])
+            frame.results.Select(0)
+            frame._search_complete(old, [data.rows[0]])
+            self.assertEqual(['last'], frame._selected_paths())
+            search('cache')
+            self.app.ProcessPendingEvents()
+            self.assertEqual(3, frame.results.GetItemCount())
+            self.assertEqual([], frame._selected_paths())
+            search('skip')
+            self.app.ProcessPendingEvents()
+            self.assertEqual([data.rows[-1]], frame._visible)
+            search('delete')
+            frame._clear_results()
+            self.app.ProcessPendingEvents()
+            self.assertEqual([], frame._visible)
+
     def test_large_preview_keeps_detail_off_ui_queue(self):
         """The worker hands off all rows without per-file UI callbacks."""
         from bleachbit.Cleaner import Cleaner, backends
@@ -530,7 +574,17 @@ class GUIwxTestCase(common.BleachbitTestCase):
         results.Focus(0)
         rect = results.GetItemRect(0)
         pos = wx.Point(rect.GetLeft(), rect.GetBottom() + 1)
-        with mock.patch.object(results, 'PopupMenu') as popup, \
+
+        def copy_from_popup(menu, _pos):
+            item = menu.GetMenuItems()[0]
+            event = wx.CommandEvent(wx.wxEVT_MENU, item.GetId())
+            event.SetEventObject(menu)
+            self.assertTrue(menu.ProcessEvent(event))
+            return True
+
+        with mock.patch.object(results, 'PopupMenu',
+                               side_effect=copy_from_popup) as popup, \
+                mock.patch.object(self.frame, '_copy_paths') as copy, \
                 mock.patch.object(
                     self.frame, '_selected_rows', return_value=[row]):
             # A mouse click is left to EVT_LIST_ITEM_RIGHT_CLICK.
@@ -541,6 +595,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self._send_context_menu(results, wx.DefaultPosition)
             popup.assert_called_once()
             self.assertEqual(pos, popup.call_args[0][1])
+            copy.assert_called_once_with([row.path])
         results.SetItemCount(0)
 
     def test_wx_ui_proxy_batches_callbacks(self):
@@ -594,6 +649,46 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertEqual([], proxy.errors)
         with self.assertRaises(AttributeError):
             getattr(proxy, 'not_forwarded')
+
+    def test_worker_diagnostics_are_batched_until_log_is_open(self):
+        """Keep a burst of errors searchable without painting a hidden log."""
+        frame = self.frame
+        module = self.MainFrameModule
+        frame.notebook.SetSelection(module.OVERVIEW)
+        frame.log_filter.ChangeValue('')
+        frame.log.ChangeValue('')
+        frame._log_query = ''
+        frame._log_entries = []
+        self.addCleanup(frame.notebook.SetSelection, module.OVERVIEW)
+        self.addCleanup(frame.log_filter.SetValue, '')
+        self.addCleanup(frame.chk_errors_only.SetValue, False)
+        self.addCleanup(setattr, frame, '_errors_only', False)
+        thread = self.WorkerThreadModule.WorkerThread(
+            frame, False, {'system': ['tmp']})
+
+        def run():
+            for i in range(1000):
+                frame._log_from_any_thread('error %d\n' % i, 'error')
+            thread.worker.ui.append_text('summary\n')
+            yield False
+
+        with mock.patch.object(frame, '_worker_thread', thread), \
+                mock.patch.object(thread.worker, 'run', run), \
+                mock.patch.object(module, '_LOG_DISPLAY_LINE_CAP', 5):
+            thread.start()
+            thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(2, len(thread._ui_proxy._queue))
+            self.app.ProcessPendingEvents()
+            self.assertEqual([], thread.ui_errors)
+            self.assertEqual(1001, len(frame._log_entries))
+            self.assertEqual(('summary\n', None), frame._log_entries[-1])
+            self.assertEqual('', frame.log.GetValue())
+            frame._show_errors(None)
+            self.assertIn('[!] error 0', frame.log.GetValue())
+            self.assertNotIn('error 999', frame.log.GetValue())
+            frame.log_filter.SetValue('error 999')
+            self.assertEqual('[!] error 999\n', frame.log.GetValue())
 
     def test_settings_read_error_cancel(self):
         """Cancel blocks both clean and shred, even with confirmations off."""

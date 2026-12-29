@@ -6,6 +6,8 @@
 
 """In-memory file details for a single wx preview or cleanup."""
 
+import threading
+import time
 from typing import NamedTuple, Optional
 
 from bleachbit.Cleaner import backends
@@ -33,11 +35,43 @@ class ResultRow(NamedTuple):
     def size_human(self):
         return bytes_to_human(self.size) if self.size is not None else '?'
 
-    def matches(self, needle):
-        return (needle in self.path.lower()
-                or needle in self.source.cleaner_name.lower()
-                or needle in self.source.option_name.lower()
-                or needle in self.action.lower())
+
+def filter_rows(rows, needle, cancelled=None):
+    """Search each path, reusing matches shared by consecutive actions."""
+    previous = None
+    common = False
+    matches = []
+    for row in rows:
+        if cancelled and cancelled.is_set():
+            return []
+        if (previous is None or row.source is not previous.source
+                or row.action != previous.action):
+            common = (needle in row.source.cleaner_name.lower()
+                      or needle in row.source.option_name.lower()
+                      or needle in row.action.lower())
+            previous = row
+        if common or needle in row.path.lower():
+            matches.append(row)
+    return matches
+
+
+class FileSearch(threading.Thread):
+    """Return one filtered projection. A new query cancels the previous one."""
+
+    def __init__(self, rows, needle, on_done):
+        super().__init__(name='BleachBitFileSearch', daemon=True)
+        self._rows = rows
+        self._needle = needle
+        self._on_done = on_done
+        self._cancelled = threading.Event()
+
+    def cancel(self):
+        self._cancelled.set()
+
+    def run(self):
+        matches = filter_rows(self._rows, self._needle, self._cancelled)
+        if not self._cancelled.is_set():
+            self._on_done(self, matches)
 
 
 class Results:
@@ -67,3 +101,8 @@ class Results:
         self.rows.append(ResultRow(source, label,
                                    size if isinstance(size, int) else None,
                                    path or ''))
+        # A stream of cached results can run for seconds without a
+        # blocking syscall. Give native paint and Abort handlers a
+        # chance to acquire the GIL without posting per-file events.
+        if len(self.rows) % 4096 == 0:
+            time.sleep(0.001)

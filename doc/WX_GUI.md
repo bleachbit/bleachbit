@@ -107,11 +107,15 @@ options hidden by a tree search.
   - *Uncheck option: \<Cleaner\> — \<Option\>* — one entry per
     distinct `(cleaner_id, option_id)` across the selection; toggles
     the matching tree checkbox off and persists via `set_tree`.
-- **Log** holds messages, errors, and totals. Use the file list for
-  individual actions and paths.
+- **Log** holds messages, errors, and totals. Worker diagnostics are
+  delivered in batches. The widget renders up to 5,000 matching entries
+  on demand. Search includes entries beyond the display limit. Use Files
+  for individual actions and paths.
 
 Files and Log have independent searches. File search matches the path,
-cleaner, option, or action. *Errors only* affects only the Log. File
+cleaner, option, or action. Large searches run on a background thread.
+A new query, sort, or run cancels the previous search and discards late
+results. *Errors only* affects only the Log. File
 search and row selection never limit the scope of the main Clean action.
 The file context menu can shred selected paths with a separate review.
 

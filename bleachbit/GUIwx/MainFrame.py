@@ -33,6 +33,7 @@ from bleachbit.GUIwx.Dialogs import (SettingsReadErrorDialog,
 from bleachbit.GUIwx.LoaderThread import LoaderThread
 from bleachbit.GUIwx.Overview import Overview
 from bleachbit.GUIwx.PreferencesDialog import PreferencesDialog
+from bleachbit.GUIwx.Results import FileSearch, filter_rows
 from bleachbit.GUIwx.WorkerThread import WorkerThread
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,9 @@ _SAFE_OPTION_KEYWORDS = ('cache', 'log', 'vacuum', 'temp')
 # Bound the amount of error text rendered by the native text control.
 # File details live in a separate, uncapped virtual list.
 _LOG_DISPLAY_LINE_CAP = 5000
+
+# Avoid a thread for searches that usually take only a few milliseconds.
+_BACKGROUND_SEARCH_ROWS = 25000
 
 
 # Put paths first so narrow windows can still identify the file.
@@ -457,6 +461,7 @@ class MainFrame(wx.Frame):
         # All log entries as (msg, tag).  The log TextCtrl is a filtered
         # projection of this, capped at ``_LOG_DISPLAY_LINE_CAP`` lines.
         self._log_entries = []
+        self._log_dirty = False
         # Number of lines currently rendered in ``self.log``; when it
         # reaches the cap we stop writing to the widget to avoid the
         # O(N) GTK relayout that freezes the UI on huge previews.
@@ -467,6 +472,7 @@ class MainFrame(wx.Frame):
         self._log_query = ''
         self._errors_only = False
         self._files_pending = False
+        self._file_search = None
         self._selection = {}
         self._consequences = ''
         self._focused = None
@@ -1080,6 +1086,8 @@ class MainFrame(wx.Frame):
         self.btn_abort.GetParent().Layout()
         if evt.GetSelection() == FILES and self._files_pending:
             self._refresh_results()
+        elif evt.GetSelection() == LOG and self._log_dirty:
+            self._refresh_log()
         evt.Skip()
 
     def _show_files(self, _evt):
@@ -1447,17 +1455,17 @@ class MainFrame(wx.Frame):
                 # See _start_worker: cleaners cannot run while loading.
                 mi_preview_one.Enable(False)
                 mi_clean_one.Enable(False)
-            self.Bind(
+            menu.Bind(
                 wx.EVT_MENU,
                 lambda _e, c=cid, o=oid:
                     self._run_single_option(c, o, really_delete=False),
                 mi_preview_one)
-            self.Bind(
+            menu.Bind(
                 wx.EVT_MENU,
                 lambda _e, c=cid, o=oid:
                     self._run_single_option(c, o, really_delete=True),
                 mi_clean_one)
-            self.Bind(
+            menu.Bind(
                 wx.EVT_MENU,
                 lambda _e, text=oname: self._filter_files_by(text),
                 mi_filter_files)
@@ -1469,7 +1477,7 @@ class MainFrame(wx.Frame):
                     # TRANSLATORS: Button in tree view's context menu to open the cookie
                     # manager.
                     _("Manage cookies to keep\u2026"))
-                self.Bind(wx.EVT_MENU,
+                menu.Bind(wx.EVT_MENU,
                           lambda _e: self._show_preferences('cookies'),
                           mi_cookies)
             if cid == 'system' and oid == 'custom':
@@ -1479,7 +1487,7 @@ class MainFrame(wx.Frame):
                     # TRANSLATORS: Context menu item in the tree view that opens the preferences dialog.
                     # Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
                     _("Manage custom paths\u2026"))
-                self.Bind(wx.EVT_MENU,
+                menu.Bind(wx.EVT_MENU,
                           lambda _e: self._show_preferences('custom'),
                           mi_custom)
             menu.AppendSeparator()
@@ -1488,12 +1496,12 @@ class MainFrame(wx.Frame):
                 wx.ID_ANY, _('Check all options in this cleaner'))
             mi_uncheck_cleaner = menu.Append(
                 wx.ID_ANY, _('Uncheck all options in this cleaner'))
-            self.Bind(
+            menu.Bind(
                 wx.EVT_MENU,
                 lambda _e, c=obj.cleaner_id:
                     self._set_cleaner_children(c, True),
                 mi_check_cleaner)
-            self.Bind(
+            menu.Bind(
                 wx.EVT_MENU,
                 lambda _e, c=obj.cleaner_id:
                     self._set_cleaner_children(c, False),
@@ -1501,12 +1509,14 @@ class MainFrame(wx.Frame):
             menu.AppendSeparator()
         mi_deselect = menu.Append(
             wx.ID_ANY, _('Deselect All'))
-        self.Bind(wx.EVT_MENU, self._on_deselect_all, mi_deselect)
+        menu.Bind(wx.EVT_MENU, self._on_deselect_all, mi_deselect)
         mi_safe = menu.Append(
             wx.ID_ANY, _('Select safe (cache, log, vacuum, temp)'))
-        self.Bind(wx.EVT_MENU, self._on_select_safe, mi_safe)
-        self.tree.PopupMenu(menu, pos)
-        menu.Destroy()
+        menu.Bind(wx.EVT_MENU, self._on_select_safe, mi_safe)
+        try:
+            self.tree.PopupMenu(menu, pos)
+        finally:
+            menu.Destroy()
 
     def _run_single_option(self, cleaner_id, option_id, really_delete):
         """Preview or clean a single (cleaner, option) without touching
@@ -1674,6 +1684,7 @@ class MainFrame(wx.Frame):
                 dlg.Destroy()
             self._worker_thread.abort()
             self._worker_thread.join(timeout=5.0)
+        self._cancel_file_search()
         self._save_geometry()
         # Detach the log handler so any stray worker-thread log
         # records after shutdown do not try to touch destroyed widgets.
@@ -1889,6 +1900,7 @@ class MainFrame(wx.Frame):
             return
         self.log.SetValue('')
         self._log_entries = []
+        self._log_dirty = False
         self._log_display_count = 0
         self._log_truncated = False
         if really_delete:
@@ -1992,42 +2004,44 @@ class MainFrame(wx.Frame):
     def _log_from_any_thread(self, msg, tag=None):
         """Route a logger record to :meth:`append_text` safely.
 
-        The ``bleachbit`` logger may fire from the Worker thread.  wx
-        widgets can only be touched from the main thread, so marshal
-        via ``wx.CallAfter`` when called off the main thread.
+        Worker errors share the ordered progress queue. Background loaders
+        also use this logger and have no worker queue.
         """
         if wx.IsMainThread():
             self.append_text(msg, tag)
+        elif threading.current_thread() is self._worker_thread:
+            self._worker_thread.log_message(msg, tag)
         else:
             wx.CallAfter(self.append_text, msg, tag)
 
     def append_text(self, msg, tag=None):
-        self._log_entries.append((msg, tag))
-        if not self._log_entry_visible(msg, tag):
-            return
-        # Hard cap the TextCtrl render at ``_LOG_DISPLAY_LINE_CAP``
-        # lines regardless of tag: a cleaner run that errors on every
-        # file (e.g. System - Localizations without root) can produce
-        # tens of thousands of logger.error records, each of which
-        # would otherwise trigger an O(N) GTK relayout and freeze the
-        # UI.  All entries remain in ``_log_entries`` so the filter
-        # and errors-only views can re-render up to the cap.
+        self.append_messages([(msg, tag)])
+
+    def append_messages(self, entries):
+        """Store diagnostics in order. Only paint them when reading Log."""
+        self._log_entries.extend(entries)
+        if self.notebook.GetSelection() == LOG:
+            self._render_messages(entries)
+        else:
+            self._log_dirty = True
+
+    def _render_messages(self, entries):
         if self._log_truncated:
             return
-        if self._log_display_count >= _LOG_DISPLAY_LINE_CAP:
-            self._log_truncated = True
-            self.log.AppendText(
-                _('\n\n[Log display truncated at %d lines; '
-                  'further entries are kept in memory and can be '
-                  'seen by typing a search in the filter box.]\n')
-                % _LOG_DISPLAY_LINE_CAP)
-            return
-        # ``wx.TextCtrl.AppendText`` on GTK scrolls and repaints per
-        # call; during a large preview the batching in WxUIProxy
-        # already Freezes this widget for us.
-        display = ('[!] ' + msg) if tag == 'error' else msg
-        self.log.AppendText(display)
-        self._log_display_count += 1
+        lines = []
+        for msg, tag in entries:
+            if not self._log_entry_visible(msg, tag):
+                continue
+            if self._log_display_count >= _LOG_DISPLAY_LINE_CAP:
+                self._log_truncated = True
+                lines.append(_('\n\n[Log display truncated at %d lines; '
+                               'refine the filter to see more.]\n')
+                             % _LOG_DISPLAY_LINE_CAP)
+                break
+            lines.append(('[!] ' + msg) if tag == 'error' else msg)
+            self._log_display_count += 1
+        if lines:
+            self.log.AppendText(''.join(lines))
 
     def _receive_results(self):
         """Take ownership after the worker has stopped appending rows."""
@@ -2247,19 +2261,21 @@ class MainFrame(wx.Frame):
             label = _('Uncheck option: %s \u2014 %s') % (cname, oname)
             item = menu.Append(wx.ID_ANY, label)
             uncheck_items.append((item, key))
-        self.Bind(wx.EVT_MENU,
+        menu.Bind(wx.EVT_MENU,
                   lambda _e: self._copy_paths(paths), item_copy)
-        self.Bind(wx.EVT_MENU,
+        menu.Bind(wx.EVT_MENU,
                   lambda _e: self._open_locations(paths), item_open)
-        self.Bind(wx.EVT_MENU,
+        menu.Bind(wx.EVT_MENU,
                   lambda _e: self._whitelist_paths(paths), item_skip)
-        self.Bind(wx.EVT_MENU,
+        menu.Bind(wx.EVT_MENU,
                   lambda _e: self.shred_paths(paths), item_delete)
         for item, key in uncheck_items:
-            self.Bind(wx.EVT_MENU,
+            menu.Bind(wx.EVT_MENU,
                       lambda _e, k=key: self._uncheck_option(*k), item)
-        self.results.PopupMenu(menu, pos)
-        menu.Destroy()
+        try:
+            self.results.PopupMenu(menu, pos)
+        finally:
+            menu.Destroy()
 
     def _uncheck_option(self, cleaner_id, option_id):
         """Uncheck (cleaner_id, option_id) via the model and persist."""
@@ -2357,6 +2373,8 @@ class MainFrame(wx.Frame):
             COL_SIZE: lambda r: r.size if r.size is not None else -1,
             COL_ACTION: lambda r: r.action.lower(),
         }
+        # A pending search may still be walking the previous row order.
+        self._cancel_file_search()
         # Sort the underlying list, then rebuild the filter projection.
         self._rows.sort(key=keys.get(col, keys[COL_CLEANER]))
         self._refresh_results()
@@ -2386,8 +2404,21 @@ class MainFrame(wx.Frame):
     def visible_rows(self):
         return self._visible
 
+    def _cancel_file_search(self):
+        if self._file_search is not None:
+            self._file_search.cancel()
+            self._file_search = None
+
+    def _search_complete(self, search, matches):
+        # A reply can already be in the event queue when the user changes
+        # the query, sorts, starts another run, or closes the window.
+        if self and search is self._file_search:
+            self._file_search = None
+            self._set_visible_rows(matches)
+
     def _refresh_results(self):
         """Rebuild the view without transferring selection to other files."""
+        self._cancel_file_search()
         # Reset virtual selection in one operation, including large
         # multi-selections, before applying a new sort or filter.
         if self.results.GetSelectedItemCount():
@@ -2396,18 +2427,28 @@ class MainFrame(wx.Frame):
         self.btn_keep.Disable()
         self.selected_path.ChangeValue('')
         self._files_pending = False
-        if self._filter_text:
-            self._visible = [
-                r for r in self._rows if r.matches(self._filter_text)]
+        if not self._filter_text:
+            self._set_visible_rows(self._rows)
+        elif len(self._rows) < _BACKGROUND_SEARCH_ROWS:
+            self._set_visible_rows(filter_rows(self._rows, self._filter_text))
         else:
-            self._visible = self._rows
-        self.results.SetItemCount(len(self._visible))
+            self._file_search = FileSearch(
+                self._rows, self._filter_text,
+                lambda search, rows: wx.CallAfter(self._search_complete, search, rows))
+            self._set_visible_rows([])
+            self._file_search.start()
+
+    def _set_visible_rows(self, rows):
+        self._visible = rows
+        self.results.SetItemCount(len(rows))
         self.results.Refresh()
         self._update_file_count()
 
     def _update_file_count(self):
         if self._worker_thread is not None and not self._outcome:
             text = _('File details will be available when the operation finishes.')
+        elif self._file_search is not None:
+            text = _('Searching files\u2026')
         elif self._stale:
             text = self._stale
         elif not self._outcome:
@@ -2423,24 +2464,11 @@ class MainFrame(wx.Frame):
     def _refresh_log(self):
         self.log.Freeze()
         try:
-            self.log.SetValue('')
+            self.log.ChangeValue('')
             self._log_display_count = 0
             self._log_truncated = False
-            for msg, tag in self._log_entries:
-                if not self._log_entry_visible(msg, tag):
-                    continue
-                if self._log_truncated:
-                    break
-                if self._log_display_count >= _LOG_DISPLAY_LINE_CAP:
-                    self._log_truncated = True
-                    self.log.AppendText(
-                        _('\n\n[Log display truncated at %d lines; '
-                          'refine the filter to see more.]\n')
-                        % _LOG_DISPLAY_LINE_CAP)
-                    break
-                display = ('[!] ' + msg) if tag == 'error' else msg
-                self.log.AppendText(display)
-                self._log_display_count += 1
+            self._render_messages(self._log_entries)
+            self._log_dirty = False
         finally:
             self.log.Thaw()
 

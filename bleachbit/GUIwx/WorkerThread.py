@@ -59,6 +59,7 @@ class WxUIProxy:
 
     _FORWARDED = (
         'append_text',
+        'append_messages',
         'update_progress_bar',
         'update_total_size',
         'update_item_size',
@@ -88,6 +89,13 @@ class WxUIProxy:
 
         def _enqueue(*args, **kwargs):
             with self._lock:
+                if name == 'append_messages' and self._queue:
+                    # Extend only the last undelivered batch, preserving
+                    # order relative to progress and final totals.
+                    previous, values, _ = self._queue[-1]
+                    if previous == name:
+                        values[0].extend(args[0])
+                        return
                 self._queue.append((name, args, kwargs))
                 if self._scheduled:
                     return
@@ -151,6 +159,10 @@ class WorkerThread(threading.Thread):
         self.results = Results()
         self.worker = Worker.Worker(self._ui_proxy, really_delete, operations,
                                     result_callback=self.results.append)
+
+    def log_message(self, message, tag):
+        """Batch worker diagnostics, which can occur once per file."""
+        self._ui_proxy.append_messages([(message, tag)])
 
     def abort(self):
         """Request the worker to stop at the next safe point."""
