@@ -510,6 +510,7 @@ class MainFrame(wx.Frame):
         self._files_pending = False
         self._file_search = None
         self._selection = {}
+        self._pending_selection_status = None
         self._consequences = ''
         self._focused = None
         self._outcome = None
@@ -1272,6 +1273,12 @@ class MainFrame(wx.Frame):
                 text += '   ' + _('Hidden by search: %d') % hidden
         return text
 
+    def _flush_selection_status(self):
+        """Finish the search control's layout before updating the status bar."""
+        text, self._pending_selection_status = self._pending_selection_status, None
+        if self and self._worker_thread is None:
+            self.SetStatusText(text, 1)
+
     def _refresh_overview(self):
         if not hasattr(self, 'overview'):
             return
@@ -1289,7 +1296,17 @@ class MainFrame(wx.Frame):
                 self._focused.cleaner_id, ())
             context = _('Selected') if checked else _('Not selected')
         selection = self._selection_text(self._selection)
-        self.SetStatusText(selection, 1)
+        # On wxGTK a synchronous status change can paint a search icon
+        # before GTK allocates it. Coalesce rapid edits and use the latest
+        # count, including when the query is cleared in the same event.
+        if self._pending_selection_status is not None:
+            self._pending_selection_status = selection
+        elif self._worker_thread is None and selection != self.GetStatusBar().GetStatusText(1):
+            if self._tree_filter_text:
+                self._pending_selection_status = selection
+                wx.CallAfter(self._flush_selection_status)
+            else:
+                self.SetStatusText(selection, 1)
         if self._pending_warnings:
             cid, oid, warning = self._pending_warnings[0]
             cleaner = backends.get(cid)

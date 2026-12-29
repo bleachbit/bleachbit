@@ -446,8 +446,14 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertIn(module._('For your next clean'),
                               frame.overview.readable_text())
             frame.tree_search.SetValue('other')
-            self.assertIn(module._('Hidden by search: %d') % 1,
-                          frame._selection_text(frame._selection))
+            self.app.ProcessPendingEvents()
+            hidden = module._('Hidden by search: %d') % 1
+            self.assertIn(hidden, frame.GetStatusBar().GetStatusText(1))
+            frame.tree_search.SetValue('Cache')
+            frame.tree_search.SetValue('other')
+            frame.tree_search.SetValue('')
+            self.app.ProcessPendingEvents()
+            self.assertNotIn(hidden, frame.GetStatusBar().GetStatusText(1))
             self.assertEqual(
                 {BROWSER1_ID: ['cookies']}, frame._collect_operations())
 
