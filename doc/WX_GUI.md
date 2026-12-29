@@ -45,7 +45,8 @@ bleachbit/GUIwx/
     Accessibility.py            # screen reader names, descriptions, NoticeBar
     App.py                      # wx.App entry point
     Dialogs.py                  # delete/warning confirmations (GuiBasic counterparts)
-    MainFrame.py                # main window, tree, results table, log
+    MainFrame.py                # main window, native tree, files, and log
+    Overview.py                 # selection, descriptions, and run summary
     LoaderThread.py             # threads bleachbit.Cleaner.register_cleaners
     PreferencesDialog.py        # preferences: the seven pages of the GTK dialog
     Results.py                  # compact, per-run file details
@@ -77,14 +78,25 @@ are untouched.
   only thing the front-end needs to swap out later to move the worker
   into a subprocess (elevated or not).
 
-## Right pane layout
+## Main window
 
-The right pane is a `wx.Notebook` with two tabs:
+The cleaner tree is the only checklist. Search for cleaners and options,
+or use *Find caches* and *Find cookies* as starting points. These searches
+leave all checkboxes unchanged. *Quick select* replaces the selection
+using the existing keyword heuristic. Preview and Clean include checked
+options hidden by a tree search.
 
-- **Results** — a `wx.ListCtrl` in report mode with columns
-  *Cleaner*, *Option*, *Path*, *Size*, *Action*.  Click a column
-  header to sort (size sort is numeric; all others are case-insensitive
-  text).  Right-click one or more rows for a context menu:
+- **Overview** explains the highlighted cleaner or option and shows the
+  worker's totals after a run. The tree shows per-cleaner and per-option
+  sizes. Changing the selection or keep list marks the previous estimate
+  out of date. *View all files* opens the original run without another scan.
+- **Files** uses the full width for a virtual `wx.ListCtrl` with Path,
+  Size, Action, Cleaner, and Option columns. Returning to Overview restores
+  the same tree. Click a heading to sort. Size sorting is numeric. Search
+  and sort clear the row selection to avoid acting on a different path.
+  A row represents an action. For example, a path on the keep list may
+  appear as *Skip* and contributes zero to the deletion count. Copy and
+  keep-list actions are available as buttons and in the context menu.
   - *Copy path* — join selected paths with newlines on the clipboard.
   - *Open file location* — open the containing folder in the
     platform file manager (Explorer selects the file on Windows,
@@ -98,15 +110,10 @@ The right pane is a `wx.Notebook` with two tabs:
 - **Log** holds messages, errors, and totals. Use the file list for
   individual actions and paths.
 
-A filter bar above the notebook applies to both tabs:
-
-- Text box — case-insensitive substring match against the Cleaner,
-  Option, Path and Action columns in Results, and against each log
-  line in Log.
-- *Errors only* checkbox — hide result rows (which have no error
-  concept) and hide any log line whose tag is not `'error'`.  When
-  toggled on, the Log tab is automatically selected so the user sees
-  the filtered messages immediately.
+Files and Log have independent searches. File search matches the path,
+cleaner, option, or action. *Errors only* affects only the Log. File
+search and row selection never limit the scope of the main Clean action.
+The file context menu can shred selected paths with a separate review.
 
 ## Persistence and preferences
 
@@ -302,7 +309,7 @@ self._start_worker(really_delete=True, operations={'_gui': ['files']})
 
 When confirmation is enabled, wx first runs a preview on the worker
 thread. A resizable dialog shows the full list of paths and actions,
-including folder contents, even when Results are filtered. Cancel is
+including folder contents, even when Files is filtered. Cancel is
 the default. A failed, aborted, or empty preview never starts deletion.
 Only expert mode can turn off the preview and confirmation with
 `delete_confirmation`.
@@ -317,7 +324,7 @@ files always requires a separate confirmation, including in expert mode.
 
 ## Aborting a long-running operation
 
-The **Abort** toolbar button sets `Worker.is_aborted = True`.  The
+During a run, **Abort** replaces the action buttons and sets `Worker.is_aborted = True`.  The
 worker generator checks that flag at every yield point, including the
 2-second yield inside `Wipe.wipe_path` used for `system.empty_space`,
 so pressing Abort during a free-space wipe causes the wipe to stop
@@ -343,7 +350,7 @@ The wx front-end aims to be usable by blind users via screen readers
 
 - Every interactive control has either a visible label or an
   accessible name set via `SetName`, including the gauge, status
-  text, results list, log, tree, and the two search/filter boxes.
+  text, file list, log, tree, and search boxes.
 - On Windows, `SetName` does not change the MSAA name of a *native*
   control (a list, edit box or list box), and a tooltip is not its
   MSAA description.  `Accessibility.set_accessible_name`,
@@ -381,13 +388,13 @@ The wx front-end aims to be usable by blind users via screen readers
 - Buttons (Preview, Clean, Abort) have tooltips that name their
   keyboard shortcut.
 - Tab and Shift+Tab move focus into and out of every control,
-  including the cleaner tree and the Results list.  On Windows the
+  including the cleaner tree and the Files list.  On Windows the
   tree hands Tab back to standard navigation (the generic
   `DataViewCtrl` would otherwise use it to move between cells), and
-  the Results list sits on a `wx.Panel` notebook page so Tab can
+  the Files list sits on a `wx.Panel` notebook page so Tab can
   leave it.
 - Shift+F10 and the Menu key open the context menu of the focused
-  cleaner tree item or the selected Results rows, like a right-click,
+  cleaner tree item or the selected file rows, like a right-click,
   next to the focused row.  Both controls handle the keyboard
   `wx.EVT_CONTEXT_MENU` (the one whose position is
   `wx.DefaultPosition`).
@@ -395,7 +402,8 @@ The wx front-end aims to be usable by blind users via screen readers
   - **F5** — Preview
   - **Ctrl+Enter** — Clean
   - **Esc** — Abort
-  - **Ctrl+F** — focus the results/log filter
+  - **Ctrl+F** focuses file search, or log search when reading the Log
+  - **Ctrl+I** focuses Overview to read the summary and description
   - **Ctrl+L** — focus the tree search
 - Menu shortcuts: **Ctrl+Q** Exit, **Ctrl+,** Preferences,
   **Ctrl+Shift+F** Shred files, **Ctrl+Shift+D** Shred folders,

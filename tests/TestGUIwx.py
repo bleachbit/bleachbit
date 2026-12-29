@@ -252,7 +252,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertEqual([], frame._selected_paths())
         frame._errors_only = True
         frame._refresh_results()
-        self.assertEqual(0, frame.results.GetItemCount())
+        # The Errors only checkbox applies only to the Log.
+        self.assertEqual(1, frame.results.GetItemCount())
         frame._errors_only = False
         frame._filter_text = ''
         frame._refresh_results()
@@ -305,6 +306,120 @@ class GUIwxTestCase(common.BleachbitTestCase):
             fmt.assert_called_once_with(20)
         self.assertEqual('item-9999', frame._rows[-1].path)
         self.assertEqual('Browser', frame._rows[-1].source.cleaner_name)
+
+    def test_overview_explains_focused_option(self):
+        """The tree owns selection. Browsing explanations leaves it intact."""
+        from bleachbit.Cleaner import Cleaner, backends
+        module = self.MainFrameModule
+        frame = self.frame
+        cleaner = Cleaner(BROWSER1_ID, 'Fauxfox', 'A web browser.')
+        # Match IDs even when the option names have identical translations.
+        cleaner.add_option('cache', 'Cache', 'First description')
+        cleaner.add_option('cookies', 'Cache', 'Second description')
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(frame.tree_search.SetValue, '')
+        with mock.patch.dict(backends, {BROWSER1_ID: cleaner}, clear=True), \
+                mock.patch.object(frame, '_outcome', None), \
+                mock.patch.object(frame, '_run_scope', {}):
+            frame._populate_tree()
+            frame.notebook.SetSelection(module.OVERVIEW)
+            frame._find_options('cache')
+            self.assertEqual('Cache', frame.tree_search.GetValue())
+            self.assertEqual({}, frame._collect_operations())
+            model = frame._tree_model
+            evt = mock.Mock()
+            for node, detail in (
+                    (model.cleaner_node(BROWSER1_ID), 'A web browser.'),
+                    (model.option_node(BROWSER1_ID, 'cookies'), 'Second description')):
+                evt.GetItem.return_value = model.ObjectToItem(node)
+                frame._on_tree_selection(evt)
+                self.assertIn(detail, frame.overview.readable_text())
+            self.assertEqual({}, frame._collect_operations())
+            self.assertTrue(model.SetValue(True, evt.GetItem(), 0))
+            self.assertEqual({BROWSER1_ID: ['cookies']}, frame._selection)
+            frame.tree_search.SetValue('other')
+            self.assertIn(module._('Hidden by search: %d') % 1,
+                          frame._selection_text())
+            self.assertEqual(
+                {BROWSER1_ID: ['cookies']}, frame._collect_operations())
+
+    def test_files_from_preview_and_keep_list(self):
+        """A kept file remains inspectable as Skip and reduces the real total."""
+        from bleachbit.Cleaner import Cleaner, backends
+        from bleachbit.Command import Delete
+        frame = self.frame
+        module = self.MainFrameModule
+        paths = [self.write_file(os.path.join(self.tempdir, name), b'test')
+                 for name in ('first.tmp', 'last.tmp')]
+        cleaner = Cleaner(BROWSER1_ID, 'Fauxfox', 'Example browser')
+        cleaner.add_option('cache', 'Cache', 'Temporary files')
+        cleaner.get_commands = lambda _oid: (Delete(path) for path in paths)
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(frame._clear_results)
+        self.addCleanup(options.set_whitelist_paths,
+                        options.get_whitelist_paths())
+        self.addCleanup(frame.notebook.SetSelection, module.OVERVIEW)
+        self.addCleanup(frame.filter_entry.SetValue, '')
+        self.addCleanup(frame.log_filter.SetValue, '')
+        self.addCleanup(frame.chk_errors_only.SetValue, False)
+        self.addCleanup(setattr, frame, '_errors_only', False)
+
+        def preview():
+            frame._on_preview(None)
+            thread = frame._worker_thread
+            thread.join(timeout=5)
+            self.app.ProcessPendingEvents()
+            self.assertEqual([], thread.ui_errors)
+            self.assertIsNone(frame._worker_thread)
+            self.assertEqual(module.OVERVIEW, frame.notebook.GetSelection())
+            self.assertEqual(0, frame.results.GetItemCount())
+            self.assertTrue(frame.overview.files.IsShown())
+            self.assertFalse(frame._stale)
+            return thread.worker
+
+        with mock.patch.dict(backends, {BROWSER1_ID: cleaner}, clear=True):
+            frame._populate_tree()
+            frame._tree_model.set_option_checked(BROWSER1_ID, 'cache', True)
+            first = preview()
+            self.assertEqual(2, first.total_deleted)
+            before = frame.overview.readable_text()
+            frame._show_files(None)
+            self.assertFalse(frame._splitter.IsSplit())
+            self.assertEqual(2, frame.results.GetItemCount())
+            frame.filter_entry.SetValue('LAST.TMP')
+            self.assertEqual(1, frame.results.GetItemCount())
+            self.assertEqual(paths[1], frame.results.GetItemText(0))
+            self.assertEqual(before, frame.overview.readable_text())
+            frame.results.Select(0)
+            frame._on_keep_selected(None)
+            self.assertIn(('file', paths[1]), options.get_whitelist_paths())
+            self.assertTrue(frame._stale)
+            self.assertIn(frame._stale, frame.overview.readable_text())
+            frame._focus_overview(None)
+            self.assertTrue(frame._splitter.IsSplit())
+            frame._show_files(None)
+            self.assertEqual(2, frame.results.GetItemCount())
+            second = preview()
+            self.assertEqual(1, second.total_deleted)
+            self.assertIn(module._("Files to be deleted: %d") % 1,
+                          frame.overview.readable_text())
+            self.assertEqual(2, len(frame._rows))
+            self.assertEqual(module._('Skip'), frame._rows[1].action)
+            frame.append_text('permission error', 'error')
+            frame._show_errors(None)
+            self.assertEqual(module.LOG, frame.notebook.GetSelection())
+            self.assertEqual('[!] permission error', frame.log.GetValue())
+            frame.log_filter.SetValue('nothing')
+            self.assertEqual('', frame.log.GetValue())
+            frame._show_files(None)
+            self.assertEqual(2, frame.results.GetItemCount())
+            frame._focus_tree_search(None)
+            frame._tree_model.set_option_checked(BROWSER1_ID, 'cache', False)
+            self.assertTrue(frame._stale)
+            node = frame._tree_model.option_node(BROWSER1_ID, 'cache')
+            self.assertEqual(node.label, node.display)
+            for path in paths:
+                self.assertTrue(os.path.isfile(path))
 
     def _record_navigation(self, window):
         """Capture navigation events that reach ``window``.
@@ -814,7 +929,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
             frame._worker_thread = None
             for btn, enabled in saved_buttons:
                 btn.Enable(enabled)
-        # "Preview only" and "Clean only" are disabled; "Filter log by"
+        # "Preview only" and "Clean only" are disabled; "Search files"
         # is not.
         self.assertEqual([False, False, True], items[:3])
         # After loading, the option can be checked again.
@@ -1021,7 +1136,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
         frame = self.frame
         translate = self.MainFrameModule._
         worker = mock.Mock(is_aborted=False, operations={}, total_deleted=17,
-                           total_special=3, total_errors=2)
+                           total_special=3, total_errors=2, total_bytes=100)
         with mock.patch.object(frame, 'Close'), \
                 mock.patch.object(frame.results, 'GetItemCount', return_value=0):
             for delete, label in ((False, translate("Files to be deleted: %d")),
@@ -1042,7 +1157,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
         options.set('exit_done', False)
         try:
             worker = mock.Mock(is_aborted=False, total_deleted=1,
-                               total_special=0, total_errors=0)
+                               total_special=0, total_errors=0, total_bytes=0)
             frame.worker_done(worker, True)
             self.assertNotIn('_gui', backends)
         finally:
@@ -1864,7 +1979,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
         class Worker:
             is_aborted = False
             operations = {}
-            total_deleted = total_special = total_errors = 0
+            total_bytes = total_deleted = total_special = total_errors = 0
 
         try:
             options.set('exit_done', True)

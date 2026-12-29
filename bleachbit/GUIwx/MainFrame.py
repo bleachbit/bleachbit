@@ -32,6 +32,7 @@ from bleachbit.GUIwx.Dialogs import (SettingsReadErrorDialog,
                                      gtk_mnemonic_to_wx as _gtk_mnemonic_to_wx,
                                      warning_confirm_dialog)
 from bleachbit.GUIwx.LoaderThread import LoaderThread
+from bleachbit.GUIwx.Overview import Overview
 from bleachbit.GUIwx.PreferencesDialog import PreferencesDialog
 from bleachbit.GUIwx.WorkerThread import WorkerThread
 
@@ -47,14 +48,10 @@ _SAFE_OPTION_KEYWORDS = ('cache', 'log', 'vacuum', 'temp')
 _LOG_DISPLAY_LINE_CAP = 5000
 
 
-# Results ListCtrl columns.
-COL_CLEANER = 0
-COL_OPTION = 1
-COL_PATH = 2
-COL_SIZE = 3
-COL_ACTION = 4
-
-_ROW_FIELDS = ('cleaner_name', 'option_name', 'path', 'size_human', 'action')
+# Put paths first so narrow windows can still identify the file.
+COL_PATH, COL_SIZE, COL_ACTION, COL_CLEANER, COL_OPTION = range(5)
+_ROW_FIELDS = ('path', 'size_human', 'action', 'cleaner_name', 'option_name')
+OVERVIEW, FILES, LOG = range(3)
 
 
 class _VirtualResultsList(wx.ListCtrl):
@@ -235,6 +232,7 @@ class _CleanerTreeModel(dv.PyDataViewModel):
         # leaves the option unchecked (see ``MainFrame._allow_enable``,
         # which implements the GTK expert mode and warning flow).
         self.confirm_enable = None
+        self.on_change = None
 
     # -- data setup ---------------------------------------------------
     def set_data(self, entries):
@@ -270,7 +268,7 @@ class _CleanerTreeModel(dv.PyDataViewModel):
             return self._cleaners
         return [c for c in self._cleaners if self._cleaner_matches(c)]
 
-    def _visible_options(self, cleaner_id):
+    def visible_options(self, cleaner_id):
         opts = self._options.get(cleaner_id, [])
         if not self._filter:
             return opts
@@ -336,7 +334,7 @@ class _CleanerTreeModel(dv.PyDataViewModel):
         else:
             obj = self.ItemToObject(parent)
             if isinstance(obj, _CleanerNode):
-                kids = self._visible_options(obj.cleaner_id)
+                kids = self.visible_options(obj.cleaner_id)
             else:
                 return 0
         for k in kids:
@@ -385,6 +383,8 @@ class _CleanerTreeModel(dv.PyDataViewModel):
                 options.set_tree(o.cleaner_id, o.option_id, new)
                 self.ValueChanged(self.ObjectToItem(o), 0)
             self.ItemChanged(item)
+        if self.on_change:
+            self.on_change()
         return True
 
     def set_option_checked(self, cleaner_id, option_id, checked):
@@ -396,6 +396,8 @@ class _CleanerTreeModel(dv.PyDataViewModel):
         cn = self._cleaner_by_id.get(cleaner_id)
         if cn is not None:
             self.ItemChanged(self.ObjectToItem(cn))
+        if self.on_change:
+            self.on_change()
 
     def GetAttr(self, item, col, attr):  # noqa: N802
         obj = self.ItemToObject(item)
@@ -406,6 +408,17 @@ class _CleanerTreeModel(dv.PyDataViewModel):
         return False
 
     # -- label updates (size suffix) ---------------------------------
+    def clear_sizes(self):
+        """Drop old estimates without collapsing the tree or moving focus."""
+        for cleaner in self._cleaners:
+            if cleaner.display != cleaner.name:
+                cleaner.display = cleaner.name
+                self.ItemChanged(self.ObjectToItem(cleaner))
+            for node in self.all_options(cleaner.cleaner_id):
+                if node.display != node.label:
+                    node.display = node.label
+                    self.ItemChanged(self.ObjectToItem(node))
+
     def set_display(self, cleaner_id, option_id, display):
         if option_id is None or option_id == -1:
             cn = self._cleaner_by_id.get(cleaner_id)
@@ -423,7 +436,7 @@ class MainFrame(wx.Frame):
     """Top-level window for the wx MVP."""
 
     def __init__(self, shred_paths=None, auto_exit=False):
-        title = '%s %s (wx MVP)' % (APP_NAME, APP_VERSION)
+        title = '%s %s (wx)' % (APP_NAME, APP_VERSION)
         super().__init__(None, title=title, size=(900, 650))
         self.SetMinSize((640, 480))
 
@@ -451,7 +464,16 @@ class MainFrame(wx.Frame):
         self._log_truncated = False
         # Filter state.
         self._filter_text = ''
+        self._log_query = ''
         self._errors_only = False
+        self._files_pending = False
+        self._selection = {}
+        self._focused = None
+        self._outcome = None
+        self._run_scope = {}
+        self._run_is_selection = False
+        self._stale = ''
+        self._current_really_delete = False
         # Current tree filter query (case-insensitive substring match).
         self._tree_filter_text = ''
         # Warning options waiting for the user to confirm them, as
@@ -465,6 +487,7 @@ class MainFrame(wx.Frame):
         self._build_ui()
         self._build_menu()
         self._build_accelerators()
+        self._refresh_overview()
         # Sets _normal_rect, the last position and size while not
         # maximized, which is saved on close even if the window is
         # maximized by then.
@@ -503,62 +526,34 @@ class MainFrame(wx.Frame):
         self.infobar = NoticeBar(panel)
         outer.Add(self.infobar, 0, wx.EXPAND)
 
-        # Toolbar ------------------------------------------------------
-        toolbar = wx.BoxSizer(wx.HORIZONTAL)
-
-        self.btn_preview = wx.Button(panel, label=_('Preview'))
-        self.btn_preview.SetToolTip(
-            _('Preview files in the selected operations '
-              '(without deleting any files)') + ' (F5)')
-        self.btn_clean = wx.Button(panel, label=_('Clean'))
-        self.btn_clean.SetToolTip(
-            _('Clean files in the selected operations') + ' (Ctrl+Enter)')
-        self.btn_abort = wx.Button(panel, label=_('Abort'))
-        self.btn_abort.SetToolTip(
-            _('Abort the preview or cleaning process') + ' (Esc)')
-        self.btn_abort.Disable()
-        self.btn_select_safe = wx.Button(panel, label=_('Select safe'))
-        self.btn_select_safe.SetToolTip(
-            _('Check only low-risk options (cache, log, vacuum, '
-              'temporary files).'))
-        self.btn_deselect_all = wx.Button(panel, label=_('Deselect All'))
-        self.btn_deselect_all.SetToolTip(
-            _('Uncheck every option in the tree.'))
-
-        self.btn_preview.Bind(wx.EVT_BUTTON, self._on_preview)
-        self.btn_clean.Bind(wx.EVT_BUTTON, self._on_clean)
-        self.btn_abort.Bind(wx.EVT_BUTTON, self._on_abort)
-        self.btn_select_safe.Bind(wx.EVT_BUTTON, self._on_select_safe)
-        self.btn_deselect_all.Bind(wx.EVT_BUTTON, self._on_deselect_all)
-
-        for b in (self.btn_preview, self.btn_clean, self.btn_abort,
-                  self.btn_select_safe, self.btn_deselect_all):
-            toolbar.Add(b, 0, wx.RIGHT, 6)
-
-        toolbar.AddStretchSpacer()
-        self.chk_expand = wx.CheckBox(panel, label=_('Expand all'))
-        self.chk_expand.Bind(wx.EVT_CHECKBOX, self._on_toggle_expand)
-        toolbar.Add(self.chk_expand, 0, wx.ALIGN_CENTER_VERTICAL)
-
-        outer.Add(toolbar, 0, wx.ALL | wx.EXPAND, 6)
-
-        # Splitter: left = tree (+ its search box), right = log ---------
-        splitter = wx.SplitterWindow(panel, style=wx.SP_LIVE_UPDATE)
-        splitter.SetMinimumPaneSize(200)
+        # One checklist with a summary, files, and log alongside it.
+        # Start at the frame width so gravity only applies to real resizes.
+        splitter = wx.SplitterWindow(panel, size=self.GetClientSize(),
+                                     style=wx.SP_LIVE_UPDATE)
+        splitter.SetMinimumPaneSize(self.FromDIP(215))
+        splitter.SetSashGravity(0.45)
+        self._splitter = splitter
 
         tree_panel = wx.Panel(splitter)
+        self._tree_panel = tree_panel
         tree_sizer = wx.BoxSizer(wx.VERTICAL)
         self.tree_search = wx.SearchCtrl(
             tree_panel, style=wx.TE_PROCESS_ENTER)
         # Accessible name for screen readers (no visible label).
-        self.tree_search.SetName(_('Search cleaners and options'))
+        set_accessible_name(self.tree_search, _('Search cleaners and options'))
         self.tree_search.SetDescriptiveText(_('Search options\u2026'))
         self.tree_search.ShowCancelButton(True)
         self.tree_search.Bind(wx.EVT_TEXT, self._on_tree_filter_changed)
         self.tree_search.Bind(
             wx.EVT_SEARCHCTRL_CANCEL_BTN,
             lambda _e: self.tree_search.SetValue(''))
-        tree_sizer.Add(self.tree_search, 0, wx.EXPAND | wx.BOTTOM, 2)
+        search_row = wx.BoxSizer(wx.HORIZONTAL)
+        search_row.Add(self.tree_search, 1, wx.ALIGN_CENTER_VERTICAL)
+        self.chk_expand = wx.CheckBox(tree_panel, label=_('Expand all'))
+        self.chk_expand.Bind(wx.EVT_CHECKBOX, self._on_toggle_expand)
+        search_row.Add(self.chk_expand, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT,
+                       self.FromDIP(8))
+        tree_sizer.Add(search_row, 0, wx.EXPAND | wx.BOTTOM, self.FromDIP(6))
         # ``wx.dataview.DataViewCtrl`` driven by a custom
         # :class:`_CleanerTreeModel`.  Unlike ``CustomTreeCtrl`` (which
         # is owner-drawn and invisible to MSAA/UIA), DataViewCtrl maps
@@ -573,6 +568,7 @@ class MainFrame(wx.Frame):
         self.tree.SetName(_('Cleaners'))
         self._tree_model = _CleanerTreeModel()
         self._tree_model.confirm_enable = self._allow_enable
+        self._tree_model.on_change = self._selection_changed
         self.tree.AssociateModel(self._tree_model)
         # ``AssociateModel`` does not take ownership in PyDataViewModel;
         # ``DecRef`` balances the implicit ``IncRef`` so the model is
@@ -598,6 +594,8 @@ class MainFrame(wx.Frame):
         # is dedicated to the toggle.
         self.tree.SetExpanderColumn(col_text)
         self.tree.Bind(
+            dv.EVT_DATAVIEW_SELECTION_CHANGED, self._on_tree_selection)
+        self.tree.Bind(
             dv.EVT_DATAVIEW_ITEM_CONTEXT_MENU,
             self._on_tree_context_menu)
         self.tree.Bind(wx.EVT_CONTEXT_MENU, self._on_tree_key_context_menu)
@@ -613,85 +611,170 @@ class MainFrame(wx.Frame):
         tree_panel.SetSizer(tree_sizer)
 
         right = wx.Panel(splitter)
+        self._right = right
         right_sizer = wx.BoxSizer(wx.VERTICAL)
 
-        # Filter bar (applies to both tabs) ----------------------------
-        filter_row = wx.BoxSizer(wx.HORIZONTAL)
-        filter_row.Add(
-            wx.StaticText(right, label=_('Filter:')),
-            0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
-        self.filter_entry = wx.SearchCtrl(
-            right, style=wx.TE_PROCESS_ENTER)
-        self.filter_entry.SetName(_('Filter results and log'))
-        self.filter_entry.ShowCancelButton(True)
-        self.filter_entry.Bind(wx.EVT_TEXT, self._on_filter_changed)
-        self.filter_entry.Bind(
-            wx.EVT_SEARCHCTRL_CANCEL_BTN,
-            lambda _e: self.filter_entry.SetValue(''))
-        filter_row.Add(self.filter_entry, 1, wx.ALIGN_CENTER_VERTICAL)
-        self.chk_errors_only = wx.CheckBox(right, label=_('Errors only'))
-        self.chk_errors_only.Bind(wx.EVT_CHECKBOX, self._on_errors_only)
-        filter_row.Add(
-            self.chk_errors_only, 0,
-            wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
-        right_sizer.Add(filter_row, 0, wx.EXPAND | wx.ALL, 2)
-
         self.notebook = wx.Notebook(right)
+        self.overview = Overview(self.notebook, self._find_options,
+                                 self._show_files, self._show_errors)
+        self.notebook.AddPage(self.overview, _('Overview'))
 
         # Results tab ---------------------------------------------------
         # Use a panel with TAB_TRAVERSAL around the virtual list so
         # keyboard users can leave the list with Tab on Windows.
         results_page = wx.Panel(self.notebook)
+        self.filter_entry = self._search_box(
+            results_page, _('Search files, cleaners, or actions'),
+            self._on_filter_changed)
         self.results = _VirtualResultsList(results_page, self.visible_rows)
-        self.results.SetName(_('Results'))
-        self.results.InsertColumn(COL_CLEANER, _('Cleaner'), width=120)
-        self.results.InsertColumn(COL_OPTION, _('Option'), width=120)
-        self.results.InsertColumn(COL_PATH, _('Path'), width=360)
+        set_accessible_name(self.results, _('Files and actions'))
+        self.results.InsertColumn(COL_PATH, _('Path'), width=self.FromDIP(285))
         self.results.InsertColumn(
-            COL_SIZE, _('Size'), format=wx.LIST_FORMAT_RIGHT, width=90)
-        self.results.InsertColumn(COL_ACTION, _('Action'), width=100)
+            COL_SIZE, _('Size'), format=wx.LIST_FORMAT_RIGHT, width=self.FromDIP(85))
+        self.results.InsertColumn(COL_ACTION, _(
+            'Action'), width=self.FromDIP(95))
+        self.results.InsertColumn(COL_CLEANER, _(
+            'Cleaner'), width=self.FromDIP(115))
+        self.results.InsertColumn(COL_OPTION, _(
+            'Option'), width=self.FromDIP(115))
+        self.results.Bind(wx.EVT_SIZE, self._on_files_size)
+        self.results.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_file_selection)
+        self.results.Bind(wx.EVT_LIST_ITEM_DESELECTED, self._on_file_selection)
         self.results.Bind(
             wx.EVT_LIST_ITEM_RIGHT_CLICK, self._on_result_context_menu)
         self.results.Bind(
             wx.EVT_CONTEXT_MENU, self._on_result_key_context_menu)
         self.results.Bind(wx.EVT_LIST_COL_CLICK, self._on_result_col_click)
         results_sizer = wx.BoxSizer(wx.VERTICAL)
+        gap = self.FromDIP(8)
+        results_sizer.Add(self.filter_entry, 0, wx.EXPAND | wx.ALL, gap)
+        self.file_count = wx.StaticText(
+            results_page, label=_('Run a preview to see files.'))
+        results_sizer.Add(self.file_count, 0, wx.LEFT |
+                          wx.RIGHT | wx.BOTTOM, gap)
         results_sizer.Add(self.results, 1, wx.EXPAND)
+        file_actions = wx.BoxSizer(wx.HORIZONTAL)
+        self.selected_path = wx.TextCtrl(results_page, style=wx.TE_READONLY)
+        set_accessible_name(self.selected_path, _('Selected path'))
+        self.selected_path.SetHint(_('Select a file to see its full path'))
+        file_actions.Add(self.selected_path, 1, wx.ALIGN_CENTER_VERTICAL | wx.ALL,
+                         self.FromDIP(4))
+        self.btn_copy = wx.Button(results_page, label=_('Copy path'))
+        self.btn_keep = wx.Button(results_page, label=_('Add to keep list'))
+        self.btn_copy.Bind(wx.EVT_BUTTON, self._on_copy_selected)
+        self.btn_keep.Bind(wx.EVT_BUTTON, self._on_keep_selected)
+        for button in (self.btn_copy, self.btn_keep):
+            button.Disable()
+            file_actions.Add(button, 0, wx.ALL, self.FromDIP(4))
+        results_sizer.Add(file_actions, 0, wx.EXPAND | wx.ALL, self.FromDIP(4))
         results_page.SetSizer(results_sizer)
-        self.notebook.AddPage(results_page, _('Results'))
+        self.notebook.AddPage(results_page, _('Files'))
 
-        # Log tab -------------------------------------------------------
+        log_page = wx.Panel(self.notebook)
+        log_sizer = wx.BoxSizer(wx.VERTICAL)
+        log_tools = wx.BoxSizer(wx.HORIZONTAL)
+        self.log_filter = self._search_box(
+            log_page, _('Search log'), self._on_log_filter_changed)
+        log_tools.Add(self.log_filter, 1, wx.ALIGN_CENTER_VERTICAL)
+        self.chk_errors_only = wx.CheckBox(log_page, label=_('Errors only'))
+        self.chk_errors_only.Bind(wx.EVT_CHECKBOX, self._on_errors_only)
+        log_tools.Add(self.chk_errors_only, 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.LEFT, gap)
+        log_sizer.Add(log_tools, 0, wx.EXPAND | wx.ALL, gap)
         self.log = wx.TextCtrl(
-            self.notebook,
-            style=wx.TE_MULTILINE | wx.TE_READONLY
-            | wx.TE_DONTWRAP | wx.HSCROLL,
-        )
-        self.log.SetName(_('Log'))
-        font = wx.Font(wx.FontInfo(10).Family(wx.FONTFAMILY_TELETYPE))
-        self.log.SetFont(font)
-        self.notebook.AddPage(self.log, _('Log'))
-
-        right_sizer.Add(self.notebook, 1, wx.EXPAND | wx.ALL, 2)
+            log_page, style=wx.TE_MULTILINE | wx.TE_READONLY
+            | wx.TE_DONTWRAP | wx.HSCROLL)
+        set_accessible_name(self.log, _('Log'))
+        self.log.SetFont(
+            wx.Font(wx.FontInfo(10).Family(wx.FONTFAMILY_TELETYPE)))
+        log_sizer.Add(self.log, 1, wx.EXPAND)
+        log_page.SetSizer(log_sizer)
+        self.notebook.AddPage(log_page, _('Log'))
+        self.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._on_page_changed)
+        right_sizer.Add(self.notebook, 1, wx.EXPAND | wx.LEFT, self.FromDIP(6))
         right.SetSizer(right_sizer)
 
-        splitter.SplitVertically(tree_panel, right, 320)
-        outer.Add(splitter, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
+        splitter.SplitVertically(tree_panel, right,
+                                 round(self.GetClientSize().width * 0.45))
+        outer.Add(splitter, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, gap)
+        self._build_actions(panel, outer)
+        panel.SetSizer(outer)
+        self.CreateStatusBar(2)
+        self.SetStatusWidths([-3, -2])
+        self.SetStatusText(_('Ready.'))
 
-        # Progress bar and status --------------------------------------
-        status_sizer = wx.BoxSizer(wx.HORIZONTAL)
+    @staticmethod
+    def _search_box(parent, label, on_change):
+        search = wx.SearchCtrl(parent, style=wx.TE_PROCESS_ENTER)
+        set_accessible_name(search, label)
+        search.SetDescriptiveText(label)
+        search.ShowCancelButton(True)
+        search.Bind(wx.EVT_TEXT, on_change)
+        search.Bind(wx.EVT_SEARCHCTRL_CANCEL_BTN,
+                    lambda _e: search.SetValue(''))
+        return search
+
+    def _build_actions(self, panel, outer):
+        self._actions = wx.BoxSizer(wx.HORIZONTAL)
+        self.btn_select_safe = wx.Button(panel, label=_('Quick select'))
+        self.btn_select_safe.SetToolTip(
+            _('Replace the selection with matching caches, logs, and temporary files.'))
+        self.btn_deselect_all = wx.Button(panel, label=_('Deselect All'))
+        self.btn_back = wx.Button(panel, label=_('Back to overview'))
+        self.btn_back.Bind(wx.EVT_BUTTON, self._focus_overview)
+        self.btn_back.Hide()
+        self.btn_preview = wx.Button(panel, label=_('Preview'))
+        self.btn_preview.SetDefault()
+        self.btn_preview.SetToolTip(
+            _('Preview files in the selected operations '
+              '(without deleting any files)') + ' (F5)')
+        self.btn_clean = wx.Button(panel, label=_('Clean'))
+        self.btn_clean.SetToolTip(
+            _('Clean files in the selected operations') + ' (Ctrl+Enter)')
+        self.btn_abort = wx.Button(panel, label=_('Abort'))
+        self.btn_abort.SetToolTip(
+            _('Abort the preview or cleaning process') + ' (Esc)')
+        self.btn_preview.Bind(wx.EVT_BUTTON, self._on_preview)
+        self.btn_clean.Bind(wx.EVT_BUTTON, self._on_clean)
+        self.btn_abort.Bind(wx.EVT_BUTTON, self._on_abort)
+        self.btn_select_safe.Bind(wx.EVT_BUTTON, self._on_select_safe)
+        self.btn_deselect_all.Bind(wx.EVT_BUTTON, self._on_deselect_all)
         self.gauge = wx.Gauge(panel, range=100)
         self.gauge.SetName(_('Progress'))
-        self.status = wx.StaticText(panel, label='')
+        self.status = wx.StaticText(panel, label='', style=wx.ST_ELLIPSIZE_END)
         self.status.SetName(_('Status'))
-        status_sizer.Add(self.gauge, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        status_sizer.Add(self.status, 1, wx.ALIGN_CENTER_VERTICAL)
-        outer.Add(status_sizer, 0, wx.ALL | wx.EXPAND, 6)
+        gap = self.FromDIP(8)
+        for button in (self.btn_select_safe, self.btn_deselect_all, self.btn_back):
+            self._actions.Add(
+                button, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
+        self._actions.Add(
+            self.gauge, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
+        self._actions.Add(self.status, 1, wx.ALIGN_CENTER_VERTICAL)
+        self._action_gap = self._actions.AddStretchSpacer()
+        for button in (self.btn_preview, self.btn_clean, self.btn_abort):
+            self._actions.Add(
+                button, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, gap)
+        outer.Add(self._actions, 0, wx.ALL | wx.EXPAND, gap)
+        self._set_busy(False)
 
-        panel.SetSizer(outer)
+    def _set_busy(self, busy):
+        for control in (self.btn_abort, self.status, self.gauge):
+            control.Show(busy)
+        self.btn_preview.Show(not busy)
+        self.btn_clean.Show(not busy)
+        self._show_selection_actions(busy, self.notebook.GetSelection())
+        self._action_gap.Show(not busy)
+        self.btn_abort.Enable(busy)
+        self.btn_clean.Enable(not busy and self._loader_thread is None)
+        self.btn_preview.Enable(not busy and self._loader_thread is None)
+        self.btn_abort.GetParent().Layout()
 
-        self.CreateStatusBar(2)
-        self.SetStatusWidths([-3, -1])
-        self.SetStatusText(_('Ready.'))
+    def _show_selection_actions(self, busy, page):
+        self.btn_select_safe.Show(not busy and page != FILES)
+        self.btn_deselect_all.Show(not busy and page != FILES)
+        self.btn_back.Show(not busy and page == FILES)
+        self.btn_clean.SetLabel(
+            _('Clean checked options') if page == FILES else _('Clean'))
 
     def _build_menu(self):
         mb = wx.MenuBar()
@@ -745,6 +828,7 @@ class MainFrame(wx.Frame):
         id_clean = wx.NewIdRef()
         id_abort = wx.NewIdRef()
         id_focus_filter = wx.NewIdRef()
+        id_overview = wx.NewIdRef()
         id_focus_tree_search = wx.NewIdRef()
 
         def _safe(handler, btn):
@@ -759,11 +843,10 @@ class MainFrame(wx.Frame):
                   _safe(self._on_clean, self.btn_clean), id=id_clean)
         self.Bind(wx.EVT_MENU,
                   _safe(self._on_abort, self.btn_abort), id=id_abort)
+        self.Bind(wx.EVT_MENU, self._focus_filter, id=id_focus_filter)
+        self.Bind(wx.EVT_MENU, self._focus_overview, id=id_overview)
         self.Bind(wx.EVT_MENU,
-                  lambda _e: self.filter_entry.SetFocus(),
-                  id=id_focus_filter)
-        self.Bind(wx.EVT_MENU,
-                  lambda _e: self.tree_search.SetFocus(),
+                  self._focus_tree_search,
                   id=id_focus_tree_search)
 
         entries = [
@@ -772,6 +855,7 @@ class MainFrame(wx.Frame):
                 wx.ACCEL_CTRL, wx.WXK_RETURN, id_clean),
             wx.AcceleratorEntry(wx.ACCEL_NORMAL, wx.WXK_ESCAPE, id_abort),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('F'), id_focus_filter),
+            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('I'), id_overview),
             wx.AcceleratorEntry(
                 wx.ACCEL_CTRL, ord('L'), id_focus_tree_search),
         ]
@@ -968,11 +1052,176 @@ class MainFrame(wx.Frame):
                     label = '\u26a0  ' + option_name
                 opts.append((option_id, label))
             entries.append((cleaner_id, name, opts))
+        self._focused = None
         self._tree_model.set_data(entries)
+        self._selection_changed()
 
     # ------------------------------------------------------------------
     # Selection helpers
     # ------------------------------------------------------------------
+    def _on_page_changed(self, evt):
+        # Give long paths the whole window. Reuse the same native tree,
+        # including its checked, expanded, focused, and filtered rows.
+        if evt.GetSelection() == FILES and self._splitter.IsSplit():
+            self._tree_fraction = (self._splitter.GetSashPosition()
+                                   / max(1, self._splitter.GetClientSize().width))
+            self._splitter.Unsplit(self._tree_panel)
+        elif evt.GetSelection() != FILES and not self._splitter.IsSplit():
+            self._tree_panel.Show()
+            self._splitter.SplitVertically(
+                self._tree_panel, self._right,
+                round(self._tree_fraction * self._splitter.GetClientSize().width))
+        self._show_selection_actions(
+            self._worker_thread is not None, evt.GetSelection())
+        self.btn_abort.GetParent().Layout()
+        if evt.GetSelection() == FILES and self._files_pending:
+            self._refresh_results()
+        evt.Skip()
+
+    def _show_files(self, _evt):
+        """Open every record from this run, even after an earlier search."""
+        if self._filter_text:
+            self.filter_entry.ChangeValue('')
+            self._filter_text = ''
+            self._files_pending = True
+        self.notebook.SetSelection(FILES)
+        if self._files_pending:
+            self._refresh_results()
+        self.filter_entry.SetFocus()
+
+    def _show_errors(self, _evt):
+        self.log_filter.ChangeValue('')
+        self._log_query = ''
+        self.chk_errors_only.SetValue(True)
+        self._on_errors_only(None)
+        self.notebook.SetSelection(LOG)
+        self.log.SetFocus()
+
+    def _focus_tree_search(self, _evt):
+        if self.notebook.GetSelection() == FILES:
+            self.notebook.SetSelection(OVERVIEW)
+        self.tree_search.SetFocus()
+
+    def _focus_filter(self, _evt):
+        if self.notebook.GetSelection() == LOG:
+            self.log_filter.SetFocus()
+        else:
+            self.notebook.SetSelection(FILES)
+            self.filter_entry.SetFocus()
+
+    def _focus_overview(self, _evt):
+        self.notebook.SetSelection(OVERVIEW)
+        self.overview.Scroll(0, 0)
+        self.overview.SetFocusIgnoringChildren()
+
+    def _find_options(self, option_id):
+        """Search using an installed cleaner's translated option label."""
+        if self._loader_thread is not None:
+            self.show_infobar(_('Loading native cleaners\u2026'))
+            return
+        for node in self._tree_model.cleaner_nodes():
+            cleaner = backends.get(node.cleaner_id)
+            if cleaner and self._tree_model.option_node(node.cleaner_id, option_id):
+                self.tree_search.SetValue(
+                    self._option_name(node.cleaner_id, option_id))
+                self.tree_search.SetFocus()
+                self.tree_search.SelectAll()
+                return
+        self.show_infobar(_('No matching options.'))
+
+    def _on_tree_selection(self, evt):
+        item = evt.GetItem()
+        self._focused = self._tree_model.ItemToObject(
+            item) if item.IsOk() else None
+        self._refresh_overview()
+        evt.Skip()
+
+    def _description(self):
+        """Match by ID even when two options have the same translated label."""
+        node = self._focused
+        if node is None or self._loader_thread is not None:
+            return '', ''
+        cleaner = backends.get(node.cleaner_id)
+        if cleaner is None:
+            return '', ''
+        if isinstance(node, _CleanerNode):
+            return node.name, cleaner.get_description() or ''
+        for (oid, name), (_label, description) in zip(
+                cleaner.get_options(), cleaner.get_option_descriptions()):
+            if oid == node.option_id:
+                label = _('%(cleaner)s - %(option)s') % {
+                    'cleaner': cleaner.get_name(), 'option': name}
+                return label, description or ''
+        return '', ''
+
+    def _selection_changed(self):
+        self._selection = self._collect_operations()
+        if self._run_is_selection and self._selection != self._run_scope:
+            self._invalidate_preview(
+                _('The selection changed. Preview again.'))
+        self._refresh_overview()
+
+    def _invalidate_preview(self, reason):
+        if self._current_really_delete or not self._run_scope:
+            return
+        self._stale = reason
+        self._tree_model.clear_sizes()
+        self._update_file_count()
+
+    def _selection_text(self):
+        count = sum(len(ids) for ids in self._selection.values())
+        text = _('Selected options: %d') % count
+        if count and self._tree_filter_text:
+            hidden = 0
+            for cid, selected in self._selection.items():
+                shown = {
+                    o.option_id for o in self._tree_model.visible_options(cid)}
+                hidden += sum(oid not in shown for oid in selected)
+            if hidden:
+                text += '   ' + _('Hidden by search: %d') % hidden
+        return text
+
+    def _refresh_overview(self):
+        if not hasattr(self, 'overview'):
+            return
+        name, description = self._description()
+        selection = self._selection_text()
+        self.SetStatusText(selection, 1)
+        if self._outcome is not None:
+            result = self._outcome
+            if self._stale:
+                result = dict(result, kicker=_(
+                    'Previous preview · Nothing deleted'))
+            self.overview.display(**result, name=name,
+                                  description=description, scope=self._stale)
+        elif self._worker_thread is not None:
+            title = _('Cleaning\u2026') if self._current_really_delete else _(
+                'Previewing\u2026')
+            detail = (_('Files are being removed.') if self._current_really_delete
+                      else _('Nothing is being deleted.'))
+            self.overview.display(
+                kicker=selection, title=title, summary=detail)
+        elif name:
+            context = _('Cleaner')
+            if isinstance(self._focused, _OptionNode):
+                checked = self._focused.option_id in self._selection.get(
+                    self._focused.cleaner_id, ())
+                context = _('Selected') if checked else _('Not selected')
+            self.overview.display(
+                kicker=context, title=name, summary=description)
+        elif self._selection:
+            self.overview.display(
+                kicker=_('Your selection'), title=selection,
+                summary=_('Preview to estimate the space you can recover. '
+                          'Select an option in the tree to see what it does.'))
+        else:
+            self.overview.display(
+                kicker=_('Choose a starting point'),
+                title=_('What would you like to clear?'),
+                summary=_('Choose options on the left. Preview shows what '
+                          'would change without deleting anything.'),
+                start=True)
+
     def _collect_operations(self):
         """Return dict {cleaner_id: [option_id, ...]} for checked options.
 
@@ -1007,7 +1256,9 @@ class MainFrame(wx.Frame):
     def _on_tree_filter_changed(self, _evt):
         self._tree_filter_text = (
             self.tree_search.GetValue().strip().lower())
+        self._focused = None
         self._tree_model.set_filter(self._tree_filter_text)
+        self._refresh_overview()
         # When filtering, expand all visible cleaners so matching
         # options are immediately readable by a screen reader.
         if self._tree_filter_text:
@@ -1053,6 +1304,8 @@ class MainFrame(wx.Frame):
             if cn is not None:
                 self._tree_model.ItemChanged(
                     self._tree_model.ObjectToItem(cn))
+
+        self._selection_changed()
 
     def _on_select_safe(self, _evt):
         """Check only low-risk options; uncheck everything else."""
@@ -1119,8 +1372,8 @@ class MainFrame(wx.Frame):
                 wx.ID_ANY, _('Preview only %s') % label)
             mi_clean_one = menu.Append(
                 wx.ID_ANY, _('Clean only %s') % label)
-            mi_filter_log = menu.Append(
-                wx.ID_ANY, _('Filter log by %s') % label)
+            mi_filter_files = menu.Append(
+                wx.ID_ANY, _('Search files for %s') % oname)
             if self._loader_thread is not None:
                 # See _start_worker: cleaners cannot run while loading.
                 mi_preview_one.Enable(False)
@@ -1137,8 +1390,8 @@ class MainFrame(wx.Frame):
                 mi_clean_one)
             self.Bind(
                 wx.EVT_MENU,
-                lambda _e, text=oname: self._filter_log_by(text),
-                mi_filter_log)
+                lambda _e, text=oname: self._filter_files_by(text),
+                mi_filter_files)
             # Open the matching preferences page, as in the GTK GUI.
             if cleaner is not None and cleaner.has_action_key(oid, 'cookie'):
                 menu.AppendSeparator()
@@ -1209,12 +1462,10 @@ class MainFrame(wx.Frame):
             really_delete=really_delete,
             operations={cleaner_id: [option_id]})
 
-    def _filter_log_by(self, text):
-        """Apply ``text`` as the result/log filter and focus the Log tab."""
+    def _filter_files_by(self, text):
+        self.notebook.SetSelection(FILES)
         self.filter_entry.SetValue(text)
-        # SetValue fires EVT_TEXT, which calls _on_filter_changed.
-        self.notebook.SetSelection(1)
-        self.SetStatusText(_('Log filtered by %s.') % text)
+        self.filter_entry.SetFocus()
 
     def _set_cleaner_children(self, cleaner_id, checked):
         """Check/uncheck every option of ``cleaner_id`` via the model.
@@ -1234,6 +1485,8 @@ class MainFrame(wx.Frame):
         if cn is not None:
             self._tree_model.ItemChanged(
                 self._tree_model.ObjectToItem(cn))
+
+        self._selection_changed()
 
     def _on_preview(self, _evt):
         self._start_worker(really_delete=False)
@@ -1510,14 +1763,15 @@ class MainFrame(wx.Frame):
     # Worker lifecycle
     # ------------------------------------------------------------------
     def _no_selection(self):
-        wx.MessageBox(
-            _('You must select an operation'),
-            APP_NAME, wx.ICON_INFORMATION)
+        self.show_infobar(_('You must select an operation'))
+        self.notebook.SetSelection(OVERVIEW)
+        self.tree.SetFocus()
 
     def _start_worker(self, really_delete, operations=None):
         # The previous thread may have exited with UI callbacks still pending.
         if self._worker_thread is not None:
             return
+        is_selection = operations is None
         if operations is None:
             operations = self._collect_operations()
         if not operations:
@@ -1532,7 +1786,6 @@ class MainFrame(wx.Frame):
         self._log_entries = []
         self._log_display_count = 0
         self._log_truncated = False
-        self._clear_results()
         if really_delete:
             operations = self._filter_operations_for_expert_mode(operations)
             if not operations:
@@ -1548,13 +1801,29 @@ class MainFrame(wx.Frame):
             if self._auto_exit:
                 self.Close()
             return
+        # A refused operation must leave the previous details intact.
+        self._outcome = None
+        self._stale = ''
+        self._run_scope = {}
+        self._tree_model.clear_sizes()
+        self.filter_entry.ChangeValue('')
+        self._filter_text = ''
+        self._clear_results()
         self.gauge.SetValue(0)
         self.status.SetLabel('')
-        self.btn_preview.Disable()
-        self.btn_clean.Disable()
-        self.btn_abort.Enable()
         self._current_really_delete = really_delete
+        # Worker.run moves delayed options out of its copy of the lists.
+        self._run_is_selection = is_selection
+        self._run_scope = {cid: list(ids) for cid, ids in operations.items()}
         self._worker_thread = worker_thread
+        had_focus = wx.Window.FindFocus() in (self.btn_preview, self.btn_clean)
+        self._set_busy(True)
+        self.notebook.SetSelection(OVERVIEW)
+        if had_focus:
+            self.btn_abort.SetFocus()
+        self.overview.Scroll(0, 0)
+        self._refresh_overview()
+        self._update_file_count()
         self._worker_thread.start()
 
     def _filter_operations_for_expert_mode(self, operations):
@@ -1657,7 +1926,9 @@ class MainFrame(wx.Frame):
         """Take ownership after the worker has stopped appending rows."""
         if self._worker_thread is not None:
             self._rows = self._worker_thread.results.rows
-            self._refresh_results()
+            self._files_pending = True
+            if self.notebook.GetSelection() == FILES:
+                self._refresh_results()
 
     def update_progress_bar(self, value):
         if isinstance(value, str):
@@ -1675,33 +1946,33 @@ class MainFrame(wx.Frame):
         self.SetStatusText(_('Total: %s') % human, 1)
 
     def update_item_size(self, op, opid, size):
-        human = FileUtilities.bytes_to_human(size)
-        cleaner = backends.get(op)
+        if self._stale:
+            return
         if opid == -1:
-            base = cleaner.get_name() if cleaner else op
+            node = self._tree_model.cleaner_node(op)
+            base = node.name if node else op
         else:
-            base = None
-            if cleaner:
-                for o_id, o_name in cleaner.get_options():
-                    if o_id == opid:
-                        base = o_name
-                        break
-            if base is None:
-                base = opid
-        display = '%s  \u2014  %s' % (base, human)
+            node = self._tree_model.option_node(op, opid)
+            base = node.label if node else opid
+        display = '%s   %s' % (base, FileUtilities.bytes_to_human(size))
         self._tree_model.set_display(op, opid, display)
 
     def _finish_worker(self):
         self._worker_thread = None
         backends.pop('_gui', None)
-        if self._loader_thread is None:
-            # Otherwise _on_loader_done enables them.
-            self.btn_preview.Enable()
-            self.btn_clean.Enable()
-        self.btn_abort.Disable()
+        had_focus = self.btn_abort.HasFocus()
+        self._set_busy(False)
+        if had_focus:
+            self.btn_preview.SetFocus()
+        self._refresh_overview()
+        self._update_file_count()
 
     def worker_failed(self, message):
         self._receive_results()
+        self._outcome = {
+            'kicker': _('Cleaning') if self._current_really_delete else _('Preview'),
+            'title': _('Operation failed'), 'summary': message,
+            'files': bool(self._rows), 'errors': True}
         self._finish_worker()
         self.gauge.SetValue(0)
         self.status.SetLabel(message)
@@ -1725,6 +1996,28 @@ class MainFrame(wx.Frame):
             summary.append(_("Errors: %d") % worker.total_errors)
         self.status.SetLabel('\u2003'.join(summary))
         self.SetStatusText(done_msg)
+        if really_delete:
+            heading = _('Disk space recovered')
+        else:
+            heading = _('Preview · Estimated space to recover')
+            summary.append(_('Nothing deleted.'))
+        if '_gui' in self._run_scope:
+            heading = _('Shred') + ' · ' + heading
+        elif not self._run_is_selection and len(self._run_scope) == 1:
+            cid, ids = next(iter(self._run_scope.items()))
+            if len(ids) == 1:
+                cleaner = backends.get(cid)
+                heading += ' · ' + _('%(cleaner)s - %(option)s') % {
+                    'cleaner': cleaner.get_name() if cleaner else cid,
+                    'option': self._option_name(cid, ids[0])}
+        if worker.is_aborted:
+            heading = _('Aborted. Partial results.') + ' ' + heading
+        self._outcome = {
+            'kicker': heading,
+            'title': FileUtilities.bytes_to_human(worker.total_bytes),
+            'summary': '\n'.join(summary[1:]),
+            'files': bool(self._rows), 'errors': bool(worker.total_errors)}
+        self._refresh_overview()
         if not really_delete and '_gui' in worker.operations:
             # Keep the worker slot and temporary cleaner until the user
             # decides. Open the dialog after end_batch has thawed the log.
@@ -1765,6 +2058,31 @@ class MainFrame(wx.Frame):
     def _selected_paths(self):
         return [r.path for r in self._selected_rows() if r.path]
 
+    def _on_files_size(self, evt):
+        """Give spare width to paths, keeping the other columns readable."""
+        evt.Skip()
+        other = sum(self.results.GetColumnWidth(i) for i in
+                    (COL_SIZE, COL_ACTION, COL_CLEANER, COL_OPTION))
+        width = self.results.GetClientSize().width - other - self.FromDIP(4)
+        self.results.SetColumnWidth(COL_PATH, max(self.FromDIP(235), width))
+
+    def _on_file_selection(self, evt):
+        index = self.results.GetFirstSelected()
+        path = self._visible[index].path if 0 <= index < len(
+            self._visible) else ''
+        self.selected_path.ChangeValue(path)
+        self.btn_copy.Enable(bool(path))
+        self.btn_keep.Enable(bool(path) and os.path.isabs(path))
+        evt.Skip()
+
+    def _on_copy_selected(self, _evt):
+        paths = self._selected_paths()
+        if paths:
+            self._copy_paths(paths)
+
+    def _on_keep_selected(self, _evt):
+        self._whitelist_paths(self._selected_paths())
+
     def _on_result_key_context_menu(self, evt):
         """Open the Results menu for Shift+F10 and the Menu key.
 
@@ -1802,7 +2120,7 @@ class MainFrame(wx.Frame):
         item_delete.Enable(bool(paths) and in_preview)
         item_skip = menu.Append(
             wx.ID_ANY, _('Always skip this path (add to keep list)'))
-        item_skip.Enable(bool(paths))
+        item_skip.Enable(any(os.path.isabs(p) for p in paths))
         # Build a de-duplicated list of (cleaner_id, option_id) pairs for
         # the "uncheck option" entry.  One menu item per distinct option
         # so the user can target exactly which cleaning option to drop.
@@ -1850,6 +2168,7 @@ class MainFrame(wx.Frame):
         if cn is not None:
             self._tree_model.ItemChanged(
                 self._tree_model.ObjectToItem(cn))
+        self._selection_changed()
         cleaner = backends.get(cleaner_id)
         cname = cleaner.get_name() if cleaner else cleaner_id
         self.SetStatusText(
@@ -1908,7 +2227,7 @@ class MainFrame(wx.Frame):
         added = 0
         new_entries = list(existing)
         for path in paths:
-            if not path or path in existing_paths:
+            if not os.path.isabs(path) or path in existing_paths:
                 continue
             entry_type = 'folder' if os.path.isdir(path) else 'file'
             new_entries.append((entry_type, path))
@@ -1916,6 +2235,9 @@ class MainFrame(wx.Frame):
             added += 1
         if added:
             options.set_whitelist_paths(new_entries)
+            self._invalidate_preview(
+                _('The keep list changed. Preview again.'))
+            self._refresh_overview()
         self.SetStatusText(
             _('Added %d path(s) to keep list.') % added)
 
@@ -1938,21 +2260,19 @@ class MainFrame(wx.Frame):
     def _on_filter_changed(self, _evt):
         self._filter_text = self.filter_entry.GetValue().strip().lower()
         self._refresh_results()
+
+    def _on_log_filter_changed(self, _evt):
+        self._log_query = self.log_filter.GetValue().strip().lower()
         self._refresh_log()
 
     def _on_errors_only(self, _evt):
         self._errors_only = self.chk_errors_only.IsChecked()
-        # The Results view has no 'error' concept; error messages all go
-        # to the Log.  Switch to the Log tab for immediate feedback.
-        if self._errors_only:
-            self.notebook.SetSelection(1)
-        self._refresh_results()
         self._refresh_log()
 
     def _log_entry_visible(self, msg, tag):
         if self._errors_only and tag != 'error':
             return False
-        if self._filter_text and self._filter_text not in msg.lower():
+        if self._log_query and self._log_query not in msg.lower():
             return False
         return True
 
@@ -1961,17 +2281,37 @@ class MainFrame(wx.Frame):
 
     def _refresh_results(self):
         """Rebuild the view without transferring selection to other files."""
-        for index in self._selected_indices():
-            self.results.Select(index, False)
-        if self._errors_only:
-            self._visible = []
-        elif self._filter_text:
+        # Reset virtual selection in one operation, including large
+        # multi-selections, before applying a new sort or filter.
+        if self.results.GetSelectedItemCount():
+            self.results.SetItemCount(0)
+        self.btn_copy.Disable()
+        self.btn_keep.Disable()
+        self.selected_path.ChangeValue('')
+        self._files_pending = False
+        if self._filter_text:
             self._visible = [
                 r for r in self._rows if r.matches(self._filter_text)]
         else:
             self._visible = self._rows
         self.results.SetItemCount(len(self._visible))
         self.results.Refresh()
+        self._update_file_count()
+
+    def _update_file_count(self):
+        if self._worker_thread is not None and not self._outcome:
+            text = _('File details will be available when the operation finishes.')
+        elif self._stale:
+            text = self._stale
+        elif not self._outcome:
+            text = _('Run a preview to see files.')
+        elif self._filter_text:
+            text = _('Showing %(shown)d of %(total)d actions') % {
+                'shown': len(self._visible), 'total': len(self._rows)}
+        else:
+            text = _('Actions: %d') % len(self._rows)
+        self.file_count.SetLabelText(text)
+        self.file_count.GetParent().Layout()
 
     def _refresh_log(self):
         self.log.Freeze()
@@ -2111,6 +2451,8 @@ class MainFrame(wx.Frame):
         try:
             if dlg.ShowModal() == wx.ID_OK:
                 dlg.commit()
+                self._invalidate_preview(_('Settings changed. Preview again.'))
+                self._selection_changed()
             refresh_operations = dlg.refresh_operations
         finally:
             self._preferences_dialog = None
