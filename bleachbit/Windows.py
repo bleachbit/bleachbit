@@ -2750,7 +2750,7 @@ def set_environ(varname, path):
             'set_environ(%s, %s): exception when setting environment variable', varname, path)
 
 
-def setup_environment():
+def setup_environment(*, gtk=True):
     """Define any extra environment variables"""
 
     # Stop startup if the shared directory cannot be resolved. Cleaners use
@@ -2786,7 +2786,7 @@ def setup_environment():
     # The latter is required by the make chaff dialog.
     # https://github.com/bleachbit/bleachbit/issues/1444
     # https://github.com/bleachbit/bleachbit/issues/1780
-    if os.environ.get('XDG_DATA_DIRS'):
+    if not gtk or os.environ.get('XDG_DATA_DIRS'):
         return
     # Not the working directory: the context menu starts in any folder
     xdg_data_dirs = [os.path.dirname(sys.executable) + '\\share',

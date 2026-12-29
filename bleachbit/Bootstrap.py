@@ -84,12 +84,15 @@ def _bootstrap_posix():
             os.environ[varname] = value
 
 
-def _bootstrap_windows():
+def _bootstrap_windows(*, gtk):
     """Bootstrap for Windows"""
     from bleachbit import Windows
     log_startup_time('Windows imported')
-    Windows.setup_environment()
+    Windows.setup_environment(gtk=gtk)
     log_startup_time('environment set up')
+
+    if not gtk:
+        return
 
     # Use our `font.conf` (see commit 3385952b37d78).
     os.environ.pop('FONTCONFIG_FILE', None)
@@ -153,8 +156,12 @@ def _bootstrap_windows():
             break
 
 
-def bootstrap():
-    """Bootstrap the application"""
+def bootstrap(*, gtk=True):
+    """Prepare the process once, before importing a GUI toolkit.
+
+    Launchers that never use GTK can pass gtk=False. The first call
+    determines the setup for the lifetime of the process.
+    """
     global _bootstrapped  # pylint: disable=global-statement
     if _bootstrapped:
         return
@@ -170,12 +177,13 @@ def bootstrap():
             bleachbit.logger.warning(
                 'could not harden the DLL search path', exc_info=True)
         log_startup_time('DLL search path hardened')
-    _apply_fontconfig_backend_preference()
-    log_startup_time('options loaded')
-    _suppress_pygobject_asyncio_deprecations()
-    log_startup_time('GtkShim imported')
+    if gtk:
+        _apply_fontconfig_backend_preference()
+        log_startup_time('options loaded')
+        _suppress_pygobject_asyncio_deprecations()
+        log_startup_time('GtkShim imported')
     if IS_WINDOWS:
-        _bootstrap_windows()
+        _bootstrap_windows(gtk=gtk)
     elif IS_POSIX:
         _bootstrap_posix()
     log_startup_time('bootstrap done')
