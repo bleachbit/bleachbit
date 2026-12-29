@@ -60,11 +60,11 @@ OVERVIEW, FILES, LOG = range(3)
 class _VirtualResultsList(wx.ListCtrl):
     """Ask for a cell only when wx needs to paint or read it."""
 
-    def __init__(self, parent, rows_getter, fields=_ROW_FIELDS):
-        super().__init__(
-            parent,
-            style=wx.LC_REPORT | wx.LC_VIRTUAL | wx.BORDER_SUNKEN,
-        )
+    def __init__(self, parent, rows_getter, fields=_ROW_FIELDS, *, single=False):
+        style = wx.LC_REPORT | wx.LC_VIRTUAL | wx.BORDER_SUNKEN
+        if single:
+            style |= wx.LC_SINGLE_SEL
+        super().__init__(parent, style=style)
         self._rows_getter = rows_getter
         self._fields = fields
 
@@ -99,13 +99,31 @@ class _ShredDialog(wx.Dialog):
         layout.Add(wx.StaticText(self, label=summary),
                    0, wx.LEFT | wx.RIGHT, 12)
         self.paths = _VirtualResultsList(
-            self, lambda: rows, fields=('path', 'action'))
+            self, lambda: rows, fields=('path', 'action'), single=True)
         set_accessible_name(self.paths, summary)
         self.paths.InsertColumn(0, _('Path'), width=self.FromDIP(440))
         self.paths.InsertColumn(1, _('Action'), width=self.FromDIP(100))
-        self.paths.SetMinSize(self.FromDIP((560, 180)))
+        # Leave room for the full path and both buttons on short displays.
+        small = parent.GetClientSize().height < self.FromDIP(540)
+        self.paths.SetMinSize(self.FromDIP((560, 130 if small else 180)))
         self.paths.SetItemCount(len(rows))
         layout.Add(self.paths, 1, wx.EXPAND | wx.ALL, 12)
+        # A long target can be ellipsized in the virtual list. Let users
+        # read and copy the whole path without resizing a column.
+        hint = _('Selecting a row shows its full path. '
+                 'It does not change what will be deleted.')
+        note = wx.StaticText(self, label=hint)
+        note.Wrap(self.FromDIP(540))
+        layout.Add(note, 0, wx.LEFT | wx.RIGHT, 12)
+        self.selected_path = wx.TextCtrl(
+            self, size=(-1, self.FromDIP(60)),
+            style=wx.TE_READONLY | wx.TE_MULTILINE | wx.TE_CHARWRAP)
+        set_accessible_name(self.selected_path, _('Selected path'))
+        layout.Add(self.selected_path, 0, wx.EXPAND | wx.ALL, 12)
+        self.paths.Bind(wx.EVT_LIST_ITEM_SELECTED, self._show_path)
+        if rows:
+            self.paths.Select(0)
+            self.selected_path.ChangeValue(self.paths.GetItemText(0))
         self.confirm = None
         # A recovery preview is mandatory even when confirmations are off.
         if options.get('expert_mode') and options.get('delete_confirmation'):
@@ -120,6 +138,11 @@ class _ShredDialog(wx.Dialog):
         self.SetEscapeId(wx.ID_CANCEL)
         layout.Add(buttons, 0, wx.EXPAND | wx.ALL, 12)
         self.SetSizerAndFit(layout)
+
+    def _show_path(self, event):
+        self.selected_path.ChangeValue(
+            self.paths.GetItemText(event.GetIndex()))
+        event.Skip()
 
 
 class _SystemInformationDialog(wx.Dialog):

@@ -1145,6 +1145,22 @@ class GUIwxTestCase(common.BleachbitTestCase):
                     frame._refresh_results()
                     frame._finish_worker()
 
+    def test_shred_dialog_shows_full_path(self):
+        """A long path can be read without changing the scope of deletion."""
+        from bleachbit.GUIwx.Results import Results
+        data = Results()
+        for ending in ('first', 'last'):
+            path = os.path.join(self.tempdir, 'a' * 140, ending)
+            data.append('_gui.files', 'Delete', 4, path)
+        with self.MainFrameModule._ShredDialog(self.frame, data.rows, 2) as dlg:
+            self.assertEqual(data.rows[0].path, dlg.selected_path.GetValue())
+            self.assertFalse(dlg.selected_path.IsEditable())
+            dlg.paths.Select(1)
+            self.app.ProcessPendingEvents()
+            self.assertEqual(data.rows[1].path, dlg.selected_path.GetValue())
+            self.assertEqual(2, dlg.paths.GetItemCount())
+            self.assertEqual(wx.ID_CANCEL, dlg.GetDefaultItem().GetId())
+
     def test_shred_incomplete_preview(self):
         """Never ask to delete after abort, error, or an empty preview."""
         frame = self.frame

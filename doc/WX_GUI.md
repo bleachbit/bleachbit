@@ -325,8 +325,10 @@ self._start_worker(really_delete=True, operations={'_gui': ['files']})
 
 When confirmation is enabled, wx first runs a preview on the worker
 thread. A resizable dialog shows the full list of paths and actions,
-including folder contents, even when Files is filtered. Cancel is
-the default. A failed, aborted, or empty preview never starts deletion.
+including folder contents, even when Files is filtered. Selecting a row
+shows its complete path in a read-only field for inspection and copying.
+The confirmation covers the full operation. Cancel is the default.
+A failed, aborted, or empty preview never starts deletion.
 Only expert mode can turn off the preview and confirmation with
 `delete_confirmation`.
 
