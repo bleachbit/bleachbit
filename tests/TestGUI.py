@@ -886,6 +886,13 @@ class GUITestCase(common.BleachbitTestCase):
                 self.app.cb_shred_quit(None, None)
             self.assertEqual(mock_shred_paths.call_args.args[1], [link])
 
+    def test_settings_link_unknown_type(self):
+        """A settings directory whose type cannot be read is not a link"""
+        from bleachbit.GuiApplication import _is_settings_link
+        with mock.patch('bleachbit.FileUtilities._file_type',
+                        side_effect=PermissionError):
+            self.assertFalse(_is_settings_link(self.tempdir))
+
     @common.skipUnlessWindows
     def test_windows_settings_elevation(self):
         """Require a matching UAC launcher token to follow an admin settings link."""
