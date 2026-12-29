@@ -350,15 +350,11 @@ def _has_selected_warning_option():
     return False
 
 
-def get_startup_messages(auto_exit):
-    """Return a list of startup messages
+def get_startup_diagnostics(*, first_start_hint=None):
+    """Return (message, is_error) pairs after registering cleaners.
 
-    Can have a side effects
-        - set first_start to False
-        - unset environment variable
-
-    Return: list of tuples (message, is_error) where is_error is True
-    for error messages.
+    Run before checking for updates because this unsets SSLKEYLOGFILE.
+    Leave first_start untouched unless the caller supplies a hint.
     """
     ret_msgs = []
 
@@ -404,10 +400,8 @@ def get_startup_messages(auto_exit):
 
     # Show information for first start.
     # (The first start flag is set also for each new version.)
-    if options.get("first_start") and not auto_exit:
-        ret_msgs.append((
-            # TRANSLATORS: First-start hint shown in the log on the main screen.
-            _('Access the application menu by clicking the hamburger icon on the title bar.'), False))
+    if first_start_hint and options.get("first_start"):
+        ret_msgs.append((first_start_hint, False))
         options.set('first_start', False)
 
     # Show notice about admin privileges.
@@ -460,6 +454,18 @@ def get_startup_messages(auto_exit):
                   'access to some files, and some cleaners will not work.\n\n'
                   'To fix this, open System Settings > Privacy & Security > Full Disk '
                   'Access, turn on BleachBit, and then restart BleachBit.'), True))
+
+    return ret_msgs
+
+
+def get_startup_messages(auto_exit):
+    """Add the GTK menu hint and the fallback for GTK's update check."""
+    hint = None
+    if not auto_exit:
+        # TRANSLATORS: First-start hint shown in the log on the main screen.
+        hint = _(
+            'Access the application menu by clicking the hamburger icon on the title bar.')
+    ret_msgs = get_startup_diagnostics(first_start_hint=hint)
 
     # The outdated-build notice is the offline fallback used only when
     # the online update check cannot report whether a newer version

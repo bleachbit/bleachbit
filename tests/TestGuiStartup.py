@@ -51,6 +51,26 @@ class StubOptions:
 class GuiStartupTestCase(common.BleachbitTestCase):
     """Tests for GuiStartup helper logic."""
 
+    def test_shared_diagnostics(self):
+        """Other front ends get warnings without GTK menu or update policy."""
+        stub_options = StubOptions()
+        with mock.patch.object(GuiStartup, 'options', stub_options), \
+                mock.patch.object(GuiStartup, '_get_config_permission_issues',
+                                  return_value=['test permission issue']), \
+                mock.patch.object(GuiStartup, '_get_missing_dependencies',
+                                  return_value=['test package']), \
+                mock.patch.object(GuiStartup, 'unset_sslkeylogfile',
+                                  return_value=True) as unset, \
+                mock.patch('bleachbit.SystemInformation.get_outdated_build_notice') as notice:
+            messages = GuiStartup.get_startup_diagnostics()
+        errors = [msg for msg, is_error in messages if is_error]
+        for text in ('test permission issue', 'test package', 'SSLKEYLOGFILE'):
+            self.assertTrue(any(text in msg for msg in errors), text)
+        unset.assert_called_once_with(False)
+        notice.assert_not_called()
+        self.assertTrue(stub_options.get('first_start'))
+        self.assertFalse(any('hamburger icon' in msg for msg, _ in messages))
+
     def test_first_start_message_clears_flag(self):
         """Ensure first-start hint is emitted and flag gets cleared."""
         stub_options = StubOptions()
@@ -98,6 +118,7 @@ class GuiStartupTestCase(common.BleachbitTestCase):
                            return_value='OUTDATED BUILD NOTICE'):
             messages = GuiStartup.get_startup_messages(auto_exit=True)
         self.assertIn(('OUTDATED BUILD NOTICE', False), messages)
+        self.assertTrue(stub_options.get('first_start'))
 
     def test_has_selected_warning_option(self):
         """Test the function _has_selected_warning_option()"""
