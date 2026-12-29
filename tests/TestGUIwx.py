@@ -570,22 +570,36 @@ class GUIwxTestCase(common.BleachbitTestCase):
     @unittest.skipUnless(
         HAVE_WX and wx.Platform == '__WXMSW__', 'requires wxMSW')
     def test_tab_leaves_results_list(self):
-        """Tab in the Results list moves focus away (issue #2344)."""
-        notebook = self.frame.notebook
-        seen = self._record_navigation(notebook.GetParent())
-        # On Windows the nearest ancestor with wx.TAB_TRAVERSAL turns
-        # Tab into a navigation event it sends to itself.
-        handler = self.frame.results
-        while not handler.HasFlag(wx.TAB_TRAVERSAL):
-            handler = handler.GetParent()
-        evt = wx.NavigationKeyEvent()
-        evt.SetDirection(True)
-        evt.SetFromTab(True)
-        evt.SetEventObject(handler)
-        handler.GetEventHandler().ProcessEvent(evt)
-        # The notebook passes Tab on to its parent instead of putting
-        # focus back into the page.
-        self.assertEqual([(True, notebook)], seen)
+        """Tab leaves the Files list and then the page (issue #2344)."""
+        frame = self.frame
+        notebook = frame.notebook
+        self.addCleanup(notebook.SetSelection, notebook.GetSelection())
+        notebook.SetSelection(self.MainFrameModule.FILES)
+        frame._clear_results()
+
+        def tab_from(control):
+            # On Windows the nearest ancestor with wx.TAB_TRAVERSAL turns
+            # Tab into a navigation event it sends to itself.
+            handler = control
+            while not handler.HasFlag(wx.TAB_TRAVERSAL):
+                handler = handler.GetParent()
+            evt = wx.NavigationKeyEvent()
+            evt.SetDirection(True)
+            evt.SetFromTab(True)
+            evt.SetEventObject(handler)
+            evt.SetCurrentFocus(control)
+            handler.GetEventHandler().ProcessEvent(evt)
+
+        path_events = self._record_navigation(frame.selected_path)
+        parent_events = self._record_navigation(notebook.GetParent())
+        tab_from(frame.results)
+        self.assertEqual([(True, frame.results)], path_events)
+        self.assertEqual([], parent_events)
+
+        # With no file selected, Copy and Keep are disabled, so the next
+        # Tab should leave the notebook.
+        tab_from(frame.selected_path)
+        self.assertEqual([(True, notebook)], parent_events)
 
     def _send_context_menu(self, window, pos):
         """Send ``wx.EVT_CONTEXT_MENU`` from ``window`` at ``pos``."""
