@@ -462,6 +462,7 @@ class MainFrame(wx.Frame):
         self._preferences_dialog = None
         # Optional paths to shred on startup (e.g. from ``--gui-wx``).
         self._pending_shred_paths = shred_paths
+        self._wipe_paths = []
         # When set (e.g. ``--gui-wx --exit``), close the window after the
         # startup shred completes or is cancelled.  Mirrors the GTK
         # ``auto_exit`` behavior in :class:`bleachbit.GuiApplication`.
@@ -637,7 +638,7 @@ class MainFrame(wx.Frame):
         self.notebook = wx.Notebook(right)
         self.overview = Overview(self.notebook, self._find_options,
                                  self._show_files, self._show_errors,
-                                 self._answer_warning)
+                                 self._answer_warning, self._answer_wipe_offer)
         self.notebook.AddPage(self.overview, _('Overview'))
 
         # Results tab ---------------------------------------------------
@@ -953,21 +954,21 @@ class MainFrame(wx.Frame):
             return
         if self._worker_thread is not None or self._loader_thread is not None:
             return
-        if any(isinstance(window, wx.Dialog) and window.IsModal()
-               for window in wx.GetTopLevelWindows()):
+        self._wipe_paths = paths
+        self._refresh_overview()
+
+    def _answer_wipe_offer(self, preview):
+        """The offer in Overview never authorizes deletion."""
+        if (not self._wipe_paths or self._worker_thread is not None
+                or self._loader_thread is not None or self._pending_warnings):
             return
-        message = _("BleachBit detected leftover files from an interrupted "
-                    "disk wipe operation. Would you like to preview them with an option to delete them?")
-        with wx.MessageDialog(self, message, _("Confirm"),
-                              wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT
-                              | wx.ICON_QUESTION) as dlg:
-            dlg.SetOKCancelLabels(
-                _("Preview"), _gtk_mnemonic_to_wx(_("_Cancel")))
-            if dlg.ShowModal() != wx.ID_OK:
-                return
-        # These targets were discovered automatically. Consent to preview
-        # never authorizes deletion, even if expert mode skips confirmations.
-        self.shred_paths(paths, force_preview=True)
+        paths, self._wipe_paths = self._wipe_paths, []
+        self.tree.SetFocus()
+        self._refresh_overview()
+        if preview:
+            # These targets were discovered automatically. Always require
+            # a fresh preview and separate confirmation, even for experts.
+            self.shred_paths(paths, force_preview=True)
 
     def _start_pending_shred(self):
         """Start a command-line shred deferred during registration."""
@@ -1036,7 +1037,8 @@ class MainFrame(wx.Frame):
         message = _('Failed to load cleaners.  See log for details.')
         self._set_cleaner_load_status(message)
         if not self._auto_exit:
-            wx.MessageBox(message, APP_NAME, wx.ICON_ERROR)
+            self.SetStatusText(message)
+            self.show_infobar(message, wx.ICON_ERROR)
         self._start_pending_shred()
 
     def _populate_tree(self):
@@ -1254,6 +1256,9 @@ class MainFrame(wx.Frame):
             if self.infobar.get_message() == self._review_notice:
                 self.infobar.Dismiss()
             self._review_notice = None
+        self.overview.show_wipe_offer(
+            bool(self._wipe_paths) and not self._pending_warnings
+            and self._worker_thread is None and self._loader_thread is None)
         name, description = self._description()
         context = _('Cleaner')
         if isinstance(self._focused, _OptionNode):
@@ -1930,9 +1935,11 @@ class MainFrame(wx.Frame):
             # Worker refuses to delete files if settings could not be read.
             if '_gui' in operations:
                 backends.pop('_gui', None)
-            wx.MessageBox(str(exc), APP_NAME, wx.OK | wx.ICON_ERROR, self)
             if self._auto_exit:
+                wx.MessageBox(str(exc), APP_NAME, wx.OK | wx.ICON_ERROR, self)
                 self.Close()
+            else:
+                self.show_infobar(str(exc), wx.ICON_ERROR)
             return
         # A refused operation must leave the previous details intact.
         self._outcome = None
@@ -2528,11 +2535,7 @@ class MainFrame(wx.Frame):
                 self.Close()
             return
         if self._worker_thread is not None:
-            wx.MessageBox(
-                _('An operation is already running.'),
-                APP_NAME, wx.ICON_INFORMATION)
-            if self._auto_exit:
-                self.Close()
+            self.show_infobar(_('An operation is already running.'))
             return
         if self._loader_thread is not None:
             self.show_infobar(_('Loading native cleaners\u2026'),

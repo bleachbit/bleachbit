@@ -20,7 +20,7 @@ class Overview(wx.ScrolledWindow):
     Ctrl+I focuses this page and exposes the same information as text.
     """
 
-    def __init__(self, parent, on_find, on_files, on_errors, on_answer):
+    def __init__(self, parent, on_find, on_files, on_errors, on_answer, on_wipe):
         super().__init__(parent, style=wx.VSCROLL | wx.TAB_TRAVERSAL)
         self.SetScrollRate(0, self.FromDIP(10))
         self._margin = self.FromDIP(18)
@@ -53,6 +53,19 @@ class Overview(wx.ScrolledWindow):
         for button in (self.files, self.errors):
             self._links.Add(button, 0, wx.RIGHT | wx.BOTTOM, self.FromDIP(8))
         self._body.Add(self._links, 0, wx.EXPAND)
+
+        self.wipe_note = self._label(bold=True)
+        self.preview_wipe = wx.Button(self, label=_('Preview wipe files'))
+        self.dismiss_wipe = wx.Button(self, label=_('Dismiss'))
+        wipe_actions = wx.WrapSizer()
+        for button, preview in ((self.preview_wipe, True),
+                                (self.dismiss_wipe, False)):
+            button.Bind(wx.EVT_BUTTON, lambda _evt,
+                        value=preview: on_wipe(value))
+            set_accessible_description(
+                button, lambda: self._text[self.wipe_note])
+            wipe_actions.Add(button, 0, wx.RIGHT | wx.BOTTOM, self.FromDIP(8))
+        self._body.Add(wipe_actions, 0, wx.EXPAND)
 
         self.caches = self._choice(_('Find caches'), 'cache', on_find)
         self.cache_note = self._label()
@@ -111,6 +124,15 @@ class Overview(wx.ScrolledWindow):
                 self._set_text(label, text, rewrap=True)
             self.Layout()
             self.FitInside()
+
+    def show_wipe_offer(self, show):
+        """Include an optional recovery action in the next display."""
+        self._set_text(self.wipe_note, _(
+            'An interrupted disk wipe left temporary files behind.')
+            if show else '')
+        for control in (self.preview_wipe, self.dismiss_wipe):
+            control.Enable(show)
+            control.Show(show)
 
     def display(self, *, kicker, title, summary, scope='', files=False,
                 errors=False, start=False, name='', description='',

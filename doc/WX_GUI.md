@@ -335,8 +335,11 @@ Only expert mode can turn off the preview and confirmation with
 After the initial cleaner load, wx scans the configured drives in the
 background for files left by an interrupted wipe. The scan skips
 command-line shreds and automatic exits. If the window is idle when
-the scan finds a match, BleachBit offers to preview it. Deleting these
-files always requires a separate confirmation, including in expert mode.
+the scan finds a match, Overview offers *Preview wipe files* and
+*Dismiss* without opening a startup dialog. The offer stays available
+while browsing cleaners and steps aside for a protected option or
+running worker. Deleting these files always requires a separate
+confirmation, including in expert mode.
 
 ## Aborting a long-running operation
 

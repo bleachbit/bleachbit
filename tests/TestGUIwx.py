@@ -832,7 +832,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
         with mock.patch.object(options, 'read_error', 'test read error'), \
                 mock.patch.object(wx, 'MessageBox') as show_error:
             frame._start_worker(True, {'_gui': ['files']})
-        self.assertIn('test read error', show_error.call_args.args[0])
+        show_error.assert_not_called()
+        self.assertIn('test read error', frame.infobar.get_message())
         self.assertIsNone(frame._worker_thread)
         self.assertEqual(enabled, [btn.IsEnabled() for btn in buttons])
 
@@ -1233,20 +1234,40 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.addCleanup(options.set, key, options.get(key))
             options.set(key, value)
         self.addCleanup(module.backends.pop, '_gui', None)
-        with mock.patch.object(wx.MessageDialog, 'ShowModal',
-                               return_value=wx.ID_CANCEL) as show, \
+
+        def click(button):
+            event = wx.CommandEvent(wx.EVT_BUTTON.typeId, button.GetId())
+            event.SetEventObject(button)
+            button.GetEventHandler().ProcessEvent(event)
+
+        offer = frame.overview.preview_wipe
+        with mock.patch.object(wx.MessageDialog, 'ShowModal') as show, \
                 mock.patch.object(frame, '_start_worker') as start:
             for attr in ('_loader_thread', '_worker_thread'):
                 with mock.patch.object(frame, attr, object()):
                     frame._prompt_orphaned_wipe_files(paths)
             with mock.patch.object(frame, '_log_handler', None):
                 frame._prompt_orphaned_wipe_files(paths)
+            self.assertFalse(offer.IsShown())
+            frame._prompt_orphaned_wipe_files(paths)
             show.assert_not_called()
-            frame._prompt_orphaned_wipe_files(paths)
-            show.assert_called_once()
+            self.assertTrue(offer.IsShown())
+            self.assertIn(module._('An interrupted disk wipe left temporary files behind.'),
+                          frame.overview.readable_text())
+            click(frame.overview.dismiss_wipe)
+            self.assertFalse(offer.IsShown())
             start.assert_not_called()
-            show.return_value = wx.ID_OK
             frame._prompt_orphaned_wipe_files(paths)
+            with mock.patch.object(frame, '_worker_thread', object()):
+                frame._refresh_overview()
+                self.assertFalse(offer.IsShown())
+                frame._answer_wipe_offer(True)
+                start.assert_not_called()
+            frame._refresh_overview()
+            self.assertTrue(offer.IsShown())
+            click(offer)
+            self.assertFalse(offer.IsShown())
+            show.assert_not_called()
             start.assert_called_once_with(
                 really_delete=False, operations={'_gui': ['files']})
             with module._ShredDialog(frame, [], 0) as dlg:
@@ -1282,8 +1303,11 @@ class GUIwxTestCase(common.BleachbitTestCase):
         try:
             with mock.patch.object(frame, 'shred_paths') as shred, \
                     mock.patch.object(module.wx, 'CallAfter') as call_after, \
-                    mock.patch.object(module.wx, 'MessageBox'):
+                    mock.patch.object(module.wx, 'MessageBox') as show:
                 frame._on_loader_error(RuntimeError('load failed'))
+            show.assert_not_called()
+            self.assertEqual(frame._cleaner_load_status,
+                             frame.infobar.get_message())
             self.assertIsNone(frame._pending_shred_paths)
             call_after.assert_any_call(shred, paths)
         finally:
