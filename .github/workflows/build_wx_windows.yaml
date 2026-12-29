@@ -6,7 +6,7 @@ name: Build and Test with wxWidgets
 on:
   push:
     branches:
-      - wx-gui-mvp
+      - 'wx-*'
     tags:
       - 'v*'
     paths-ignore: &paths-ignore
