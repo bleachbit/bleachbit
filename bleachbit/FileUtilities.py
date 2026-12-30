@@ -270,9 +270,10 @@ def open_files_lsof(run_lsof=None):
                 env.pop('DYLD_LIBRARY_PATH', None)
                 env.pop('DYLD_INSERT_LIBRARIES', None)
 
+            # A macOS app launched in the C locale can still see UTF-8
+            # filenames. Let the byte decoder below handle those.
             return subprocess.check_output(
-                [lsof_path, "-Fn", "-n"], text=True,
-                env=env)
+                [lsof_path, "-Fn", "-n"], text=not IS_MAC, env=env)
     output = run_lsof()
     if isinstance(output, bytes):
         output = output.decode('utf-8', errors='replace')

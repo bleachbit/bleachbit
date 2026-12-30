@@ -2753,6 +2753,14 @@ State=AAAA/wA...
                 else:
                     logger.warning("junction not found: %s", junction_path)
 
+    @common.skipUnlessMac
+    def test_open_files_lsof_utf8(self):
+        """macOS filenames must not be decoded with the current locale."""
+        with unittest.mock.patch('subprocess.check_output',
+                                 return_value='n/café\n'.encode()) as lsof:
+            self.assertEqual(list(open_files_lsof()), ['/café'])
+            self.assertFalse(lsof.call_args.kwargs.get('text'))
+
     def test_open_files_lsof(self):
         """Unit test for open_files_lsof()"""
         self.assertEqual(list(open_files_lsof(
