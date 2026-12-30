@@ -826,6 +826,24 @@ CREATE TABLE moz_pages_w_icons (id INTEGER PRIMARY KEY, page_url TEXT NOT NULL, 
 
         os.unlink(path)
 
+    @common.skipIfWindows
+    def test_get_chrome_bookmark_urls_not_a_file(self):
+        """A link or a pipe in place of the bookmarks file is refused"""
+        profile = self.mkdtemp()
+        target = self.write_file(
+            os.path.join(profile, 'target'), CHROME_BOOKMARKS)
+        link = os.path.join(profile, 'AccountBookmarks')
+        os.symlink(target, link)
+        with self.assertRaises(OSError):
+            Special.get_chrome_bookmark_urls(link)
+        fifo = os.path.join(profile, 'Bookmarks')
+        os.mkfifo(fifo)
+        with self.assertRaises(OSError):
+            Special.get_chrome_bookmark_urls(fifo)
+        with mock.patch('bleachbit.Special._BOOKMARKS_MAX_BYTES', 10), \
+                self.assertRaises(OSError):
+            Special.get_chrome_bookmark_urls(target)
+
     def test_get_sqlite_int(self):
         """Unit test for get_sqlite_int()"""
         sql = """CREATE TABLE meta(key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY,value LONGVARCHAR);

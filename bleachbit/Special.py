@@ -28,6 +28,7 @@ import errno
 import json
 import logging
 import os
+import stat
 from urllib.parse import quote, urlparse, urlunparse
 
 
@@ -642,11 +643,29 @@ def get_chrome_bookmark_ids(history_path):
     return ids
 
 
+# A real bookmarks file is a few MiB
+_BOOKMARKS_MAX_BYTES = 256 * 1024 * 1024
+
+
 def get_chrome_bookmark_urls(path):
     """Return a list of bookmarked URLs in Google Chrome/Chromium"""
+    # A plain open() waits for good on a pipe put in place of the file
+    # pylint: disable-next=protected-access
+    fd = FileUtilities._open_nofollow_fd(path, os.O_RDONLY)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or \
+                info.st_size > _BOOKMARKS_MAX_BYTES:
+            raise OSError(errno.EINVAL, 'not a bookmarks file', path)
+        f = os.fdopen(fd, 'r', encoding='utf-8')
+    except BaseException:
+        os.close(fd)
+        raise
     # read file to parser
-    with open(path, 'r', encoding='utf-8') as f:
+    try:
         js = json.load(f)
+    finally:
+        f.close()
 
     # empty list
     urls = []
