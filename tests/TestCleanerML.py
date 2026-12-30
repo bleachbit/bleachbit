@@ -12,14 +12,16 @@ Test cases for module CleanerML
 import glob
 import json
 import os
+import re
 import shutil
 import sys
 from unittest import mock
+from xml.etree import ElementTree
 
 # first party imports
 import bleachbit
 from tests import common
-from bleachbit import Cleaner, Command
+from bleachbit import Cleaner, Command, IS_POSIX, IS_WINDOWS
 from bleachbit.CleanerML import (
     CleanerML,
     boolstr_to_bool,
@@ -79,6 +81,12 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         # glob values end in a separator, so a path can hold '//'
         return [os.path.normpath(cmd.path)
                 for cmd in cleaner.get_commands(option_id)]
+
+    def _bundled_option(self, cleaner_id, option_id):
+        """Return the XML element of an option of a bundled cleaner"""
+        root = ElementTree.parse(
+            os.path.join('cleaners', f'{cleaner_id}.xml')).getroot()
+        return root.find(f"option[@id='{option_id}']")
 
     def _bundled_cleaner_detects(self, cleaner_id, platform, exename):
         """Return whether a bundled cleaner treats exename as its app running"""
@@ -275,6 +283,89 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                 self.assertEqual(
                     'system', Cleaner.backends['test_same_id'].name)
 
+    def test_mozilla_password_backup(self):
+        """The backup goes too, or the browser restores the passwords from it"""
+        for cleaner_id in ('firefox', 'librewolf', 'thunderbird', 'waterfox',
+                           'zen'):
+            with self.subTest(cleaner_id=cleaner_id):
+                option = self._bundled_option(cleaner_id, 'passwords')
+                self.assertNotIn('os', option.attrib)
+                self.assertEqual([
+                    {'command': 'delete', 'search': 'file',
+                     'path': f'$$profile$$/{name}'}
+                    for name in ('logins.json', 'logins-backup.json')],
+                    [action.attrib for action in option.findall('action')
+                     if '/logins' in action.get('path')])
+
+    def test_chromium_encrypted_sessions(self):
+        """Chromium-based browsers can keep the sessions in a second folder"""
+        for cleaner_id in ('brave', 'chromium', 'google_chrome', 'helium',
+                           'microsoft_edge', 'opera', 'vivaldi'):
+            with self.subTest(cleaner_id=cleaner_id):
+                option = self._bundled_option(cleaner_id, 'session')
+                self.assertNotIn('os', option.attrib)
+                actions = [
+                    {**action.attrib, 'path': action.get('path').rstrip('/')}
+                    for action in option.findall('action')
+                    if '/Sessions' in action.get('path')]
+                # no os attribute, so they run on every platform
+                self.assertEqual([
+                    {'command': 'delete', 'search': 'walk.all',
+                     'path': f'$$profile$$/{name}'}
+                    for name in ('Sessions', 'Sessions_Encrypted')], actions)
+
+    def test_file_search_has_no_wildcard(self):
+        """search="file" takes the name literally"""
+        found = []
+        for name in sorted(os.listdir('cleaners')):
+            if not name.endswith('.xml'):
+                continue
+            root = ElementTree.parse(os.path.join('cleaners', name)).getroot()
+            found.extend(
+                (name, action.get('path')) for action in root.iter('action')
+                if action.get('search') == 'file'
+                and re.search('[*?]', action.get('path', '')))
+        self.assertEqual([], found)
+
+    def test_options_have_actions(self):
+        """No option is shown on a platform where it has no action"""
+        for name in sorted(os.listdir('cleaners')):
+            if not name.endswith('.xml'):
+                continue
+            for platform in ('darwin', 'linux', 'win32'):
+                with self.subTest(name=name, platform=platform):
+                    cleaner = self._load_real_cleaner_as(name, platform)
+                    with_action = {
+                        option_id for option_id, _ in cleaner.actions}
+                    self.assertEqual(
+                        set(), set(cleaner.options) - with_action)
+
+    def test_load_cleaners_system_id(self):
+        """A personal cleaner does not replace the built-in System cleaner"""
+        base = self.mkdtemp()
+        self.mkdir(os.path.join(base, 'locale'))
+        self.mkdir(os.path.join(base, 'locale', 'fr'))
+        fn = self.write_file(
+            os.path.join(base, 'system.xml'),
+            text='<cleaner id="system"><label>Fake</label>'
+            '<option id="tmp"><label>O</label><description>D</description>'
+            f'<action command="delete" search="file" path="{base}/nonexistent"/>'
+            '</option><localizations>'
+            f'<path location="{base}/locale" filter="*"/>'
+            '</localizations></cleaner>')
+        os.chmod(fn, 0o600)
+        marker = object()
+        with mock.patch.dict(Cleaner.backends, {'system': marker}), \
+                mock.patch.multiple(bleachbit, personal_cleaners_dir=base,
+                                    system_cleaners_dir=None,
+                                    local_cleaners_dir=None), \
+                self.assertLogs('bleachbit.CleanerML', level='WARNING'):
+            list(load_cleaners())
+            self.assertIs(marker, Cleaner.backends['system'])
+        if IS_POSIX:
+            from bleachbit import Unix
+            self.assertEqual([], list(Unix.locales.localization_paths(['en'])))
+
     def test_load_cleaners_bad_id(self):
         """A cleaner whose id cannot be a configuration key is skipped"""
         xml_str = ('<cleaner id="{cid}"><label>L</label>'
@@ -320,9 +411,10 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             '<cleaner id="loctest" os="linux"><label>x</label><localizations>'
             f'<path location="{tempdir}/share"><path location="locale" filter="*"/></path>'
             '</localizations></cleaner>'))
-        with mock.patch.object(bleachbit, 'personal_cleaners_dir', cleaners_dir), \
+        with mock.patch.object(bleachbit, 'personal_cleaners_dir',
+                               os.path.join(tempdir, 'personal')), \
                 mock.patch.object(bleachbit, 'local_cleaners_dir', None), \
-                mock.patch.object(bleachbit, 'system_cleaners_dir', None), \
+                mock.patch.object(bleachbit, 'system_cleaners_dir', cleaners_dir), \
                 mock.patch.object(Unix, 'locales', Unix.Locales()), \
                 mock.patch.dict(Cleaner.backends):
             list(load_cleaners())
@@ -364,6 +456,26 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         self.assertNotIn('Process', untrusted)
         self.assertNotIn('ProcessTerminate', untrusted)
         self.assertIn('Delete', untrusted)
+
+    @common.skipIfWindows
+    def test_untrusted_localizations(self):
+        """An untrusted cleaner adds nothing to the built-in localizations"""
+        from bleachbit import Unix
+        base = self.mkdtemp()
+        locale_dir = os.path.join(base, 'locale', 'fr')
+        os.makedirs(locale_dir)
+        fn = self.write_file(os.path.join(base, 'loc.xml'), text=(
+            '<cleaner id="test_untrusted_loc"><label>x</label><localizations>'
+            f'<path location="{base}/locale" filter="*"/>'
+            '</localizations></cleaner>'))
+        with mock.patch.object(Unix, 'locales', Unix.Locales()):
+            with self.assertLogs('bleachbit.CleanerML', level='WARNING'):
+                CleanerML(fn, trusted=False)
+            self.assertEqual(
+                [], list(Unix.locales.localization_paths(['en'])))
+            CleanerML(fn)
+            self.assertEqual(
+                [locale_dir], list(Unix.locales.localization_paths(['en'])))
 
     def test_untrusted_winreg_action_allowed(self):
         """A winreg action is kept even for an untrusted cleaner"""
@@ -788,8 +900,6 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             paths = option_paths(platform, 'cache')
             self.assertNotIn(mac_cache, paths)
             self.assertFalse(any(bundle_cache in path for path in paths))
-            self.assertFalse(any('Sessions_Encrypted' in path
-                                 for path in option_paths(platform, 'session')))
 
     def test_chatgpt_classic_options_by_platform(self):
         """The ChatGPT Classic cleaner is only for macOS and has its options there"""
@@ -903,6 +1013,81 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                                 return_value=[ProcessInfo(1234, exe_name, True)]):
                     self.assertTrue(cleaner.is_process_running())
 
+    def test_inactive_options(self):
+        """Only the valid IDs of another system's options are remembered"""
+        ids = ('id="good"', 'id="a=b"', 'id=""', '')
+        fn = self.write_file(
+            os.path.join(self.mkdtemp(), 'inactive.xml'),
+            text='<cleaner id="test_inactive"><label>L</label>' + ''.join(
+                f'<option {i} os="bsd,!bsd"/>' for i in ids) + '</cleaner>')
+        with self.assertLogs('bleachbit.CleanerML', level='ERROR') as logs:
+            cleaner = CleanerML(fn).get_cleaner()
+        self.assertEqual({'good'}, cleaner.inactive_options)
+        self.assertEqual(1, len(logs.output))
+
+    def test_electron_network_cookies(self):
+        """The cookies in the Network folder follow the cookie keep list"""
+        home = self.mkdtemp()
+        for cleaner_id, folder in (('discord', 'discord'), ('slack', 'Slack')):
+            with self.subTest(cleaner_id=cleaner_id):
+                option = self._bundled_option(cleaner_id, 'cookies')
+                self.assertEqual(
+                    [{'command': 'cookie', 'search': 'file',
+                      'path': '$$base$$/Cookies'},
+                     {'command': 'cookie', 'search': 'file', 'os': 'windows',
+                      'path': '$$base$$/Network/Cookies'}],
+                    [action.attrib for action in option.findall('action')
+                     if '/Cookies' in action.get('path')])
+                if not IS_WINDOWS:
+                    continue  # only Windows expands %UserProfile%
+                cookies = os.path.join(home, 'AppData', 'Roaming', folder,
+                                       'Network', 'Cookies')
+                common.touch_file(cookies)
+                with mock.patch.dict(os.environ, {'USERPROFILE': home}):
+                    cleaner = self._load_real_cleaner_as(
+                        f'{cleaner_id}.xml', 'win32')
+                    paths = [path for option_id, action in cleaner.actions
+                             if option_id == 'cookies'
+                             and action.action_key == 'cookie'
+                             for path in action.get_paths()]
+                self.assertEqual([cookies], paths)
+
+    @common.skipIfWindows
+    def test_electron_cookie_keep_list(self):
+        """Discord and Slack keep the cookies on the keep list"""
+        import sqlite3
+        from contextlib import closing
+
+        for cleaner_id, folder in (('discord', 'discord'), ('slack', 'Slack')):
+            for keep_list in ({'example.org'}, set()):
+                home = self.mkdtemp()
+                base = os.path.join(home, '.config', folder)
+                os.makedirs(base)
+                cookies = os.path.join(base, 'Cookies')
+                with closing(sqlite3.connect(cookies)) as conn:
+                    conn.execute('CREATE TABLE cookies (host_key TEXT)')
+                    conn.executemany(
+                        'INSERT INTO cookies VALUES (?)',
+                        (('.example.org',), ('.example.com',)))
+                    conn.commit()
+                if not keep_list:
+                    common.touch_file(cookies + '-journal')
+                with self.subTest(cleaner_id=cleaner_id, keep_list=keep_list), \
+                        mock.patch.dict(os.environ, {'HOME': home}), \
+                        mock.patch('bleachbit.Action.load_keep_list',
+                                   return_value=keep_list):
+                    cleaner = self._load_real_cleaner_as(
+                        f'{cleaner_id}.xml', 'linux')
+                    for cmd in cleaner.get_commands('cookies'):
+                        list(cmd.execute(True))
+                    if not keep_list:
+                        self.assertEqual([], os.listdir(base))
+                        continue
+                    with closing(sqlite3.connect(cookies)) as conn:
+                        self.assertEqual(
+                            [('.example.org',)], conn.execute(
+                                'SELECT host_key FROM cookies').fetchall())
+
     def test_seamonkey_options_by_platform(self):
         """The SeaMonkey cleaner has the macOS paths only on macOS"""
         caches = '~/Library/Caches/SeaMonkey/Profiles/*/'
@@ -935,6 +1120,21 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     self.assertIn(mac_path, paths('darwin', option))
                     self.assertNotIn(mac_path, paths('win32', option))
                     self.assertNotIn(mac_path, paths('linux', option))
+
+        # A profile name does not have to end with .default
+        profiles = [('linux', '~/.mozilla/seamonkey/*/')]
+        if IS_WINDOWS:  # only Windows expands %AppData%
+            profiles.append(
+                ('win32', '%AppData%/Mozilla/SeaMonkey/Profiles/*/'))
+        for platform, profile in profiles:
+            profile = os.path.expanduser(os.path.expandvars(profile))
+            for option, name in (('cookies', 'cookies.sqlite'),
+                                 ('download_history', 'downloads.json'),
+                                 ('history', 'places.sqlite'),
+                                 ('session', 'sessionstore.json')):
+                with self.subTest(option=option, platform=platform):
+                    self.assertIn(os.path.normpath(profile + name),
+                                  paths(platform, option))
 
     @common.skipIfWindows
     def test_seamonkey_macos_history(self):

@@ -234,6 +234,9 @@ def args_to_operations(args, preset, all_but_warning, excludes=None):
             # Exit to avoid over-cleaning.
             sys.exit(1)
         if option_id not in backends[cleaner_id].options:
+            if option_id in backends[cleaner_id].inactive_options:
+                # Only another system has it, so there is nothing to protect
+                continue
             logger.warning(not_valid_cleaner_msg, arg)
             if cleaner_id in operations:
                 # Fail closed: drop the cleaner rather than clean what

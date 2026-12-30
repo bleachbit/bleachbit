@@ -31,7 +31,7 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="file" path="~/Library/Application Support/Adobe/Acrobat/DC/DCAPIDiscoveryCacheAcrobat" os="macos"/>
     <action command="delete" search="glob" path="~/Library/Application Support/Adobe/Acrobat/DC/Adobe*Fnt*.lst" os="macos"/>
   </option>
-  <option id="mru" os="!macos">
+  <option id="mru" os="windows">
     <label>Most recently used</label>
     <description>Delete the list of recently used documents</description>
     <!-- On Linux the list shares Preferences/reader_prefs with every other setting -->
@@ -43,7 +43,7 @@ later.  See the COPYING file in the top-level directory.
     <action command="winreg" path="HKCU\Software\Adobe\Acrobat Reader\10.0\AVGeneral\cRecentFiles"/>
     <action command="winreg" path="HKCU\Software\Adobe\Acrobat Reader\11.0\AVGeneral\cRecentFiles"/>
   </option>
-  <option id="tmp" os="!macos">
+  <option id="tmp" os="linux">
     <label>Temporary files</label>
     <description>Delete the temporary files</description>
     <action command="delete" search="glob" path="/dev/shm/sem.ADBE_*_$LOGNAME"/>

@@ -13,6 +13,11 @@ later.  See the COPYING file in the top-level directory.
   <description>Web browser</description>
   <running type="exe" same_user="true">seamonkey.exe</running>
   <running type="exe" same_user="true">seamonkey</running>
+  <var name="profile">
+    <value os="windows">%AppData%\Mozilla\SeaMonkey\Profiles\*</value>
+    <value os="macos">~/Library/Application Support/SeaMonkey/Profiles/*</value>
+    <value os="unix">~/.mozilla/seamonkey/*</value>
+  </var>
   <option id="cache">
     <label>Cache</label>
     <description>Delete the web cache, which reduces time to display revisited pages</description>
@@ -59,35 +64,28 @@ later.  See the COPYING file in the top-level directory.
     <!-- /home/bob/.mozilla/seamonkey/*.default/cookies.sqlite (SeaMonkey 2.0, Fedora 14) -->
     <!-- C:\Documents and Settings\bob\Application Data\Mozilla\SeaMonkey\Profiles\mpt1tdce.default (SeaMonkey 2.4.1, Windows XP) -->
     <action command="delete" search="glob" path="~/.mozilla/*/????????.slt/cookies.txt"/>
-    <action command="cookie" search="glob" path="~/.mozilla/seamonkey/*.default/cookies.sqlite"/>
-    <action command="cookie" search="glob" path="$APPDATA\Mozilla\SeaMonkey\Profiles\*\cookies.sqlite"/>
+    <action command="cookie" search="glob" path="$$profile$$/cookies.sqlite"/>
     <action command="delete" search="glob" path="$APPDATA\Mozilla\Profiles\default\????????.slt\cookies.txt"/>
-    <action command="cookie" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/cookies.sqlite" os="macos"/>
   </option>
   <option id="download_history">
     <label>Download history</label>
     <description>List of files downloaded</description>
-    <action command="delete" search="glob" path="~/.mozilla/seamonkey/*.default/downloads.sqlite"/>
-    <action command="delete" search="glob" path="$APPDATA\Mozilla\SeaMonkey\Profiles\*\downloads.sqlite"/>
-    <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/downloads.sqlite" os="macos"/>
-    <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/downloads.json" os="macos"/>
+    <action command="delete" search="glob" path="$$profile$$/downloads.sqlite"/>
+    <action command="delete" search="glob" path="$$profile$$/downloads.json"/>
   </option>
   <option id="history">
     <label>History</label>
     <description>Delete the list of visited web pages</description>
     <action command="delete" search="glob" path="$APPDATA\Mozilla\Profiles\default\????????.slt\history.dat"/>
     <action command="delete" search="glob" path="~/.mozilla/*/????????.slt/history.dat"/>
-    <action command="delete" search="glob" path="~/.mozilla/seamonkey/*.default/urlbarhistory.sqlite"/>
-    <action command="delete" search="glob" path="$APPDATA\Mozilla\SeaMonkey\Profiles\*\urlbarhistory.sqlite"/>
-    <action command="delete" search="glob" path="$APPDATA\Mozilla\SeaMonkey\Profiles\*\sessionstore.bak"/>
-    <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/urlbarhistory.sqlite" os="macos"/>
-    <action command="mozilla.url.history" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/places.sqlite" os="macos"/>
-    <action command="mozilla.favicons" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/favicons.sqlite" os="macos"/>
+    <action command="delete" search="glob" path="$$profile$$/urlbarhistory.sqlite"/>
+    <action command="mozilla.url.history" search="glob" path="$$profile$$/places.sqlite"/>
+    <action command="mozilla.favicons" search="glob" path="$$profile$$/favicons.sqlite"/>
   </option>
   <option id="session">
     <label>Session</label>
     <description>Previously open tabs and windows</description>
-    <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/sessionstore.bak" os="macos"/>
-    <action command="delete" search="glob" path="~/Library/Application Support/SeaMonkey/Profiles/*/sessionstore.json" os="macos"/>
+    <action command="delete" search="glob" path="$$profile$$/sessionstore.bak"/>
+    <action command="delete" search="glob" path="$$profile$$/sessionstore.json"/>
   </option>
 </cleaner>

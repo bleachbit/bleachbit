@@ -130,7 +130,7 @@ class CleanerML:
 
     """Create a cleaner from CleanerML"""
 
-    def __init__(self, pathname, xlate_cb=None, trusted=True):
+    def __init__(self, pathname, xlate_cb=None, trusted=True, used_ids=()):
         """Create cleaner from XML in pathname.
 
         If xlate_cb is set, use it as a callback for each
@@ -138,10 +138,13 @@ class CleanerML:
 
         trusted is False for cleaners from user-writable directories;
         their command-execution actions are ignored.
+
+        A cleaner whose ID is in used_ids gets nothing but its ID.
         """
 
         self.action = None
         self.trusted = trusted
+        self.used_ids = used_ids
         self.ignored_commands = set()
         self.cleaner = Cleaner.Cleaner()
         self.option_id = None
@@ -201,6 +204,9 @@ class CleanerML:
     def handle_cleaner(self, cleaner):
         """<cleaner> element"""
         self.cleaner.id = _checked_id(cleaner.attrib.get('id', ''))
+        if self.cleaner.id in self.used_ids:
+            # Its localizations would still apply to the System cleaner
+            return
         if not self.os_match(cleaner.attrib.get('os', '')):
             return
 
@@ -260,9 +266,12 @@ class CleanerML:
 
     def handle_cleaner_option(self, option):
         """<option> element"""
+        option_id = _checked_id(option.attrib.get('id', ''))
         if not self.os_match(option.attrib.get('os', '')):
+            if option_id:
+                self.cleaner.inactive_options.add(option_id)
             return
-        self.option_id = _checked_id(option.attrib.get('id', ''))
+        self.option_id = option_id
         self.option_description = None
         self.option_name = None
 
@@ -333,6 +342,11 @@ class CleanerML:
     def handle_localizations(self, localization_nodes):
         """<localizations> element under <cleaner>"""
         if not IS_POSIX:
+            return
+        if not self.trusted:
+            # The rules would add to what the built-in option deletes
+            if localization_nodes:
+                self.ignored_commands.add('localizations')
             return
         from bleachbit import Unix
         for localization_node in localization_nodes:
@@ -494,12 +508,13 @@ def load_cleaners(cb_progress=lambda x: None, allow_local=True):
     cb_progress(0.0)
     files_done = 0
     not_usable = []
-    loaded = {}
+    loaded = {'system': 'the built-in cleaner'}
     deadline = time.monotonic() + _YIELD_SECONDS
     for pathname in cleanerml_files:
         try:
             xmlcleaner = CleanerML(
-                pathname, trusted=is_trusted_cleaner(pathname))
+                pathname, trusted=is_trusted_cleaner(pathname),
+                used_ids=loaded)
         except Exception:
             # TRANSLATORS: Error message printed to the log.
             # %s expands to the path of the XML cleaner file

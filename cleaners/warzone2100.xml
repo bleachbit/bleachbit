@@ -13,10 +13,10 @@ later.  See the COPYING file in the top-level directory.
 <cleaner id="warzone2100">
   <label>Warzone2100</label>
   <description>Game</description>
-  <option id="logs">
+  <option id="logs" os="linux,windows">
     <label>Logs</label>
     <description>Delete the logs</description>
     <action command="delete" search="walk.all" os="linux" path="~/.warzone2100*/logs/"/>
-    <action command="delete" search="walk.all" os="windows" path="$USERPROFILE\My Documents\Warzone 2100*\logs\"/>
+    <action command="delete" search="walk.all" os="windows" path="%Documents%\Warzone 2100*\logs\"/>
   </option>
 </cleaner>

@@ -21,5 +21,9 @@ later.  See the COPYING file in the top-level directory.
     <!-- ~/.xchat2/xchatlogs/*log seen first in XChat 2.8.6 -->
     <action command="delete" search="walk.all" path="$APPDATA\X-Chat 2\scrollback\"/>
     <action command="delete" search="glob" path="$APPDATA\X-Chat 2\xchatlogs\*log"/>
+    <action command="delete" search="walk.all" path="$XDG_CONFIG_HOME/hexchat/scrollback/"/>
+    <action command="delete" search="walk.all" path="$XDG_CONFIG_HOME/hexchat/logs/"/>
+    <action command="delete" search="walk.all" path="$APPDATA\HexChat\scrollback\"/>
+    <action command="delete" search="walk.all" path="$APPDATA\HexChat\logs\"/>
   </option>
 </cleaner>

@@ -142,13 +142,13 @@ Unlike Chromium, Opera does not support multiple profiles.
     <action command="delete" search="glob" path="%AppData%\Opera\Opera*\download.dat"/>
     <action command="delete" search="file" path="%AppData%\Opera\Opera\profile\download.dat"/>
     <action command="delete" search="file" path="~/.opera/download.dat"/>
-    <action command="delete" search="file" path="%AppData%\Opera\Opera*\search_field_history.dat"/>
+    <action command="delete" search="glob" path="%AppData%\Opera\Opera*\search_field_history.dat"/>
     <action command="delete" search="file" path="~/.opera/search_field_history.dat"/>
     <!-- global.dat is in Opera 9, global_history.dat is in Opera 10 -->
     <action command="delete" search="file" path="%AppData%\Opera\Opera\profile\global.dat"/>
     <action command="delete" search="file" path="%AppData%\Opera\Opera\profile\typed_history.xml"/>
     <action command="delete" search="file" path="%AppData%\Opera\Opera\profile\vlink4.dat"/>
-    <action command="delete" search="file" path="%LocalAppData%\Opera\Opera\profile\vps\????\md.dat"/>
+    <action command="delete" search="glob" path="%LocalAppData%\Opera\Opera\profile\vps\????\md.dat"/>
     <action command="delete" search="glob" path="%AppData%\Opera\Opera*\global_history.dat"/>
     <action command="delete" search="glob" path="%AppData%\Opera\Opera*\typed_history.xml"/>
     <action command="delete" search="glob" path="%AppData%\Opera\Opera*\vlink4.dat"/>
@@ -208,6 +208,7 @@ Unlike Chromium, Opera does not support multiple profiles.
     <action command="delete" search="file" path="$$profile$$/Last Session"/>
     <action command="delete" search="file" path="$$profile$$/Last Tabs"/>
     <action command="delete" search="walk.all" path="$$profile$$/Sessions/"/>
+    <action command="delete" search="walk.all" path="$$profile$$/Sessions_Encrypted/"/>
     <!-- Before Opera 15 -->
     <action command="delete" search="glob" path="%AppData%\Opera\Opera*\sessions\autosave.win"/>
     <action command="delete" search="glob" path="%AppData%\Opera\Opera*\sessions\autosave.win.bak"/>

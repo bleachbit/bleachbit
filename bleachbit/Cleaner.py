@@ -84,6 +84,8 @@ class Cleaner:
         self.description = description
         self.name = name
         self.options = {}
+        # IDs of the options that another system has
+        self.inactive_options = set()
         self.running = []
         self.warnings = {}
         # Winapp2 cleaners clear this because their own detect() already ran

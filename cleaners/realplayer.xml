@@ -17,14 +17,14 @@ later.  See the COPYING file in the top-level directory.
     <action command="delete" search="file" path="$XDG_CONFIG_HOME/real/rpcookies.txt"/>
     <action command="delete" search="file" path="$APPDATA\Real\RealPlayer\cookies.txt"/>
   </option>
-  <option id="history">
+  <option id="history" os="windows">
     <label>History</label>
     <description>Delete the usage history</description>
     <!-- $XDG_CONFIG_HOME/real/realplayerrc has recent_urls, but in an .ini dialect the ini command cannot parse -->
     <action command="delete" search="file" path="$APPDATA\Real\RealPlayer\realplayer.ste"/>
     <action command="delete" search="glob" path="$APPDATA\Real\RealPlayer\History\*.lnk"/>
   </option>
-  <option id="logs">
+  <option id="logs" os="windows">
     <label>Logs</label>
     <description>Delete the logs</description>
     <action command="delete" search="file" path="$APPDATA\Real\RealPlayer\RealPlayer-log.txt"/>
