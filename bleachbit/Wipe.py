@@ -254,10 +254,28 @@ def _data_extents(fd, st):
     return extents
 
 
+def _only_name(fd, st, path, dir_fd=None):
+    """Return whether path is the one name of the file opened as fd
+
+    A hard link to somebody else's file that is removed right after the
+    open leaves a link count of one, but then the name is gone too.
+    """
+    if st.st_nlink > 1:
+        return False
+    if not IS_POSIX:
+        return True
+    try:
+        named = os.lstat(path, dir_fd=dir_fd)
+    except OSError:
+        return False
+    return os.path.samestat(st, named) and os.fstat(fd).st_nlink == 1
+
+
 def wipe_write(path, dir_fd=None, whole=False):
     """Overwrite a file's contents with zeros without truncating it.
 
-    With whole, also write where the file system reports a hole.
+    With whole, also write where the file system reports a hole, and
+    fill a block device, as for swap.
 
     Return the open file handle; the caller must close it."""
     from bleachbit.FileUtilities import (
@@ -281,9 +299,12 @@ def wipe_write(path, dir_fd=None, whole=False):
             _make_writable(path, dir_fd, e)
         fd = _open_nofollow_fd(path, flags, dir_fd=dir_fd)
     st = os.fstat(fd)
-    # Decide on what was opened, not on the name checked before
-    if not (stat.S_ISREG(st.st_mode) or stat.S_ISBLK(st.st_mode)) or \
-            stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+    # Decide on what was opened, not on the name checked before. A device
+    # found where a file was is never filled.
+    if not (stat.S_ISREG(st.st_mode)
+            or whole and stat.S_ISBLK(st.st_mode)) or \
+            stat.S_ISREG(st.st_mode) and \
+            not _only_name(fd, st, path, dir_fd):
         os.close(fd)
         raise OSError(errno.EACCES, 'refusing to overwrite', path)
     extents = None
