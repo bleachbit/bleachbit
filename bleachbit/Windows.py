@@ -1666,6 +1666,128 @@ def is_ots_elevation():
     return uac_account_changed() is True
 
 
+class _STARTUPINFOEXW(ctypes.Structure):
+    _fields_ = [('cb', wintypes.DWORD),
+                ('lpReserved', wintypes.LPWSTR),
+                ('lpDesktop', wintypes.LPWSTR),
+                ('lpTitle', wintypes.LPWSTR),
+                ('dwX', wintypes.DWORD),
+                ('dwY', wintypes.DWORD),
+                ('dwXSize', wintypes.DWORD),
+                ('dwYSize', wintypes.DWORD),
+                ('dwXCountChars', wintypes.DWORD),
+                ('dwYCountChars', wintypes.DWORD),
+                ('dwFillAttribute', wintypes.DWORD),
+                ('dwFlags', wintypes.DWORD),
+                ('wShowWindow', wintypes.WORD),
+                ('cbReserved2', wintypes.WORD),
+                ('lpReserved2', ctypes.c_void_p),
+                ('hStdInput', wintypes.HANDLE),
+                ('hStdOutput', wintypes.HANDLE),
+                ('hStdError', wintypes.HANDLE),
+                ('lpAttributeList', ctypes.c_void_p)]
+
+
+class _PROCESS_INFORMATION(ctypes.Structure):
+    _fields_ = [('hProcess', wintypes.HANDLE),
+                ('hThread', wintypes.HANDLE),
+                ('dwProcessId', wintypes.DWORD),
+                ('dwThreadId', wintypes.DWORD)]
+
+
+def _start_as_shell_child(application, command_line, flags=0, cwd=None):
+    """Start a program as a child of the desktop shell and return its PID
+
+    A child gets the token of its parent, so an elevated BleachBit starts
+    the program unelevated this way. Raises OSError, also without a shell.
+    """
+    kernel32 = _kernel32
+    user32 = _user32
+    user32.GetShellWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [
+        wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    kernel32.OpenProcess.argtypes = [
+        wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.InitializeProcThreadAttributeList.argtypes = [
+        ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_size_t)]
+    kernel32.InitializeProcThreadAttributeList.restype = wintypes.BOOL
+    kernel32.UpdateProcThreadAttribute.argtypes = [
+        ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p,
+        ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.UpdateProcThreadAttribute.restype = wintypes.BOOL
+    kernel32.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
+    kernel32.DeleteProcThreadAttributeList.restype = None
+    kernel32.CreateProcessW.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p,
+        wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
+        ctypes.c_void_p, ctypes.POINTER(_PROCESS_INFORMATION)]
+    kernel32.CreateProcessW.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    shell_pid = wintypes.DWORD()
+    hwnd = user32.GetShellWindow()
+    if not hwnd or not user32.GetWindowThreadProcessId(
+            hwnd, ctypes.byref(shell_pid)):
+        raise OSError(errno.ESRCH, 'no desktop shell to start a program')
+    # PROCESS_CREATE_PROCESS
+    parent = kernel32.OpenProcess(0x0080, False, shell_pid.value)
+    if not parent:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = ctypes.c_size_t()
+        kernel32.InitializeProcThreadAttributeList(
+            None, 1, 0, ctypes.byref(size))
+        attributes = ctypes.create_string_buffer(size.value)
+        if not kernel32.InitializeProcThreadAttributeList(
+                attributes, 1, 0, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            parent_handle = wintypes.HANDLE(parent)
+            # PROC_THREAD_ATTRIBUTE_PARENT_PROCESS
+            if not kernel32.UpdateProcThreadAttribute(
+                    attributes, 0, 0x00020000, ctypes.byref(parent_handle),
+                    ctypes.sizeof(parent_handle), None, None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            startup = _STARTUPINFOEXW()
+            startup.cb = ctypes.sizeof(startup)
+            startup.lpAttributeList = ctypes.addressof(attributes)
+            process = _PROCESS_INFORMATION()
+            # EXTENDED_STARTUPINFO_PRESENT, and no handle is inherited
+            if not kernel32.CreateProcessW(
+                    application, ctypes.create_unicode_buffer(command_line),
+                    None, None, False, 0x00080000 | flags, None, cwd,
+                    ctypes.byref(startup), ctypes.byref(process)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            kernel32.CloseHandle(process.hThread)
+            kernel32.CloseHandle(process.hProcess)
+            return process.dwProcessId
+        finally:
+            kernel32.DeleteProcThreadAttributeList(attributes)
+    finally:
+        kernel32.CloseHandle(parent)
+
+
+def open_unelevated(target):
+    """Open a URL or a file with its default program, never elevated
+
+    Opened from an elevated BleachBit, the web browser would run elevated
+    too. Raises OSError when the target cannot be opened this way.
+    """
+    if not shell.IsUserAnAdmin():
+        os.startfile(target)
+        return
+    system32 = win32api.GetSystemDirectory()
+    rundll32 = os.path.join(system32, 'rundll32.exe')
+    url_dll = os.path.join(system32, 'url.dll')
+    # The handler takes the rest of the command line as it is, unquoted
+    _start_as_shell_child(
+        rundll32, f'"{rundll32}" "{url_dll}",FileProtocolHandler {target}',
+        cwd=system32)
+
+
 def elevate_privileges(uac):
     """On Windows Vista and later, try to get administrator
     privileges.  If successful, return True (so original process

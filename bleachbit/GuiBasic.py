@@ -261,12 +261,12 @@ def open_url(url, parent_window=None, prompt=True):
         logger.error('refusing to open URL with disallowed scheme: %s', url)
         return
     # drop privileges so the web browser is running as a normal process
+    # TRANSLATORS: This is an error message shown to root users.
+    # %s expands to a web URL.
+    manual_msg = _("Because you are running as root, please manually open "
+                   "this link in a web browser:\n%s") % url
     if IS_POSIX and os.getuid() == 0:
-        # TRANSLATORS: This is an error message shown to root users.
-        # %s expands to a web URL.
-        msg = _("Because you are running as root, please manually open "
-                "this link in a web browser:\n%s") % url
-        message_dialog(None, msg, Gtk.MessageType.INFO)
+        message_dialog(None, manual_msg, Gtk.MessageType.INFO)
         return
     if prompt:
         # find hostname
@@ -289,9 +289,14 @@ def open_url(url, parent_window=None, prompt=True):
     # open web browser
     if IS_WINDOWS:
         # in Gtk.show_uri() avoid 'glib.GError: No application is registered as
-        # handling this file'
-        import webbrowser
-        webbrowser.open(url)
+        # handling this file'. Not webbrowser.open(), which first runs the
+        # command in the BROWSER variable and then browsers found in PATH.
+        try:
+            Windows.open_unelevated(url)
+        except OSError as e:
+            # As administrator without a desktop shell to start it from
+            logger.error('Cannot open %s: %s', url, e)
+            message_dialog(None, manual_msg, Gtk.MessageType.INFO)
     elif (Gtk.get_major_version(), Gtk.get_minor_version()) < (3, 22):
         # Ubuntu 16.04 LTS ships with GTK 3.18
         Gtk.show_uri(None, url, Gdk.CURRENT_TIME)

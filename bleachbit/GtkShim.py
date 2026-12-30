@@ -90,7 +90,6 @@ import os
 import sys
 import tempfile
 import warnings
-import webbrowser
 from contextlib import contextmanager
 from pathlib import PureWindowsPath
 from traceback import format_exc
@@ -260,7 +259,14 @@ def _show_windows_error_dialog(title, html_content):
                 prefix='bleachbit_error_', suffix='.html')
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 f.write(html_content)
-            webbrowser.open(f'file:///{html_path}')
+            # Not webbrowser.open(), which runs the BROWSER variable first
+            try:
+                # pylint: disable-next=import-outside-toplevel
+                from bleachbit import Windows
+                Windows.open_unelevated(html_path)
+            except (ImportError, OSError):
+                # Elevated then, but the report is all there is to show
+                os.startfile(html_path)
     except Exception as e:
         logger.error('Failed to show Windows error dialog: %s', e)
 
