@@ -162,6 +162,18 @@ class InitTestCase(common.BleachbitTestCase):
             '{http://schemas.microsoft.com/SMI/2016/WindowsSettings}longPathAware')]
         self.assertEqual(long_paths, ['true'])
 
+    def test_frozen_resource_dir(self):
+        """Only a macOS bundle has resources separate from its executable."""
+        contents = os.path.join('Test Apps', 'BleachBit.app', 'Contents')
+        binary_dir = os.path.join(contents, 'MacOS')
+        exe = os.path.join(binary_dir, 'BleachBit')
+        self.assertEqual(bleachbit._frozen_resource_dir(exe, True),
+                         os.path.join(contents, 'Resources'))
+        self.assertEqual(bleachbit._frozen_resource_dir(
+            exe, False), binary_dir)
+        self.assertEqual(bleachbit._frozen_resource_dir(
+            os.path.join('dist', 'BleachBit'), True), 'dist')
+
     def test_stdout_encoding_frozen_console(self):
         """A frozen console build uses the encoding of a redirected stdout"""
         script = '''
