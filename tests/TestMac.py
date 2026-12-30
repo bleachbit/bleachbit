@@ -93,31 +93,21 @@ class MacTestCase(common.BleachbitTestCase):
     def test_is_full_disk_access_enabled_eperm_detected(self):
         """EPERM on an existing probe path is detected as FDA not enabled."""
 
-        fake_probes = ('~/Library/Safari/',)
-        real_exists = os.path.exists
-
-        def fake_scandir(path):
-            # Simulate TCC blocking the directory with EPERM.
-            raise OSError(errno.EPERM, 'Operation not permitted', path)
-
-        with mock.patch('bleachbit.Mac._FDA_PROBE_PATHS', fake_probes), \
-                mock.patch('os.scandir', side_effect=fake_scandir), \
-                mock.patch('os.path.exists', side_effect=real_exists):
+        # A fresh macOS account may have no ~/Library/Safari yet.
+        error = PermissionError(errno.EPERM, 'Operation not permitted')
+        with mock.patch('bleachbit.Mac._FDA_PROBE_PATHS', (self.tempdir,)), \
+                mock.patch('os.scandir', side_effect=error) as scandir:
             self.assertFalse(is_full_disk_access_enabled())
+            scandir.assert_called_once_with(self.tempdir)
 
     @common.skipUnlessMac
     def test_is_full_disk_access_enabled_eacces_not_fda(self):
         """EACCES (Unix mode) is not mistaken for a TCC/FDA denial."""
-        fake_probes = ('~/Library/Safari/',)
-        real_exists = os.path.exists
-
-        def fake_scandir(path):
-            raise OSError(errno.EACCES, 'Permission denied', path)
-
-        with mock.patch('bleachbit.Mac._FDA_PROBE_PATHS', fake_probes), \
-                mock.patch('os.scandir', side_effect=fake_scandir), \
-                mock.patch('os.path.exists', side_effect=real_exists):
+        error = PermissionError(errno.EACCES, 'Permission denied')
+        with mock.patch('bleachbit.Mac._FDA_PROBE_PATHS', (self.tempdir,)), \
+                mock.patch('os.scandir', side_effect=error) as scandir:
             self.assertTrue(is_full_disk_access_enabled())
+            scandir.assert_called_once_with(self.tempdir)
 
     @common.skipUnlessMac
     def test_is_full_disk_access_enabled_accessible(self):
