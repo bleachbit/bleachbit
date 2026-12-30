@@ -2005,6 +2005,42 @@ State=AAAA/wA...
                 self.assertEqual(path, cm.exception.filename)
                 self.assertEqual(['program.exe'], os.listdir(dirname))
 
+    @common.skipIfWindows
+    def test_open_for_overwrite_hard_link_as_root(self):
+        """Root does not overwrite a file through another hard link of it"""
+        dirname = self.mkdtemp()
+        victim = self.write_file(os.path.join(dirname, 'victim'), b'theirs')
+        path = os.path.join(dirname, 'settings.ini')
+        os.link(victim, path)
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                self.assertRaises(OSError):
+            open_for_overwrite(path).close()
+        with open(victim, 'rb') as f:
+            self.assertEqual(b'theirs', f.read())
+        # The name was a link at the open and is gone at the check
+        real_fstat = os.fstat
+
+        def unlink_then_fstat(fd):
+            if os.path.lexists(path):
+                os.unlink(path)
+            return real_fstat(fd)
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.fstat',
+                                    side_effect=unlink_then_fstat), \
+                self.assertRaises(OSError):
+            open_for_overwrite(path).close()
+        with open(victim, 'rb') as f:
+            self.assertEqual(b'theirs', f.read())
+        # Without a second name root writes, and others always do
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                open_for_overwrite(victim) as f:
+            f.write('new')
+        os.link(victim, path)
+        with open_for_overwrite(path) as f:
+            f.write('own')
+        with open(victim, 'rb') as f:
+            self.assertEqual(b'own', f.read())
+
     def test_delete_shred_file_name_taken(self):
         """A file that took the name meanwhile is not replaced by the old one"""
         for top in (None, self.tempdir):

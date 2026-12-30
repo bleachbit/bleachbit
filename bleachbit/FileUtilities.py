@@ -1071,12 +1071,29 @@ def _open_nofollow_fd(path, flags, mode=0o600, dir_fd=None):
 
 
 def open_for_overwrite(path, mode='w', **kwargs):
-    """Open path for overwriting without following a final symlink."""
-    fd = _open_nofollow_fd(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    """Open path for overwriting without following a final symlink.
+
+    Nor, as root, a file with another hard link: the other name may be
+    somebody else's file.
+    """
+    flags = os.O_WRONLY | os.O_CREAT
+    root = IS_POSIX and os.geteuid() == 0
+    # Root looks at the file before anything in it is lost
+    fd = _open_nofollow_fd(path, flags if root else flags | os.O_TRUNC)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
             raise OSError(errno.EACCES, 'refusing to write to a special file',
                           path)
+        if root:
+            # A link removed right after the open leaves a count of one,
+            # but then the name is gone or it names another file
+            if st.st_nlink > 1 or \
+                    not os.path.samestat(st, os.lstat(path)) or \
+                    os.fstat(fd).st_nlink > 1:
+                raise OSError(errno.EACCES,
+                              'refusing to write to a hard link', path)
+            os.ftruncate(fd, 0)
         # pylint: disable-next=unspecified-encoding
         return open(fd, mode, **kwargs)
     except Exception:
