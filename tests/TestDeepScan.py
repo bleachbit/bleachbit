@@ -300,6 +300,24 @@ class DeepScanTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             self.assertEqual(1, len(paths))
             self.assertTrue(whitelisted(paths[0]))
 
+    @common.skipUnlessWindows
+    def test_scan_windows_temp(self):
+        """The contents of a temp folder are scanned unless it is kept"""
+        top = self.mkdtemp()
+        self.addCleanup(shutil.rmtree, top)
+        temp = os.path.join(top, 'AppData', 'Local', 'Temp')
+        os.makedirs(temp)
+        filename = self.write_file(os.path.join(temp, 'foo.bbtestbak'))
+        self.assertTrue(whitelisted(temp))
+        search = [Search(command='delete', regex=r'\.bbtestbak$')]
+        for keep, expected in (([], [filename]), ([('folder', temp)], [])):
+            options.set_whitelist_paths(keep)
+            for start in (top, temp):
+                with self.subTest(keep=keep, start=start):
+                    self.assertEqual(expected, [
+                        cmd.path for cmd in DeepScan({start: search}).scan()
+                        if cmd is not True])
+
     def test_scan_yields_each_file_once(self):
         """Overlapping searches and nested tops yield a file only once"""
         top = self.mkdtemp()

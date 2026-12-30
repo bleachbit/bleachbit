@@ -1008,11 +1008,8 @@ State=AAAA/wA...
     def test_clean_ini_refuses_symlink(self):
         """clean_ini() must not write through a symlink to another file
 
-        With shred disabled, the original file is never deleted, so a
-        (simulated) symlink at its path must block the write and leave
-        the original content in place. With shred enabled, the original
-        is deleted first as usual, and a symlink planted after that must
-        still block the path from being recreated.
+        With shred enabled, that includes a symlink planted after the old
+        contents were overwritten.
         """
         content = '[Section]\nkey=value\n'
 
@@ -1028,18 +1025,22 @@ State=AAAA/wA...
 
         options.set('shred', True)
         filename = self.write_file('clean_ini_target_shred', text=content)
-        with unittest.mock.patch(
-                'bleachbit.FileUtilities.os.path.islink',
-                side_effect=lambda p: p == filename and not os.path.lexists(p)):
+        wiped = []
+        with unittest.mock.patch('bleachbit.FileUtilities.wipe_contents',
+                                 side_effect=wiped.append), \
+                unittest.mock.patch(
+                    'bleachbit.FileUtilities.os.path.islink',
+                    side_effect=lambda p: p == filename and bool(wiped)):
             with self.assertRaises(OSError):
                 clean_ini(filename, 'Section', None)
-        self.assertNotExists(filename)
+        self.assertEqual(wiped, [filename])
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual(f.read(), content)
 
     def test_clean_json_refuses_symlink(self):
         """clean_json() must not write through a symlink to another file
 
-        See test_clean_ini_refuses_symlink for why shred=True and
-        shred=False need different post-conditions.
+        See test_clean_ini_refuses_symlink.
         """
         content = '{"deleteme": 1, "keep": 2}'
 
@@ -1055,12 +1056,17 @@ State=AAAA/wA...
 
         options.set('shred', True)
         filename = self.write_file('clean_json_target_shred', text=content)
-        with unittest.mock.patch(
-                'bleachbit.FileUtilities.os.path.islink',
-                side_effect=lambda p: p == filename and not os.path.lexists(p)):
+        wiped = []
+        with unittest.mock.patch('bleachbit.FileUtilities.wipe_contents',
+                                 side_effect=wiped.append), \
+                unittest.mock.patch(
+                    'bleachbit.FileUtilities.os.path.islink',
+                    side_effect=lambda p: p == filename and bool(wiped)):
             with self.assertRaises(OSError):
                 clean_json(filename, 'deleteme')
-        self.assertNotExists(filename)
+        self.assertEqual(wiped, [filename])
+        with open(filename, encoding='utf-8') as f:
+            self.assertEqual(f.read(), content)
 
     @common.skipIfWindows
     def test_clean_ini_json_symlink_with_shred(self):
@@ -1084,6 +1090,98 @@ State=AAAA/wA...
                     self.assertTrue(os.path.islink(link))
                     with open(target, encoding='utf-8') as f:
                         self.assertEqual(f.read(), content)
+
+    def test_clean_config_shred_hard_link(self):
+        """Shredding a config file does not change its other hard link"""
+        cases = (('ini', '[Section]\nkey=value\n',
+                  lambda path: clean_ini(path, 'Section', None), 'key'),
+                 ('json', '{"deleteme": 1, "keep": 2}',
+                  lambda path: clean_json(path, 'deleteme'), 'deleteme'))
+        options.set('shred', True)
+        for ext, content, clean, removed in cases:
+            with self.subTest(ext=ext):
+                dirname = self.mkdtemp()
+                other = self.write_file(
+                    os.path.join(dirname, 'other'), text=content)
+                path = os.path.join(dirname, 'config.' + ext)
+                os.link(other, path)
+                clean(path)
+                with open(other, encoding='utf-8') as f:
+                    self.assertEqual(content, f.read())
+                with open(path, encoding='utf-8') as f:
+                    self.assertNotIn(removed, f.read())
+
+    def test_clean_config_read_only(self):
+        """A read-only config file is left alone with shred as without"""
+        content = '{"deleteme": 1, "keep": 2}'
+        for shred in (False, True):
+            with self.subTest(shred=shred):
+                options.set('shred', shred)
+                path = self.write_file(
+                    os.path.join(self.mkdtemp(), 'config.json'), text=content)
+                os.chmod(path, 0o400)
+                self.addCleanup(os.chmod, path, 0o600)
+                mode = os.stat(path).st_mode
+                if os.access(path, os.W_OK):
+                    self.skipTest('root can write to it')
+                with self.assertRaises(PermissionError):
+                    clean_json(path, 'deleteme')
+                self.assertEqual(mode, os.stat(path).st_mode)
+                with open(path, encoding='utf-8') as f:
+                    self.assertEqual(content, f.read())
+
+    @common.skipUnlessWindows
+    def test_clean_config_shred_unsafe_parent(self):
+        """A folder that fails the lock check is not written to"""
+        content = '{"deleteme": 1, "keep": 2}'
+        path = self.write_file(
+            os.path.join(self.mkdtemp(), 'config.json'), text=content)
+        options.set('shred', True)
+        # pylint: disable-next=possibly-used-before-assignment
+        error = Windows.UnsafeDeletePathError(errno.EACCES, 'refused', path)
+        with unittest.mock.patch(
+                'bleachbit.Windows._delete_parent_lock_needed',
+                return_value=True), \
+                unittest.mock.patch(
+                    'bleachbit.Windows._lock_delete_parent',
+                    side_effect=error):
+            with self.assertRaises(Windows.UnsafeDeletePathError):
+                clean_json(path, 'deleteme')
+        with open(path, encoding='utf-8') as f:
+            self.assertEqual(content, f.read())
+
+    def test_clean_config_shred_in_place(self):
+        """Shredding a config file never deletes it or loses the rest"""
+        cases = (('ini', '[Section]\nkey=value\n[Keep]\na=b\n',
+                  lambda path: clean_ini(path, 'Section', None), 'a = b'),
+                 ('json', '{"deleteme": 1, "keep": 2}',
+                  lambda path: clean_json(path, 'deleteme'), 'keep'))
+        options.set('shred', True)
+        for wipe_error in (None, PermissionError(errno.EACCES, 'locked')):
+            for ext, content, clean, kept in cases:
+                with self.subTest(ext=ext, wipe_error=wipe_error), \
+                        contextlib.ExitStack() as stack:
+                    path = self.write_file(
+                        os.path.join(self.mkdtemp(), 'config.' + ext),
+                        text=content)
+                    os.chmod(path, 0o700)
+                    before = os.stat(path)
+                    stack.enter_context(unittest.mock.patch(
+                        'bleachbit.FileUtilities.delete',
+                        side_effect=PermissionError(errno.EACCES, 'locked')))
+                    if wipe_error:
+                        stack.enter_context(unittest.mock.patch(
+                            'bleachbit.FileUtilities.wipe_contents',
+                            side_effect=wipe_error))
+                    clean(path)
+                    after = os.stat(path)
+                    self.assertEqual((before.st_ino, before.st_mode),
+                                     (after.st_ino, after.st_mode))
+                    with open(path, encoding='utf-8') as f:
+                        text = f.read()
+                    self.assertIn(kept, text)
+                    self.assertNotIn('deleteme', text)
+                    self.assertNotIn('Section', text)
 
     @pytest.mark.no_xdist
     def test_delete(self):
@@ -1891,6 +1989,77 @@ State=AAAA/wA...
                     return_value=True))
             self.assertFalse(delete(dirname, shred=True, top=self.tempdir))
         self.assertExists(fn)
+
+    def test_delete_shred_file_restores_name(self):
+        """A shredded file that cannot be deleted gets its name back"""
+        for top in (None, self.tempdir):
+            with self.subTest(top=top):
+                dirname = self.mkdtemp()
+                path = self.write_file(
+                    os.path.join(dirname, 'program.exe'), b'x')
+                error = PermissionError(errno.EACCES, 'Permission denied', 'z')
+                with unittest.mock.patch('bleachbit.FileUtilities._remove',
+                                         side_effect=error), \
+                        self.assertRaises(PermissionError) as cm:
+                    delete(path, shred=True, top=top)
+                self.assertEqual(path, cm.exception.filename)
+                self.assertEqual(['program.exe'], os.listdir(dirname))
+
+    @common.skipIfWindows
+    def test_open_for_overwrite_hard_link_as_root(self):
+        """Root does not overwrite a file through another hard link of it"""
+        dirname = self.mkdtemp()
+        victim = self.write_file(os.path.join(dirname, 'victim'), b'theirs')
+        path = os.path.join(dirname, 'settings.ini')
+        os.link(victim, path)
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                self.assertRaises(OSError):
+            open_for_overwrite(path).close()
+        with open(victim, 'rb') as f:
+            self.assertEqual(b'theirs', f.read())
+        # The name was a link at the open and is gone at the check
+        real_fstat = os.fstat
+
+        def unlink_then_fstat(fd):
+            if os.path.lexists(path):
+                os.unlink(path)
+            return real_fstat(fd)
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                unittest.mock.patch('os.fstat',
+                                    side_effect=unlink_then_fstat), \
+                self.assertRaises(OSError):
+            open_for_overwrite(path).close()
+        with open(victim, 'rb') as f:
+            self.assertEqual(b'theirs', f.read())
+        # Without a second name root writes, and others always do
+        with unittest.mock.patch('os.geteuid', return_value=0), \
+                open_for_overwrite(victim) as f:
+            f.write('new')
+        os.link(victim, path)
+        with open_for_overwrite(path) as f:
+            f.write('own')
+        with open(victim, 'rb') as f:
+            self.assertEqual(b'own', f.read())
+
+    def test_delete_shred_file_name_taken(self):
+        """A file that took the name meanwhile is not replaced by the old one"""
+        for top in (None, self.tempdir):
+            with self.subTest(top=top):
+                dirname = self.mkdtemp()
+                path = self.write_file(os.path.join(dirname, 'data.db'), b'x')
+
+                def refuse(wiped, _dir_fd=None, path=path):
+                    self.write_file(path, b'new')
+                    raise PermissionError(
+                        errno.EACCES, 'Permission denied', wiped)
+                with unittest.mock.patch('bleachbit.FileUtilities._remove',
+                                         side_effect=refuse), \
+                        self.assertLogs('bleachbit.FileUtilities', 'ERROR'), \
+                        self.assertRaises(PermissionError):
+                    delete(path, shred=True, top=top)
+                with open(path, 'rb') as f:
+                    self.assertEqual(b'new', f.read())
+                self.assertEqual(2, len(os.listdir(dirname)))
 
     def test_delete_shred_dir_left_renamed(self):
         """If rollback is refused, report where the directory was left"""

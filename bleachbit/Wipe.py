@@ -439,6 +439,20 @@ def is_wipe_path_readonly(pathname, fs_info=None):
     return fs_info.is_readonly
 
 
+def _disable_compression(f):
+    """Make the zeros written to a new file take up space on NTFS"""
+    from bleachbit.FileUtilities import pywinerror
+    try:
+        attrs = getattr(os.fstat(f.fileno()), 'st_file_attributes', 0)
+        if not attrs & stat.FILE_ATTRIBUTE_COMPRESSED:
+            return
+        import msvcrt
+        from bleachbit.WindowsWipe import file_make_uncompressed
+        file_make_uncompressed(msvcrt.get_osfhandle(f.fileno()))
+    except (OSError, pywinerror) as e:
+        logger.warning('Could not turn off compression for %s: %s', f.name, e)
+
+
 def wipe_path(pathname, idle=False):
     """Wipe the free space in the path
     This function uses an iterator to update the GUI."""
@@ -583,6 +597,8 @@ def wipe_path(pathname, idle=False):
 
             # Remember to delete
             files.append(f)
+            if IS_WINDOWS:
+                _disable_compression(f)
             last_idle = time.time()
             # Write large blocks to quickly fill the disk.
             blanks = b'\0' * 65536

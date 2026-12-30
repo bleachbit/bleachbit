@@ -1071,12 +1071,29 @@ def _open_nofollow_fd(path, flags, mode=0o600, dir_fd=None):
 
 
 def open_for_overwrite(path, mode='w', **kwargs):
-    """Open path for overwriting without following a final symlink."""
-    fd = _open_nofollow_fd(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    """Open path for overwriting without following a final symlink.
+
+    Nor, as root, a file with another hard link: the other name may be
+    somebody else's file.
+    """
+    flags = os.O_WRONLY | os.O_CREAT
+    root = IS_POSIX and os.geteuid() == 0
+    # Root looks at the file before anything in it is lost
+    fd = _open_nofollow_fd(path, flags if root else flags | os.O_TRUNC)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
             raise OSError(errno.EACCES, 'refusing to write to a special file',
                           path)
+        if root:
+            # A link removed right after the open leaves a count of one,
+            # but then the name is gone or it names another file
+            if st.st_nlink > 1 or \
+                    not os.path.samestat(st, os.lstat(path)) or \
+                    os.fstat(fd).st_nlink > 1:
+                raise OSError(errno.EACCES,
+                              'refusing to write to a hard link', path)
+            os.ftruncate(fd, 0)
         # pylint: disable-next=unspecified-encoding
         return open(fd, mode, **kwargs)
     except Exception:
@@ -1085,11 +1102,29 @@ def open_for_overwrite(path, mode='w', **kwargs):
 
 
 def _shred_before_rewrite(path):
-    """Shred a config file that clean_ini() or clean_json() rewrites"""
-    # delete() would remove only the link and leave the data in its target
+    """Overwrite a config file that is about to be rewritten
+
+    In place: a delete that fails would leave the file empty, and a new file
+    would lose the owner and mode.
+    """
     if os.path.islink(path):
         raise OSError(errno.EACCES, 'refusing to open a link', path)
-    delete(path, True)
+    if not os.access(path, os.W_OK):
+        # wipe_contents() would change the mode of a read-only file
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
+    if is_hard_link(path):
+        # As root the other name may be somebody else's file
+        delete(path, True)
+        return
+    try:
+        _run_with_delete_lock(path, lambda: wipe_contents(path))
+    except (OSError, pywinerror) as e:
+        # A refusal also holds for the rewrite
+        if is_hard_link(path) or IS_WINDOWS and \
+                isinstance(e, bleachbit.Windows.UnsafeDeletePathError):
+            raise
+        logger.warning(_("Could not overwrite the contents of %(path)s: %(error)s"),
+                       {'path': path, 'error': e.strerror or e})
 
 
 def clean_ini(path, section, parameter):
@@ -1208,6 +1243,22 @@ def _truncate_locked_file(path):
     return True
 
 
+def _restore_name(wiped, path, dir_fd=None):
+    """Undo wipe_name() for a file that could not be deleted"""
+    try:
+        if IS_WINDOWS:
+            bleachbit.Windows.rename_in_place(wiped, path)
+        else:
+            # rename() would replace a file that took the name meanwhile
+            if _file_type(path, dir_fd) is not None:
+                raise FileExistsError(
+                    errno.EEXIST, os.strerror(errno.EEXIST), path)
+            os.rename(wiped, path, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except OSError as e:
+        logger.error('Could not restore the name of %s, which is now %s: %s',
+                     path, wiped, e)
+
+
 def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
     """"Delete a file
 
@@ -1235,7 +1286,15 @@ def _delete_file_impl(path, shred, dir_fd=None, full_path=None):
             overwrite_err = e
     if shred:
         # wipe name
-        _remove(wipe_name(path, dir_fd), dir_fd)
+        wiped = wipe_name(path, dir_fd)
+        try:
+            _remove(wiped, dir_fd)
+        except OSError as e:
+            # A running program can be renamed but not deleted on Windows
+            if wiped != path:
+                _restore_name(wiped, path, dir_fd)
+                e.filename = full_path or path
+            raise
         if overwrite_err is not None:
             # Warn only when the file was still removed; if os.remove() also
             # failed (e.g. a locked file), the caller reports that failure.
@@ -2220,8 +2279,11 @@ def whitelisted_windows(path):
     """Check whether this Windows path is whitelisted"""
     if not isinstance(path, str):
         raise TypeError(f"Expected str, got {type(path)}")
-    if _windows_preserved_temp_dir(path):
-        return True
+    return _windows_preserved_temp_dir(path) or in_windows_keep_list(path)
+
+
+def in_windows_keep_list(path):
+    """Check whether the user keeps this Windows path"""
     from bleachbit.Options import options
     keep_paths = options.get_whitelist_paths()
     if not keep_paths:
@@ -2242,10 +2304,13 @@ def whitelisted_windows(path):
     return False
 
 
+# whitelisted() also protects the temp folders themselves, not their contents
 if IS_WINDOWS:
     whitelisted = whitelisted_windows
+    in_keep_list = in_windows_keep_list
 else:
     whitelisted = whitelisted_posix
+    in_keep_list = whitelisted_posix
 
 
 def vacuum_sqlite3(path):

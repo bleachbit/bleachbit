@@ -411,6 +411,9 @@ def delete_office_registrymodifications(path):
         node.unlink()
         modified = True
     if modified:
+        if options.get('shred'):
+            # pylint: disable-next=protected-access
+            FileUtilities._shred_before_rewrite(path)
         with FileUtilities.open_for_overwrite(path, encoding='utf-8') as xml_file:
             dom1.writexml(xml_file)
 

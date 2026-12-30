@@ -31,7 +31,7 @@ import unicodedata
 from collections import namedtuple
 from bleachbit import FS_SCAN_RE_FLAGS, IS_FREEBSD, IS_LINUX, IS_MAC
 from . import Command
-from .FileUtilities import is_normal_directory, openfiles, pin_home_top, whitelisted
+from .FileUtilities import in_keep_list, is_normal_directory, openfiles, pin_home_top
 
 
 def normalized_walk(top, **kwargs):
@@ -155,7 +155,7 @@ class DeepScan:
         for (top, compiled_searches) in compiled.items():
             # This skips top-level directories that are in the keep list
             # to reduce unnecessary work.
-            if whitelisted(top):
+            if in_keep_list(top):
                 continue
             # Deletes are anchored here, so a directory swapped for a
             # link after the listing is not followed
@@ -171,7 +171,7 @@ class DeepScan:
                 kept_dirs = []
                 for dirname in dirnames:
                     subdir = os.path.join(dirpath, dirname)
-                    if not whitelisted(subdir) and is_normal_directory(subdir):
+                    if not in_keep_list(subdir) and is_normal_directory(subdir):
                         kept_dirs.append(dirname)
                 dirnames[:] = kept_dirs
                 path_prefix = directory_prefix(dirpath)
