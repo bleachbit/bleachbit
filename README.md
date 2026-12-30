@@ -2,8 +2,8 @@
 
 BleachBit cleans files to free disk space and to maintain privacy.
 
-Testing the experimental wxPython interface on an Apple Silicon Mac?
-[Download and try the macOS DMG](doc/WX_GUI.md#testing-on-apple-silicon).
+On an Apple Silicon Mac, [download an experimental wxPython DMG](https://download.bleachbit.org/ci/#branch=wx-gui-mvp&frontend=wx&type=dmg)
+and follow the [macOS testing instructions](doc/WX_GUI.md#testing-on-apple-silicon).
 
 ## Running from source
 

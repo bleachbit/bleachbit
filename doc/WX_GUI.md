@@ -17,11 +17,14 @@ front-ends share the same backend, configuration, and on-disk state.
 
 ## Testing on Apple Silicon
 
-Open a successful [macOS workflow run for wx-gui-mvp](https://github.com/bleachbit/bleachbit/actions/workflows/test_macos.yaml?query=branch%3Awx-gui-mvp)
-and follow the DMG link under **macOS wx build (Apple Silicon)**. If the
-public download is unavailable, the summary links to the GitHub artifact,
-which requires signing in and expires after three days. The app includes
-Python and wxPython. No Homebrew installation is required to run it.
+Open the [macOS wx builds](https://download.bleachbit.org/ci/#branch=wx-gui-mvp&frontend=wx&type=dmg)
+and choose **Download** for the newest build. **Details** shows the
+filename ending in `-macos-arm64.dmg` and its SHA-256 checksum. The app
+includes Python and wxPython. No Homebrew installation is required.
+
+If the public download is unavailable, open the latest successful
+[macOS workflow run](https://github.com/bleachbit/bleachbit/actions/workflows/test_macos.yaml?query=branch%3Awx-gui-mvp).
+The GitHub artifact requires signing in and expires after three days.
 
 1. Open the DMG and drag BleachBit to Applications. Eject the disk image.
 2. Open BleachBit from Applications. These experimental builds have an
