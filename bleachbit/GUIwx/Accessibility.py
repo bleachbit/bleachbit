@@ -165,6 +165,10 @@ class NoticeBar(wx.InfoBar):
 
     def __init__(self, parent):
         super().__init__(parent)
+        if wx.Platform == '__WXMAC__':
+            # On Cocoa, ShowMessage can block in the animation event loop
+            # when the containing window is hidden.
+            self.SetShowHideEffects(wx.SHOW_EFFECT_NONE, wx.SHOW_EFFECT_NONE)
         self._message = ''
         self._shown_at = 0.0
         self._timer = None
@@ -180,7 +184,9 @@ class NoticeBar(wx.InfoBar):
                 set_accessible_name(self._close_button,
                                     self._close_button.GetToolTipText())
         self.Bind(wx.EVT_SET_FOCUS, self._on_set_focus)
-        if not _NATIVE_INFOBAR:
+        # On Cocoa too, wxWidgets 3.4 now calls Dismiss from the close
+        # button. Moving focus in both handlers would skip a control.
+        if not _NATIVE_INFOBAR and not (wx.Platform == '__WXMAC__' and wx.VERSION >= (4, 4)):
             self.Bind(wx.EVT_BUTTON, self._on_button)
         self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
 
