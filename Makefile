@@ -192,7 +192,7 @@ lint:
 	echo "Running shellcheck, pyflakes, pylint, and autopep8 in parallel: see all.shellcheck.log, all.pyflakes.log, all.pylint.log, and all.autopep8.log"; \
 	shellcheck_pid=; \
 	if command -v shellcheck >/dev/null 2>&1; then \
-		shellcheck scripts/*.sh docker/*.sh > all.shellcheck.log 2>&1 & \
+		shellcheck scripts/*.sh docker/*.sh macos/*.sh > all.shellcheck.log 2>&1 & \
 		shellcheck_pid=$$!; \
 	else \
 		echo "WARNING: Missing shellcheck. APT users, try: sudo apt install shellcheck"; \
