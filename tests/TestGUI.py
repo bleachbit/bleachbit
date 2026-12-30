@@ -1515,6 +1515,19 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
 
         self.assertEqual([], glib_warnings)
 
+    def test_shred_quit_stops_saving(self):
+        """Nothing is saved between the settings shred and the reset"""
+        self.addCleanup(options.restore)
+        with mock.patch('bleachbit.GuiApplication.GUI.shred_paths',
+                        return_value=True), \
+                mock.patch.object(self.app, 'quit', return_value=False):
+            self.app.cb_shred_quit(None, None)
+        # Such as a window move saved by the timer
+        options.toggle('expert_mode')
+        with mock.patch('bleachbit.Options._write_config_file') as write:
+            options.commit()
+        write.assert_not_called()
+
     def test_shred_settings_leaves_exit_to_quit(self):
         """Shred settings and quit exits through quit() even with exit_done"""
         gui = self.get_window()

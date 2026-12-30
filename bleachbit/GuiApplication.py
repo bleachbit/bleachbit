@@ -256,6 +256,10 @@ class Bleachbit(Gtk.Application):
             logger.debug('Settings shred did not start')
             return
 
+        # A save from here on would write the old settings back; the reset
+        # when quitting turns saving on again
+        options.stop_saving()
+
         # Quit the application through the idle loop to allow the worker
         # to delete the files.  Use the lowest priority because the worker
         # uses the standard priority. Otherwise, this will quit before
