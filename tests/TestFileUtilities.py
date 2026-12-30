@@ -3695,6 +3695,49 @@ State=AAAA/wA...
                 self.assertExists(path)
 
     @common.skipIfWindows
+    def test_whitelisted_dotdot_under_kept_folder(self):
+        """A detour through .. must not lose the kept name of a path."""
+        from bleachbit.Command import Shred
+
+        base = self.mkdtemp()
+        keep = self.mkdir(os.path.join(base, 'keep'))
+        outside = self.mkdir(os.path.join(base, 'outside'))
+        self.mkdir(os.path.join(outside, 'sub'))
+        child = self.write_file(os.path.join(outside, 'child'))
+        link = os.path.join(keep, 'link')
+        os.symlink(outside, link)
+        options.set_whitelist_paths([('folder', keep)])
+        self.assertFalse(whitelisted(child))
+        self.assertTrue(whitelisted(os.path.join(link, 'child')))
+        alias = os.path.join(link, 'sub', '..', 'child')
+        self.assertTrue(whitelisted(alias))
+        for clean in (False, True):
+            result = next(Shred(alias).execute(clean))
+            self.assertEqual(0, result['n_deleted'])
+            self.assertExists(child)
+
+    @common.skipIfWindows
+    def test_whitelisted_folder_ending_in_dotdot(self):
+        """Keep both the named parent and the parent of the link target."""
+        base = self.mkdtemp()
+        home = self.mkdir(os.path.join(base, 'home'))
+        data = self.mkdir(os.path.join(base, 'data'))
+        link = os.path.join(home, 'link')
+        os.symlink(self.mkdir(os.path.join(data, 'real')), link)
+        child = self.write_file(os.path.join(data, 'child'))
+        sibling = self.mkdir(os.path.join(base, 'data2'))
+        for keep in (link + '/..', link + '/../', link + '/../.'):
+            with self.subTest(keep=keep):
+                options.set_whitelist_paths([('folder', keep)])
+                self.assertTrue(whitelisted(home))
+                self.assertTrue(whitelisted(data))
+                self.assertTrue(whitelisted(child))
+                self.assertFalse(whitelisted(sibling))
+        options.set_whitelist_paths([('folder', data)])
+        self.assertTrue(whitelisted(link + '/..'))
+        self.assertFalse(whitelisted(home))
+
+    @common.skipIfWindows
     def test_whitelisted_link_before_dotdot(self):
         """The parent of a link target can differ from the link's parent."""
         base = self.mkdtemp()

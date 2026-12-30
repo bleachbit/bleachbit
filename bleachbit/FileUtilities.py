@@ -2056,6 +2056,11 @@ def _posix_keep_list_spelling(path):
     return path
 
 
+def _posix_has_dotdot(path):
+    """A link before .. can make normpath disagree with the filesystem."""
+    return '/../' in path or path.endswith('/..')
+
+
 _posix_keep_list_cache = {'entries': (), 'spellings': ()}
 
 
@@ -2113,6 +2118,10 @@ def _directory_for_lookup(directory):
 @functools.lru_cache(maxsize=1024)
 def _linked_keep_folder(folder):
     """Check the folder type once per run, but recheck a link's target."""
+    # Like a link, a final .. can resolve to a folder with a different
+    # name. Resolve the whole folder instead of just its parent.
+    if IS_POSIX and folder.endswith(('/..', '/.')):
+        return True
     return os.path.islink(extended_path(_directory_for_lookup(folder)))
 
 
@@ -2152,7 +2161,7 @@ def _keep_spelling(spelling, original=None):
     """Path for lookups, comparison spelling, and last component."""
     key = spelling.lower() if IS_WINDOWS or IS_MAC else spelling
     # On POSIX, link/.. can name a different directory than normpath gives.
-    if original and '/../' in original:
+    if original and _posix_has_dotdot(original):
         spelling = original.rstrip('/')
     return spelling, key, os.sep + os.path.basename(key)
 
@@ -2233,10 +2242,16 @@ def whitelisted_posix(path, check_realpath=True, _followed_link=False, *, top=No
         # resolve symlink
         return whitelisted_posix(os.path.realpath(path), False, _followed_link=True)
     path = os.fspath(path)
-    if '/../' in path:
-        path = _resolve_parent(path.rstrip('/'))
-    path = _posix_keep_list_spelling(path)
-    return _matches_keep_list(path, _posix_keep_list(keep_paths), top, _followed_link)
+    entries = _posix_keep_list(keep_paths)
+    spelling = _posix_keep_list_spelling(path)
+    if _posix_has_dotdot(path):
+        # Resolving the parent can take us outside a folder kept by name.
+        key = spelling.lower() if IS_MAC else spelling
+        if any(_matches_spelling(key, kind, keep_key)
+               for kind, _, keep_key, _ in entries):
+            return True
+        spelling = _posix_keep_list_spelling(_resolve_parent(path.rstrip('/')))
+    return _matches_keep_list(spelling, entries, top, _followed_link)
 
 
 def _windir_path(name):
