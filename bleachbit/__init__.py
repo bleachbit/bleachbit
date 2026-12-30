@@ -174,11 +174,18 @@ FS_SCAN_RE_FLAGS = 0 if FS_CASE_SENSITIVE else re.IGNORECASE
 # Paths
 #
 
-# Windows
-bleachbit_exe_path = None
+def _frozen_resource_dir(executable, is_mac):
+    """Return the directory containing data files in a frozen build."""
+    directory = os.path.dirname(executable)
+    # PyInstaller puts the executable in Contents/MacOS and the data
+    # in Contents/Resources. py2exe keeps them together.
+    if is_mac and directory.endswith(os.path.join('Contents', 'MacOS')):
+        return os.path.join(os.path.dirname(directory), 'Resources')
+    return directory
+
+
 if hasattr(sys, 'frozen'):
-    # running frozen in py2exe
-    bleachbit_exe_path = os.path.dirname(sys.executable)
+    bleachbit_exe_path = _frozen_resource_dir(sys.executable, IS_MAC)
     bleachbit_package_path = bleachbit_exe_path
 else:
     # __file__ is absolute path to __init__.py
@@ -287,7 +294,6 @@ if portable_mode:
 def get_share_dirs():
     """Return ordered list of directories to search for shared data files."""
     if hasattr(sys, 'frozen'):
-        # frozen in py2exe
         base_dirs = [
             os.path.join(bleachbit_exe_path, 'share'),
             bleachbit_exe_path,
