@@ -411,9 +411,10 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             '<cleaner id="loctest" os="linux"><label>x</label><localizations>'
             f'<path location="{tempdir}/share"><path location="locale" filter="*"/></path>'
             '</localizations></cleaner>'))
-        with mock.patch.object(bleachbit, 'personal_cleaners_dir', cleaners_dir), \
+        with mock.patch.object(bleachbit, 'personal_cleaners_dir',
+                               os.path.join(tempdir, 'personal')), \
                 mock.patch.object(bleachbit, 'local_cleaners_dir', None), \
-                mock.patch.object(bleachbit, 'system_cleaners_dir', None), \
+                mock.patch.object(bleachbit, 'system_cleaners_dir', cleaners_dir), \
                 mock.patch.object(Unix, 'locales', Unix.Locales()), \
                 mock.patch.dict(Cleaner.backends):
             list(load_cleaners())
@@ -455,6 +456,26 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         self.assertNotIn('Process', untrusted)
         self.assertNotIn('ProcessTerminate', untrusted)
         self.assertIn('Delete', untrusted)
+
+    @common.skipIfWindows
+    def test_untrusted_localizations(self):
+        """An untrusted cleaner adds nothing to the built-in localizations"""
+        from bleachbit import Unix
+        base = self.mkdtemp()
+        locale_dir = os.path.join(base, 'locale', 'fr')
+        os.makedirs(locale_dir)
+        fn = self.write_file(os.path.join(base, 'loc.xml'), text=(
+            '<cleaner id="test_untrusted_loc"><label>x</label><localizations>'
+            f'<path location="{base}/locale" filter="*"/>'
+            '</localizations></cleaner>'))
+        with mock.patch.object(Unix, 'locales', Unix.Locales()):
+            with self.assertLogs('bleachbit.CleanerML', level='WARNING'):
+                CleanerML(fn, trusted=False)
+            self.assertEqual(
+                [], list(Unix.locales.localization_paths(['en'])))
+            CleanerML(fn)
+            self.assertEqual(
+                [locale_dir], list(Unix.locales.localization_paths(['en'])))
 
     def test_untrusted_winreg_action_allowed(self):
         """A winreg action is kept even for an untrusted cleaner"""

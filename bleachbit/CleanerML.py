@@ -343,6 +343,11 @@ class CleanerML:
         """<localizations> element under <cleaner>"""
         if not IS_POSIX:
             return
+        if not self.trusted:
+            # The rules would add to what the built-in option deletes
+            if localization_nodes:
+                self.ignored_commands.add('localizations')
+            return
         from bleachbit import Unix
         for localization_node in localization_nodes:
             for child_element in list(localization_node):
