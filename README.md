@@ -2,6 +2,9 @@
 
 BleachBit cleans files to free disk space and to maintain privacy.
 
+Testing the experimental wxPython interface on an Apple Silicon Mac?
+[Download and try the macOS DMG](doc/WX_GUI.md#testing-on-apple-silicon).
+
 ## Running from source
 
 To run BleachBit without installation, first install the system dependencies,

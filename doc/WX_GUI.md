@@ -15,7 +15,50 @@ front-ends share the same backend, configuration, and on-disk state.
 - Multi-threaded worker (later: multi-process, and elevated headless
   worker so the GUI does not need to run elevated)
 
-## Running
+## Testing on Apple Silicon
+
+Open a successful [macOS workflow run for wx-gui-mvp](https://github.com/bleachbit/bleachbit/actions/workflows/test_macos.yaml?query=branch%3Awx-gui-mvp)
+and follow the DMG link under **macOS wx build (Apple Silicon)**. If the
+public download is unavailable, the summary links to the GitHub artifact,
+which requires signing in and expires after three days. The app includes
+Python and wxPython. No Homebrew installation is required to run it.
+
+1. Open the DMG and drag BleachBit to Applications. Eject the disk image.
+2. Open BleachBit from Applications. These experimental builds have an
+   ad hoc signature and are not notarized. If macOS cannot verify the
+   developer, only proceed if you trust the build. See
+   [Apple's instructions for Open Anyway](https://support.apple.com/en-us/102445).
+3. Start with **Preview**. The app shares settings and cleaner selections
+   with other BleachBit installations. Include the DMG filename and commit
+   when reporting problems.
+
+### Building the DMG locally
+
+From the repository root on an Apple Silicon Mac with Python 3.13, the
+Xcode Command Line Tools and GNU gettext on PATH, run
+
+```sh
+python3.13 -m venv build/package
+source build/package/bin/activate
+python3 -m pip install --only-binary=:all: -r macos/requirements.txt
+make -C po local PYTHON="$(command -v python3)"
+macos/build.sh
+```
+
+The script writes `dist/BleachBit.app` and
+`dist/BleachBit-wx-<version>-macos-arm64.dmg`. It mounts the image
+read-only, verifies the signature and resources, lists cleaners and briefly
+opens the GUI with a temporary profile. The last check needs access to a
+graphical session, including when building over SSH. The script does not
+publish anything.
+
+CI builds after the macOS tests pass on eligible pushes or manual runs
+of `wx-gui-mvp` in `bleachbit/bleachbit`. A separate Linux job uploads
+the DMG to R2 using the same secrets as the Windows builds. It compares
+the public download byte for byte with the original before sharing the
+link. Pull requests and forks skip packaging and deployment.
+
+## Running from source
 
 ```
 python3 bleachbit-wx.py
