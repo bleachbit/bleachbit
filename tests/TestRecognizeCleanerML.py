@@ -53,6 +53,24 @@ class RecognizeCleanerMLTestCase(common.BleachbitTestCase):
             if os.path.exists(cleaner_file):
                 os.remove(cleaner_file)
 
+    def test_deleted_cleaner_not_remembered(self):
+        """A cleaner the user deleted is not trusted if it exists again"""
+        cleaner_dir = self.mkdtemp()
+        cleaner_file = self.write_file(
+            os.path.join(cleaner_dir, 'test_deleted.xml'),
+            b'<cleaner id="test"><label>Test</label></cleaner>')
+        with mock.patch.object(bleachbit, 'personal_cleaners_dir',
+                               cleaner_dir), \
+                mock.patch.object(bleachbit, 'local_cleaners_dir', None), \
+                mock.patch.object(bleachbit, 'system_cleaners_dir', None), \
+                mock.patch(
+                    'bleachbit.RecognizeCleanerML.cleaner_change_dialog',
+                    return_value=[os.path.abspath(cleaner_file)]) as dialog:
+            RecognizeCleanerML(parent_window=None)
+        dialog.assert_called_once()
+        self.assertFalse(options.has_option(
+            path_to_option(cleaner_file), 'hashpath'))
+
     @unittest.skipUnless(is_gtk_available(), 'requires GTK+ module and a display environment')
     def test_cleaner_change_dialog_remove_error(self):
         """The dialog closes whether or not deleting a file works"""
