@@ -61,7 +61,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
+        # Only opt in to a local Mac for the designated maintainer's wx
+        # pushes. Unset MACOS_PUSH_RUNNER to send new jobs back to GitHub.
+        os:
+          - >-
+            ${{ github.repository == 'bleachbit/bleachbit' &&
+                github.ref == 'refs/heads/wx-gui-mvp' &&
+                github.event_name == 'push' &&
+                github.actor == vars.MACOS_PUSH_ACTOR &&
+                vars.MACOS_PUSH_RUNNER || 'macos-latest' }}
         python-version: ['3.14']
 
     steps:

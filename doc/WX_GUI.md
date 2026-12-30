@@ -58,6 +58,14 @@ the DMG to R2 using the same secrets as the Windows builds. It compares
 the public download byte for byte with the original before sharing the
 link. Pull requests and forks skip packaging and deployment.
 
+By default the job uses `macos-latest`. Maintainers can set the repository
+Actions variables `MACOS_PUSH_ACTOR` (GitHub login) and `MACOS_PUSH_RUNNER`
+(a custom runner label) for that maintainer's pushes to `wx-gui-mvp`.
+Pull requests and manual runs still use GitHub-hosted Macs. If the local
+Mac is offline, start a manual run or unset `MACOS_PUSH_RUNNER` before
+the next push. Runner routing alone cannot protect a public repository's
+self-hosted runner. Restrict access independently of the checked-out code.
+
 ## Running from source
 
 ```
