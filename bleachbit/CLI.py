@@ -18,6 +18,7 @@ import sys
 
 from bleachbit.Cleaner import backends, create_simple_cleaner, register_cleaners
 from bleachbit.General import sanitize_surrogates
+from bleachbit.Log import escape_control_chars
 from bleachbit import APP_VERSION, stdout_encoding, IS_WINDOWS, log_startup_time
 from bleachbit import SystemInformation, Options, Worker
 from bleachbit.Bootstrap import bootstrap
@@ -67,7 +68,7 @@ class CliCallback:
 
     def append_text(self, msg, _tag=None):
         """Write text to the terminal"""
-        msg = sanitize_surrogates(msg)
+        msg = escape_control_chars(sanitize_surrogates(msg))
         if self.quiet or self._output_closed:
             return
         try:

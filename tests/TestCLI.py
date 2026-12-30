@@ -413,6 +413,14 @@ class CLITestCase(common.BleachbitTestCase):
             cb.append_text("hello\n")
         self.assertEqual("hello\n", mock_stdout.getvalue())
 
+    def test_append_text_control_characters(self):
+        """A file name cannot send escape sequences to the terminal"""
+        cb = CliCallback(quiet=False)
+        with patch('sys.stdout', new_callable=io.StringIO) as mock_stdout:
+            cb.append_text("Delete 0B /tmp/a\x1b[2J\rb\x9bc\x7f\td\n")
+        self.assertEqual("Delete 0B /tmp/a\\x1b[2J\\x0db\\x9bc\\x7f\td\n",
+                         mock_stdout.getvalue())
+
     def _assert_append_text_closes_output(self, exception):
         """Verify append_text ignores interrupted stdout."""
         class ClosedStdout:

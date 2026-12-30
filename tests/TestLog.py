@@ -16,7 +16,8 @@ import sys
 from contextlib import closing
 from unittest import mock
 
-from bleachbit.Log import DelayLog, NoFollowFileHandler, init_log
+from bleachbit.Log import (DelayLog, NoFollowFileHandler,
+                           escape_control_chars, init_log)
 from tests import common
 from tests.common import pytest
 
@@ -229,6 +230,20 @@ class LogTestCase(common.BleachbitTestCase):
             handler.flush()
         with open(debug_log_path, encoding='utf-8') as f:
             self.assertIn('path: caf\\udce9 \u4e2d', f.read())
+
+    def test_console_log_control_characters(self):
+        """The console log shows control characters instead of sending them"""
+        self.assertEqual('a\\x1b[2Jb\nc\td\\x00',
+                         escape_control_chars('a\x1b[2Jb\nc\td\0'))
+        init_log()
+        console = [handler for handler in self.bleachbit_logger.handlers
+                   if handler not in self.saved_handlers
+                   and not isinstance(handler, logging.FileHandler)][0]
+        record = logging.LogRecord(
+            'bleachbit', logging.ERROR, __file__, 1, 'Access denied: %s',
+            ('/tmp/a\x1b]0;x\x07',), None)
+        self.assertEqual('Access denied: /tmp/a\\x1b]0;x\\x07',
+                         console.format(record))
 
     def test_delay_log_read_once(self):
         """DelayLog keeps nothing written after the GUI has read it"""
