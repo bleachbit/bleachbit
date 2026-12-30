@@ -36,6 +36,11 @@ def main():
         print(get_system_information(gui='wx'))
         return 0
 
+    if '--list' in sys.argv[1:]:
+        from bleachbit.CLI import list_cleaners
+        list_cleaners()
+        return 0
+
     try:
         import_module('wx')
     except ImportError as exc:
@@ -46,7 +51,7 @@ def main():
         return 2
 
     from bleachbit.GUIwx.App import run
-    return run()
+    return run(auto_exit='--exit' in sys.argv[1:])
 
 
 if __name__ == '__main__':
