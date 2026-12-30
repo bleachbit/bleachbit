@@ -17,6 +17,7 @@ later.  See the COPYING file in the top-level directory.
   <var name="profile">
     <value>$XDG_DATA_HOME/epiphany</value>
     <value search="glob">~/snap/epiphany/[0-9]*/.local/share/epiphany</value>
+    <value search="glob">~/snap/epiphany/x[0-9]*/.local/share/epiphany</value>
     <value>~/.var/app/org.gnome.Epiphany/data/epiphany</value>
   </var>
   <var name="cachedir">

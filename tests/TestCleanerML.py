@@ -1490,6 +1490,9 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             (data, cache),
             (os.path.join(snap, '241', '.local', 'share'),
              os.path.join(snap, 'common', '.cache')),
+            # snapd numbers a locally installed snap x1, x2, ...
+            (os.path.join(snap, 'x1', '.local', 'share'),
+             os.path.join(snap, 'common', '.cache')),
             (os.path.join(flatpak, 'data'), os.path.join(flatpak, 'cache')),
         )
         profile_files = {
@@ -1524,6 +1527,7 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     path = os.path.join(top, 'epiphany', name)
                     common.touch_file(path)
                     expected[path] = option_ids
+        os.symlink('x1', os.path.join(snap, 'current'))
         with common.set_temporary_env('HOME', home), \
                 common.set_temporary_env('XDG_DATA_HOME', data), \
                 common.set_temporary_env('XDG_CACHE_HOME', cache):
@@ -1536,6 +1540,9 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                 self.assertEqual(option_ids, {
                     option for option, paths in found.items()
                     if path in paths})
+        for option, paths in found.items():
+            with self.subTest(option=option):
+                self.assertEqual(len(paths), len(set(paths)))
 
     def test_thunderbird_running_snap(self):
         """The Thunderbird snap is detected under its thunderbird-bin name"""
