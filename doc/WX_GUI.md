@@ -133,7 +133,8 @@ the groups that were expanded before the search.
   the order. Size sorting is numeric. Search
   and sort clear the row selection to avoid acting on a different path.
   A row represents an action. For example, a path on the keep list may
-  appear as *Skip* and contributes zero to the deletion count. If two
+  appear as *Skip* and contributes zero to the deletion count. When a
+  folder scan finds a kept file, its parent folders also show *Skip*. If two
   cleaners target the same file for deletion, the preview credits the
   first one and marks the second *Already counted*. Both remain
   searchable. Copy and

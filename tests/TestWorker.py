@@ -337,6 +337,34 @@ class WorkerTestCase(common.BleachbitTestCase):
                 ui.update_item_size.assert_any_call(second, 'option1', 0)
                 self.assertExists(path)
 
+    def test_preview_kept_parent_folders(self):
+        """The preview and cleanup agree on a kept file's parent folders."""
+        from bleachbit.Cleaner import create_simple_cleaner
+        from bleachbit.Language import get_text as _
+        from bleachbit.Options import options
+        folder = self.mkdir('cache-with-exclusions')
+        subfolder = self.mkdir(os.path.join(folder, 'images'))
+        kept = self.write_file(os.path.join(subfolder, 'kept'), b'keep')
+        other = self.write_file(os.path.join(subfolder, 'other'), b'remove')
+        size = FileUtilities.getsize(other)
+        self.addCleanup(options.set_whitelist_paths,
+                        options.get_whitelist_paths())
+        options.set_whitelist_paths([('file', kept)])
+        with mock.patch.dict(backends, {'_gui': create_simple_cleaner([folder])}):
+            for delete in (False, True):
+                collect = mock.Mock()
+                worker = Worker(mock.Mock(), delete, {'_gui': ['files']},
+                                result_callback=collect)
+                list(worker.run())
+                self.assertEqual(0, worker.total_errors)
+                self.assertEqual(1, worker.total_deleted)
+                self.assertEqual(size, worker.total_bytes)
+                for path in (kept, subfolder, folder):
+                    collect.assert_any_call(
+                        '_gui.files', _('Skip'), 0, path, is_delete=False)
+                self.assertExists(kept)
+                self.assertEqual(not delete, os.path.exists(other))
+
     def test_run_invalidates_process_cache(self):
         """Each run rescans instead of reusing a cached process list"""
         missing = os.path.join(self.tempdir, 'does-not-exist')
