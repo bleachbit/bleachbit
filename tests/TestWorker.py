@@ -410,10 +410,10 @@ class WorkerTestCase(common.BleachbitTestCase):
                               log_context.output[0])
                 self.assertNotIn('\\\\', log_context.output[0])
 
-    def test_SymlinkRefusedNoTraceback(self):
-        """Worker logs ELOOP and ENOTDIR refusals without a traceback"""
+    def test_access_refused_no_traceback(self):
+        """Report permission and symlink refusals without a traceback."""
         path = self.write_file('test_symlink_refused', b'')
-        for err_no in (errno.ELOOP, errno.ENOTDIR):
+        for err_no in (errno.EPERM, errno.EACCES, errno.ELOOP, errno.ENOTDIR):
             with self.subTest(errno=err_no):
                 def refuse(p, err_no=err_no):
                     raise OSError(err_no, os.strerror(err_no), p)

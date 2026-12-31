@@ -1503,12 +1503,19 @@ class MainFrame(wx.Frame):
                 summary=self._checked_names,
                 consequences=self._consequences)
         else:
+            summary = _('Choose options on the left. Preview shows what '
+                        'would change without deleting anything.')
+            if wx.Platform == '__WXMAC__':
+                summary += '\n\n' + _(
+                    'macOS may ask for file access. If you decline, '
+                    'some files may be skipped.')
+                if not hasattr(sys, 'frozen'):
+                    summary += ' ' + _(
+                        'When running from source, the request may name Python.')
             self.overview.display(
                 kicker=_('Choose a starting point'),
                 title=_('What would you like to clear?'),
-                summary=_('Choose options on the left. Preview shows what '
-                          'would change without deleting anything.'),
-                start=True)
+                summary=summary, start=True)
 
     def _collect_operations(self):
         """Return dict {cleaner_id: [option_id, ...]} for checked options.

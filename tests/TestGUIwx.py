@@ -524,6 +524,22 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertEqual('item-9999', frame._rows[-1].path)
         self.assertEqual('Browser', frame._rows[-1].source.cleaner_name)
 
+    @common.skipUnlessMac
+    def test_mac_access_note(self):
+        """Only a source launch needs the explanation about Python."""
+        frame = self.frame
+        module = self.MainFrameModule
+        with mock.patch.object(frame, '_focused', None), \
+                mock.patch.object(frame, '_outcome', None), \
+                mock.patch.object(frame, '_selection', {}):
+            frame._refresh_overview()
+            self.assertIn('Python', frame.overview.readable_text())
+            with mock.patch.object(module.sys, 'frozen', True, create=True):
+                frame._refresh_overview()
+                self.assertIn('macOS', frame.overview.readable_text())
+                self.assertNotIn('Python', frame.overview.readable_text())
+        frame._refresh_overview()
+
     def test_overview_explains_focused_option(self):
         """The tree owns selection. Browsing explanations leaves it intact."""
         from bleachbit.Cleaner import Cleaner, backends

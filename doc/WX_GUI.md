@@ -62,6 +62,14 @@ The app depends on this checkout. Use the packaged build for distribution.
 The launcher keeps preferences in `build/macos/dev-settings` by default.
 **Clean still affects real files.** Use Preview to review the scope.
 
+### macOS permission requests
+
+Preview, Clean and the Cookies page in Preferences can request access to
+protected files. When running from source the request may name Python.
+If you are unsure what an alert is asking for, you can decline. Some files
+may then be missing from the results. To review folder access later, see
+[Apple's guide to Files and Folders permissions](https://support.apple.com/guide/mac-help/control-access-to-files-and-folders-on-mac-mchld5a35146/mac).
+
 ## File layout
 
 ```

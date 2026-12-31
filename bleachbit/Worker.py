@@ -180,9 +180,10 @@ class Worker:
                 # Do not show traceback.
                 logger.error(_("File not found: %s"), filename)
             elif isinstance(e, OSError) and e.errno in (
-                    errno.EACCES, errno.ELOOP, errno.ENOTDIR):
-                # EACCES means access denied; ELOOP and ENOTDIR also occur when
-                # O_NOFOLLOW refuses a symlink swapped in for a file or dir.
+                    errno.EPERM, errno.EACCES, errno.ELOOP, errno.ENOTDIR):
+                # macOS can report EPERM for a denied privacy request.
+                # ELOOP and ENOTDIR also occur when O_NOFOLLOW refuses
+                # a symlink swapped in for a file or directory.
                 # Do not show traceback.
                 if e.strerror == "Access denied in delete_locked_file()":
                     # This comes from Windows.delete_locked_file()
@@ -197,7 +198,7 @@ class Worker:
                     logger.error(
                         _("Access denied when deleting registry key: %s"), e.filename)
                 else:
-                    logger.error(_("Access denied: %s"), e.filename)
+                    logger.error(_("Access denied: %s"), e.filename or cmd)
             elif (e.__class__.__module__ == 'sqlite3'
                   and e.__class__.__name__ == 'OperationalError'
                   and str(e).startswith('database is locked')):
