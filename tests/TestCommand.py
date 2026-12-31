@@ -61,6 +61,18 @@ class CommandTestCase(common.BleachbitTestCase):
         self.assertEqual(ret['path'], path)
         self.assertNotExists(path)
 
+    def test_skip_nonempty_directory(self):
+        """A retained directory is not a deletion in the results list."""
+        folder = self.mkdir('nonempty')
+        child = self.write_file(os.path.join(folder, 'kept'), b'keep')
+        for cls in (Delete, Shred):
+            with self.subTest(command=cls):
+                result = next(cls(folder).execute(really_delete=True))
+                self.assertEqual(_('Skip'), result['label'])
+                self.assertEqual(0, result['n_deleted'])
+                self.assertEqual(0, result['size'])
+                self.assertExists(child)
+
     def test_delete_scan_size(self):
         """Delete reports the size a directory scan read"""
         path = self.write_file('test_delete_scan_size', b'foo')

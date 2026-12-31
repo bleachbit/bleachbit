@@ -142,6 +142,8 @@ class Delete:
                 ret['label'] = _('Mark for deletion')
             else:
                 if not deleted:
+                    # A kept child can leave its parent directory in place.
+                    ret['label'] = _('Skip')
                     ret['n_deleted'] = 0
                     ret['size'] = 0
         yield ret
