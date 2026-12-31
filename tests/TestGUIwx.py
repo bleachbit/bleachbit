@@ -1087,8 +1087,9 @@ class GUIwxTestCase(common.BleachbitTestCase):
         ``tests/TestGUI.py`` turns off update notifications when it is
         imported, which hides the page if pytest imports it first.
         """
-        patcher = mock.patch.object(
-            self.PreferencesModule, 'online_update_notification_enabled', True)
+        patcher = mock.patch.multiple(
+            self.PreferencesModule, online_update_notification_enabled=True,
+            IS_MAC=False)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1103,6 +1104,18 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertNotIn('check_online_updates', dialog._checkboxes)
         finally:
             dialog.Destroy()
+
+    def test_mac_preferences_omit_unavailable_settings(self):
+        """The Mac build has no KDE integration, locale cleaner or GTK UI."""
+        prefs = self.PreferencesModule
+        with mock.patch.multiple(prefs, IS_POSIX=True, IS_MAC=True,
+                                 online_update_notification_enabled=True), \
+                prefs.PreferencesDialog(self.frame) as dialog:
+            self.assertNotIn('updates', dialog._page_ids)
+            self.assertNotIn('kde_shred_menu_option', dialog._checkboxes)
+            panel = dialog.get_page('languages')
+            self.assertIsNotNone(panel._choice)
+            self.assertIsNone(panel._keep_list)
 
     def test_preferences_dialog_persists_options(self):
         """Test PreferencesDialog commits general and location options."""
@@ -2974,14 +2987,14 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.MainFrameModule._('Manage cookies to keep…'), labels)
 
     def test_languages_page_keep_list(self):
-        """On POSIX, the Languages page lists language files to keep."""
+        """Systems with the locale cleaner list language files to keep."""
         prefs = self.PreferencesModule
         langs = {'en_US': 'English', 'es': 'Español'}
         saved = {lang: options.get_language(lang) for lang in langs}
         dialog = None
         try:
             options.set_language('es', False)
-            with mock.patch.object(prefs, 'IS_POSIX', True), \
+            with mock.patch.multiple(prefs, IS_POSIX=True, IS_MAC=False), \
                     mock.patch.object(
                         prefs, 'get_supported_language_code_name_dict',
                         return_value=langs):

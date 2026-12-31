@@ -170,7 +170,7 @@ confirmation explains that more files may be affected.
   restored from `Options.get_tree()` when the tree is populated.  This
   is the same `[tree]` section used by the GTK UI, so selections
   carry across both front-ends.
-- `File → Preferences…` opens `PreferencesDialog`, which has the
+- `File → Preferences…` (Command+, on macOS) opens `PreferencesDialog`, which has the
   pages of the GTK dialog (`bleachbit/GuiPreferences.py`) in the same
   order, as `wx.Notebook` tabs.  The options are the same `Options`
   keys, so a choice made in one front-end carries over to the other.
@@ -182,9 +182,9 @@ confirmation explains that more files may be affected.
       (expert mode only), `auto_hide`, `units_iec`.
     - *Interface*: `remember_geometry` and, when wxPython has
       `wx.App.SetAppearance` (wxPython 4.3 / wxWidgets 3.3), `dark_mode`.
-    - *Integration and advanced*: `kde_shred_menu_option` (not on
-      Windows), `debug`, `expert_mode`.
-  - **Updates** (when `online_update_notification_enabled`):
+    - *Integration and advanced* includes `debug`, `expert_mode` and
+      KDE integration for unprivileged users on Linux and BSD.
+  - **Updates** (when `online_update_notification_enabled` outside macOS):
     `check_online_updates`, with `check_beta` and, on Windows,
     `update_winapp2` indented below it and enabled only while it is
     checked.  The wx front-end does not check for updates itself yet;
@@ -308,12 +308,12 @@ the GTK UI, and works the same way:
   *Auto-detect language* checkbox (on by default) and, indented below
   it, a *Language:* dropdown.  The dropdown is disabled while
   auto-detect is on.
-- On POSIX systems, a **Language files to keep when cleaning
+- On Linux and BSD, a **Language files to keep when cleaning
   applications** section follows, as in GTK: a
   `wx.dataview.DataViewListCtrl` (the native, accessible `GtkTreeView`
   on Linux) with *Keep*, *Code* and *Name* columns.  Toggling *Keep*
-  calls `Options.set_language` at once.  Windows has no localizations
-  cleaner, so the section is not shown there.
+  calls `Options.set_language` at once. Windows and macOS have no
+  localizations cleaner and omit this section.
 - The dropdown lists every language that has a compiled translation
   in `locale_dir`, plus `en` and `en_US`, as *Native name (code)*,
   for example `中文 (zh_TW)` or `United States English (en_US)`.  It

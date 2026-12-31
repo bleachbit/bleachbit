@@ -35,7 +35,7 @@ import wx.dataview as dv
 from wx.lib.wordwrap import wordwrap
 
 import bleachbit
-from bleachbit import (General, IS_POSIX, IS_WINDOWS, ProtectedPath,
+from bleachbit import (General, IS_MAC, IS_POSIX, IS_WINDOWS, ProtectedPath,
                        online_update_notification_enabled)
 from bleachbit.Cleaner import backends
 from bleachbit.Constant import (EMPTY_SPACE_WARNING, REQUIRES_EXPERT_MODE,
@@ -233,7 +233,7 @@ class _LanguagesPanel(wx.Panel):
 
     The *BleachBit interface language* section has an *Auto-detect
     language* checkbox and, below it, a *Language:* dropdown that is
-    enabled only while auto-detect is off.  On POSIX systems, a list
+    enabled only while auto-detect is off.  On Linux and BSD, a list
     of *Language files to keep when cleaning applications* follows.
     Changes are saved to ``Options`` immediately, and ``on_change`` is
     called after an interface language change so the dialog can ask
@@ -293,8 +293,8 @@ class _LanguagesPanel(wx.Panel):
         self._update_sensitivity()
 
         self._keep_list = None
-        # Windows does not have locale cleaner.
-        if IS_POSIX:
+        # Match System's localizations cleaner.
+        if IS_POSIX and not IS_MAC:
             if supported_langs is None:
                 # There is no English fallback here, so let the failure
                 # propagate, as in the GTK GUI.
@@ -1052,7 +1052,7 @@ class PreferencesDialog(wx.Dialog):
             ('general', self._build_general_page, _('General'), True),
             # TRANSLATORS: Sidebar label for the software updates page of the preferences dialog.
             ('updates', self._build_updates_page, _('Updates'),
-             online_update_notification_enabled),
+             online_update_notification_enabled and not IS_MAC),
             ('languages',
              lambda nb: _LanguagesPanel(nb, self._on_language_changed),
              # TRANSLATORS: Sidebar label for the "Languages" page in the Preferences dialog.
@@ -1180,7 +1180,7 @@ class PreferencesDialog(wx.Dialog):
             # TRANSLATORS: Section title on the preferences general page,
             # labelling options for OS integration and advanced/developer features.
             page, sizer, _('Integration and advanced'))
-        if IS_POSIX and not is_privileged():
+        if IS_POSIX and not IS_MAC and not is_privileged():
             self._add_checkbox(
                 box, box_sizer,
                 # TRANSLATORS: Checkbox label in the preferences dialog.
@@ -1207,6 +1207,9 @@ class PreferencesDialog(wx.Dialog):
         sizer = wx.BoxSizer(wx.VERTICAL)
         # TRANSLATORS: Section title on the preferences updates page.
         box, box_sizer = _section(page, sizer, _('Update notifications'))
+        box_sizer.Add(_wrapped_text(box, _(
+            'These settings apply to the GTK interface. The experimental '
+            'wx interface does not check for updates.')), 0, wx.ALL, 6)
         self._add_checkbox(
             box, box_sizer,
             # TRANSLATORS: Checkbox label in the preferences dialog.
