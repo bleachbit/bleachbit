@@ -567,7 +567,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertTrue(frame._stale)
             self.assertIn(frame._stale, frame.overview.readable_text())
             self.assertEqual(frame._stale, frame.overview.title.GetLabelText())
-            self.assertNotIn(module._("Files to be deleted: %d") % 2,
+            self.assertNotIn(module._("Items marked for deletion: %d") % 2,
                              frame.overview.readable_text())
             self.assertIn('Fauxfox - Cache', frame.overview.readable_text())
             frame._focus_overview(None)
@@ -576,7 +576,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertEqual(2, frame.results.GetItemCount())
             second = preview()
             self.assertEqual(1, second.total_deleted)
-            self.assertIn(module._("Files to be deleted: %d") % 1,
+            self.assertIn(module._("Items marked for deletion: %d") % 1,
                           frame.overview.readable_text())
             self.assertEqual(2, len(frame._rows))
             self.assertEqual(module._('Skip'), frame._rows[1].action)
@@ -1618,13 +1618,17 @@ class GUIwxTestCase(common.BleachbitTestCase):
                            total_special=3, total_errors=2, total_bytes=100)
         with mock.patch.object(frame, 'Close'), \
                 mock.patch.object(frame.results, 'GetItemCount', return_value=0):
-            for delete, label in ((False, translate("Files to be deleted: %d")),
-                                  (True, translate("Files deleted: %d"))):
+            for delete, label in ((False, translate("Items marked for deletion: %d")),
+                                  (True, translate("Items deleted: %d"))):
                 frame.worker_done(worker, delete)
                 summary = frame.status.GetLabel()
                 self.assertIn(label % 17, summary)
                 self.assertIn(translate("Special operations: %d") % 3, summary)
                 self.assertIn(translate("Errors: %d") % 2, summary)
+                self.assertIn(
+                    translate('Special operations can remove data inside '
+                              'files without freeing disk space.'),
+                    frame._outcome['summary'])
 
     def test_incomplete_preview_remains_identifiable(self):
         """Keep partial results distinct in Files and in the final decision."""

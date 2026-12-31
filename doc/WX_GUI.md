@@ -119,7 +119,10 @@ the groups that were expanded before the search.
 - **Overview** names the checked options by cleaner, including checks
   hidden by search. It explains the highlighted option separately. After
   a run it shows totals and the tree shows per-cleaner and per-option
-  sizes. Changing the selection or keep list replaces the old prediction
+  sizes. Item counts include folders. Special operations can remove
+  data such as cookies from a database without deleting the file or
+  freeing any disk space.
+  Changing the selection or keep list replaces the old prediction
   with a reminder to preview again. *View all files* opens the original
   run without another scan.
 - **Files** uses the full width for a virtual `wx.ListCtrl` with Name,

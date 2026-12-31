@@ -97,7 +97,7 @@ class _ShredDialog(wx.Dialog):
                           "may change after the preview."))
         question.Wrap(self.FromDIP(540))
         layout.Add(question, 0, wx.ALL, 12)
-        summary = _("Files to be deleted: %d") % count
+        summary = _("Items marked for deletion: %d") % count
         layout.Add(wx.StaticText(self, label=summary),
                    0, wx.LEFT | wx.RIGHT, 12)
         self._rows = rows
@@ -1403,7 +1403,7 @@ class MainFrame(wx.Frame):
         elif self._worker_thread is not None:
             title = _('Cleaning\u2026') if self._current_really_delete else _(
                 'Previewing\u2026')
-            detail = (_('Files are being removed.') if self._current_really_delete
+            detail = (_('Data is being removed.') if self._current_really_delete
                       else _('Nothing is being deleted.'))
             self.overview.display(
                 kicker=selection, title=title, summary=detail)
@@ -2298,15 +2298,20 @@ class MainFrame(wx.Frame):
         else:
             done_msg = _('Done.')
         # Results may be filtered and the final batch has not painted yet.
-        files = (_("Files deleted: %d") if really_delete
-                 else _("Files to be deleted: %d"))
-        summary = [done_msg, files % worker.total_deleted]
+        # Folder removals count too. Cookie cleanup, for example, may
+        # instead remove records from a database that stays the same size.
+        items = (_("Items deleted: %d") if really_delete
+                 else _("Items marked for deletion: %d"))
+        summary = [done_msg, items % worker.total_deleted]
         if worker.total_special:
             summary.append(_("Special operations: %d") % worker.total_special)
         if worker.total_errors:
             summary.append(_("Errors: %d") % worker.total_errors)
         self.status.SetLabel('\u2003'.join(summary))
         self.SetStatusText(done_msg)
+        if worker.total_special:
+            summary.append(_('Special operations can remove data inside '
+                             'files without freeing disk space.'))
         if really_delete:
             heading = _('Disk space recovered')
         else:

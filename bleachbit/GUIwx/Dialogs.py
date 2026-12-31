@@ -115,8 +115,7 @@ def delete_confirmation_dialog(parent, mention_preview, *, scope='', selection='
     """
     # Keep the question short enough for small screens. The actual scope
     # and any consequences follow in the native extended message.
-    question_text = _("Are you sure you want to permanently delete "
-                      "these files?")
+    question_text = _("Permanently delete the selected data?")
     # OK/Cancel (relabelled) rather than Yes/No, so Escape cancels.
     # Cancel is the default button, like the GTK dialog.
     dlg = wx.RichMessageDialog(
