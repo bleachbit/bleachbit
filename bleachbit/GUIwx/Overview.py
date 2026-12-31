@@ -30,7 +30,6 @@ class Overview(wx.ScrolledWindow):
         self.kicker = self._label(bold=True)
         self.title = self._label(bold=True, scale=1.6)
         self.summary = self._label()
-        self.scope = self._label(bold=True)
         self.reviewing = None
         self.remember = wx.CheckBox(self, label=_('Remember my choice'))
         self._body.Add(self.remember, 0, wx.BOTTOM, self.FromDIP(10))
@@ -78,6 +77,8 @@ class Overview(wx.ScrolledWindow):
         self.description = self._label()
         self.caution = self._label(bold=True)
         self.consequences = self._label()
+        self.checked_title = self._label(bold=True)
+        self.checked = self._label()
         outer = wx.BoxSizer(wx.VERTICAL)
         outer.Add(self._body, 0, wx.EXPAND | wx.ALL, self._margin)
         self.SetSizer(outer)
@@ -134,14 +135,14 @@ class Overview(wx.ScrolledWindow):
             control.Enable(show)
             control.Show(show)
 
-    def display(self, *, kicker, title, summary, scope='', files=False,
+    def display(self, *, kicker, title, summary, files=False,
                 errors=False, start=False, name='', description='',
+                checked_title='', checked='',
                 consequences='', review=None, more=False, after_clean=False):
         """Change information without moving focus out of the tree."""
         self._set_text(self.kicker, kicker)
         self._set_text(self.title, title)
         self._set_text(self.summary, summary)
-        self._set_text(self.scope, scope)
         if review != self.reviewing:
             self.remember.SetValue(False)
             self.reviewing = review
@@ -159,12 +160,14 @@ class Overview(wx.ScrolledWindow):
         self._set_text(self.cookie_note, _(
             'Review website data. Removing cookies may sign you out.')
             if start else '')
-        self._line.Show(bool(name or consequences))
+        self._line.Show(bool(name or consequences or checked))
         self._set_text(self.name, name)
         self._set_text(self.description, description)
         heading = _('For your next clean') if after_clean else _(
             'Before you clean')
         self._set_text(self.caution, heading if consequences else '')
         self._set_text(self.consequences, consequences)
+        self._set_text(self.checked_title, checked_title if checked else '')
+        self._set_text(self.checked, checked)
         self.Layout()
         self.FitInside()

@@ -566,6 +566,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertIn(('file', paths[1]), options.get_whitelist_paths())
             self.assertTrue(frame._stale)
             self.assertIn(frame._stale, frame.overview.readable_text())
+            self.assertEqual(frame._stale, frame.overview.title.GetLabelText())
+            self.assertNotIn(module._("Files to be deleted: %d") % 2,
+                             frame.overview.readable_text())
+            self.assertIn('Fauxfox - Cache', frame.overview.readable_text())
             frame._focus_overview(None)
             self.assertTrue(frame._splitter.IsSplit())
             frame._show_files(None)
@@ -2508,6 +2512,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
             frame.tree_search.SetValue('Cache')
             risk = module._('Removing cookies may sign you out of websites.')
             self.assertIn(risk, frame.overview.readable_text())
+            self.assertIn('Fauxfox - Cache, Cookies',
+                          frame.overview.readable_text())
             frame._on_clean(None)
             self.assertIn(module._('Hidden by search: %d') % 1,
                           ask.call_args.kwargs['scope'])

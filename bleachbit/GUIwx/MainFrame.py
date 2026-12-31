@@ -516,6 +516,7 @@ class MainFrame(wx.Frame):
         self._files_pending = False
         self._file_search = None
         self._selection = {}
+        self._checked_names = ''
         self._pending_selection_status = None
         self._consequences = ''
         self._focused = None
@@ -1252,6 +1253,18 @@ class MainFrame(wx.Frame):
         return '', ''
 
     @staticmethod
+    def _operation_names(operations):
+        """Name the same options in Overview and the deletion confirmation."""
+        names = []
+        for cid, ids in operations.items():
+            cleaner = backends.get(cid)
+            labels = dict(cleaner.get_options()) if cleaner else {}
+            names.append(_('%(cleaner)s - %(option)s') % {
+                'cleaner': (cleaner.get_name() or cid) if cleaner else cid,
+                'option': ', '.join(labels.get(oid, oid) for oid in ids)})
+        return names
+
+    @staticmethod
     def _consequence_text(operations, *, include_names=True):
         """Group identical consequences, including options hidden by search."""
         groups = {}
@@ -1287,6 +1300,8 @@ class MainFrame(wx.Frame):
         self._selection = self._collect_operations()
         self._enable_run_buttons(self._worker_thread is not None)
         if self._loader_thread is None:
+            self._checked_names = '\n'.join(
+                self._operation_names(self._selection))
             self._consequences = self._consequence_text(self._selection)
         if self._run_is_selection and self._selection != self._run_scope:
             self._invalidate_preview(
@@ -1366,13 +1381,17 @@ class MainFrame(wx.Frame):
                 heading = _('Previous preview')
                 if self._partial:
                     heading += ' · ' + _('Partial results.')
-                result = dict(result, kicker=heading)
+                # Keep the old files available without presenting their
+                # size or count as a prediction for the new selection.
+                result = dict(result, kicker=heading + ' · ' + result['title'],
+                              title=self._stale, summary='')
             # The highlighted option may have nothing to do with this
             # run. Distinguish its current state from the report above.
             if name and isinstance(self._focused, _OptionNode):
                 name = context + '  ·  ' + name
             self.overview.display(
-                **result, name=name, description=description, scope=self._stale,
+                **result, name=name, description=description,
+                checked_title=selection, checked=self._checked_names,
                 consequences=self._consequences,
                 after_clean=self._current_really_delete)
         elif self._worker_thread is not None:
@@ -1385,12 +1404,12 @@ class MainFrame(wx.Frame):
         elif name:
             self.overview.display(
                 kicker=context, title=name, summary=description,
+                checked_title=selection, checked=self._checked_names,
                 consequences=self._consequences)
         elif self._selection:
             self.overview.display(
                 kicker=_('Your selection'), title=selection,
-                summary=_('Preview to estimate the space you can recover. '
-                          'Select an option in the tree to see what it does.'),
+                summary=self._checked_names,
                 consequences=self._consequences)
         else:
             self.overview.display(
@@ -1755,13 +1774,7 @@ class MainFrame(wx.Frame):
             return True
         if not operations:
             return delete_confirmation_dialog(self, mention_preview)
-        names = []
-        for cid, ids in operations.items():
-            cleaner = backends.get(cid)
-            labels = dict(cleaner.get_options()) if cleaner else {}
-            names.append(_('%(cleaner)s - %(option)s') % {
-                'cleaner': (cleaner.get_name() or cid) if cleaner else cid,
-                'option': ', '.join(labels.get(oid, oid) for oid in ids)})
+        names = self._operation_names(operations)
         single = sum(map(len, operations.values())) == 1
         scope = names[0] if single else self._selection_text(operations)
         if self.notebook.GetSelection() == FILES:

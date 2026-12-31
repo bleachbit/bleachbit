@@ -116,10 +116,12 @@ previous preview. Preview and Clean are disabled when nothing is checked.
 Searching expands the matching cleaners. Clearing the search restores
 the groups that were expanded before the search.
 
-- **Overview** explains the highlighted cleaner or option and shows the
-  worker's totals after a run. The tree shows per-cleaner and per-option
-  sizes. Changing the selection or keep list marks the previous estimate
-  out of date. *View all files* opens the original run without another scan.
+- **Overview** names the checked options by cleaner, including checks
+  hidden by search. It explains the highlighted option separately. After
+  a run it shows totals and the tree shows per-cleaner and per-option
+  sizes. Changing the selection or keep list replaces the old prediction
+  with a reminder to preview again. *View all files* opens the original
+  run without another scan.
 - **Files** uses the full width for a virtual `wx.ListCtrl` with Name,
   Folder, Size, Action, Cleaner, and Option columns. Select one row to see
   the full path or several to see how many rows the file actions affect.
