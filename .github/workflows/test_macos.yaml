@@ -61,12 +61,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Only opt in to a local Mac for the designated maintainer's wx
-        # pushes. Unset MACOS_PUSH_RUNNER to send new jobs back to GitHub.
+        # The dedicated Mac's pre-job hook accepts only wx-gui-mvp
+        # pushes by the designated maintainer. Keep wx-summary hosted.
         os:
           - >-
             ${{ github.repository == 'bleachbit/bleachbit' &&
-                (github.ref == 'refs/heads/wx-gui-mvp' || github.ref == 'refs/heads/wx-summary') &&
+                github.ref == 'refs/heads/wx-gui-mvp' &&
                 github.event_name == 'push' &&
                 github.actor == vars.MACOS_PUSH_ACTOR &&
                 vars.MACOS_PUSH_RUNNER || 'macos-latest' }}
