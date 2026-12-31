@@ -1470,14 +1470,39 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.addCleanup(frame.tree_search.SetValue, '')
         with mock.patch.dict(backends, {BROWSER1_ID: cleaner}, clear=True):
             frame._populate_tree()
-            frame._tree_model.set_option_checked(BROWSER1_ID, 'cookies', True)
-            frame.tree_search.SetValue('Chat')
             frame._on_quick_select(None)
-            self.assertEqual('', frame.tree_search.GetValue())
-            self.assertEqual('', frame._tree_filter_text)
             self.assertEqual({BROWSER1_ID: ['cache', 'vacuum']},
                              frame._collect_operations())
             self.assertFalse(frame._pending_warnings)
+
+    def test_quick_select_respects_search(self):
+        """Leave hidden applications and hidden options untouched."""
+        from bleachbit.Cleaner import Cleaner, backends
+        frame = self.frame
+        browsers = {BROWSER1_ID: Cleaner(BROWSER1_ID, 'Fauxfox'),
+                    BROWSER2_ID: Cleaner(BROWSER2_ID, 'Pseudromium')}
+        for cid, browser in browsers.items():
+            for oid in ('cache', 'cookies', 'vacuum'):
+                browser.add_option(oid, oid.title(), 'Example')
+                self.addCleanup(options.set_tree, cid, oid,
+                                options.get_tree(cid, oid))
+                options.set_tree(cid, oid, False)
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(frame.tree_search.SetValue, '')
+        with mock.patch.dict(backends, browsers, clear=True):
+            frame._populate_tree()
+            frame.tree_search.SetValue('Fauxfox')
+            frame._on_quick_select(None)
+            self.assertEqual('Fauxfox', frame.tree_search.GetValue())
+            self.assertEqual({BROWSER1_ID: ['cache', 'vacuum']}, frame._selection)
+            frame._on_deselect_all(None)
+            frame._tree_model.set_option_checked(BROWSER1_ID, 'cookies', True)
+            frame.tree_search.SetValue('Cache')
+            frame._on_quick_select(None)
+            self.assertEqual({BROWSER1_ID: ['cache', 'cookies'],
+                              BROWSER2_ID: ['cache']}, frame._selection)
+            frame._on_deselect_all(None)
+            self.assertEqual({}, frame._selection)
 
     def test_quick_select_preserves_selection_during_cleaner_reload(self):
         """Quick select keeps the existing checks while enabling is blocked."""
@@ -2284,12 +2309,9 @@ class GUIwxTestCase(common.BleachbitTestCase):
         frame = self.frame
         module = self.MainFrameModule
         self._register_fake_cleaner()
-        model = mock.Mock()
-        model.cleaner_nodes.return_value = [
-            module._CleanerNode(BROWSER1_ID, 'Fauxfox')]
-        model.all_options.return_value = [
-            module._OptionNode(BROWSER1_ID, 'cache', 'Cache'),
-            module._OptionNode(BROWSER1_ID, 'cookies', 'Cookies')]
+        model = module._CleanerTreeModel()
+        model.set_data([(BROWSER1_ID, 'Fauxfox', [
+            ('cache', 'Cache'), ('cookies', 'Cookies')])])
         saved_expert = options.get('expert_mode')
         saved_tree = {oid: options.get_tree(BROWSER1_ID, oid)
                       for oid in ('cache', 'cookies')}

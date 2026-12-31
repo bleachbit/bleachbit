@@ -766,8 +766,8 @@ class MainFrame(wx.Frame):
         self._actions = wx.BoxSizer(wx.HORIZONTAL)
         self.btn_quick = wx.Button(panel, label=_('Quick select'))
         set_tooltip(self.btn_quick, _(
-            'Replace the selection with caches, temporary files, and '
-            'database vacuuming. Review the checked options before cleaning.'))
+            'Select caches, temporary files, and database vacuuming. '
+            'Only options matching the current search are changed.'))
         self.btn_deselect_all = wx.Button(panel, label=_('Deselect All'))
         self.btn_back = wx.Button(panel, label=_('Back to overview'))
         self.btn_back.Bind(wx.EVT_BUTTON, self._focus_overview)
@@ -1417,7 +1417,7 @@ class MainFrame(wx.Frame):
         evt.Skip()
 
     def _set_all_checked(self, checked, predicate=None):
-        """Replace the whole selection, including options hidden by search.
+        """Replace visible checks, or clear all checks for Deselect All.
 
         When checking, an optional predicate limits the new selection.
         The usual warning and expert restrictions still apply.
@@ -1425,7 +1425,9 @@ class MainFrame(wx.Frame):
         self._pending_warnings.clear()
         touched = set()
         for cn in self._tree_model.cleaner_nodes():
-            for o in self._tree_model.all_options(cn.cleaner_id):
+            nodes = (self._tree_model.visible_options(cn.cleaner_id) if checked
+                     else self._tree_model.all_options(cn.cleaner_id))
+            for o in nodes:
                 wanted = checked and (predicate is None or
                                       predicate(o.cleaner_id, o.option_id))
                 if options.get_tree(o.cleaner_id, o.option_id) != wanted:
@@ -1454,10 +1456,6 @@ class MainFrame(wx.Frame):
             return (oid.lower() in _QUICK_OPTION_IDS
                     and cleaner is not None and not cleaner.get_warning(oid))
 
-        # The replacement is global. Show the full tree so the new
-        # selection cannot be hidden by a previous search.
-        if self._tree_filter_text:
-            self.tree_search.SetValue('')
         self._set_all_checked(True, predicate=include)
         self.SetStatusText(_('Review the checked options before cleaning.'))
 

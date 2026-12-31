@@ -82,9 +82,10 @@ are untouched.
 
 The cleaner tree is the only checklist. Search for cleaners and options,
 or use *Find caches* and *Find cookies* as starting points. These searches
-leave all checkboxes unchanged. *Quick select* clears the tree search
-and replaces the selection across all cleaners using known option IDs
-for caches, temporary files, and vacuuming. It excludes protected
+leave all checkboxes unchanged. *Quick select* replaces the checks
+matching the current search using known option IDs for caches, temporary
+files, and vacuuming. Hidden checks stay as they were. With no search,
+it replaces the selection across all cleaners. It excludes protected
 options. Some cleaners use the same ID for conversations and diagnostic
 logs, so users select logs manually. Review the selection before cleaning.
 
