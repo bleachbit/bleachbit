@@ -257,6 +257,23 @@ _FDA_PROBE_PATHS = (
 )
 
 
+def may_prompt_for_access(paths):
+    """Check declared cleaner paths without opening a protected directory.
+
+    Asking macOS whether a cleaner would find anything can itself bring
+    up a consent prompt. Leave these probes to a user-initiated operation.
+    This is a startup heuristic, not an access check.
+    """
+    guarded = ('~/Desktop', '~/Documents', '~/Downloads', '/Volumes',
+               '~/Library/Containers', '~/Library/Group Containers',
+               '~/Library/Mobile Documents', '~/Library/CloudStorage',
+               *_FDA_PROBE_PATHS)
+    prefixes = tuple(os.path.expanduser(p).rstrip('/').casefold() + '/'
+                     for p in guarded)
+    return any((os.path.normpath(path).casefold() + '/').startswith(prefixes)
+               for path in paths)
+
+
 def is_full_disk_access_enabled():
     """Detect whether Full Disk Access is enabled on macOS.
 

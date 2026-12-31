@@ -126,6 +126,13 @@ class Cleaner:
         cleaner"""
         if not self.auto_hide_supported:
             return False
+        if IS_MAC:
+            from bleachbit.Mac import may_prompt_for_access
+            paths = (path for _, action in self.actions
+                     if isinstance(action, Action.FileActionProvider)
+                     for path in action.paths)
+            if may_prompt_for_access(paths):
+                return False
         for (option_id, __name) in self.get_options():
             try:
                 for cmd in self.get_commands(option_id):
@@ -228,6 +235,11 @@ class System(Cleaner):
             name=_("System"),
             # TRANSLATORS: Description of the System cleaner.
             description=_("The system in general"))
+
+        # System has no CleanerML paths to check. Its probes can walk
+        # arbitrary custom folders, other apps' caches and the Trash.
+        if IS_MAC:
+            self.auto_hide_supported = False
 
         #
         # options for Linux and BSD

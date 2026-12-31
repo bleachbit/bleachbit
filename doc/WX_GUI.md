@@ -212,6 +212,9 @@ confirmation explains that more files may be affected.
   clean.  As in GTK, a cleaner with a checked option is never hidden;
   `_populate_tree` checks this again, in case an option was checked
   after the loader read it.
+  On macOS the list keeps System and cleaners targeting protected
+  locations such as Downloads or app containers visible without scanning
+  them. A preview or clean can still prompt for access to those locations.
 - *Exit after cleaning* (`exit_done`) closes the window when a clean
   (not a preview) finishes.
 - *Remember window geometry*: the window position, size and maximized

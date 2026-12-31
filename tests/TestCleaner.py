@@ -243,6 +243,29 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             count += 1
         self.assertGreater(count, 0)
 
+    @common.skipIfWindows
+    def test_auto_hide_macos_privacy(self):
+        """Do not prompt for access just to populate the cleaner list."""
+        with mock.patch('bleachbit.Cleaner.IS_MAC', True), \
+                mock.patch.dict(os.environ, HOME=self.tempdir):
+            for path in ('~/Downloads/zoom_*.mp4', '~/Documents',
+                         '~/Library/Containers/com.example.app/Data/Logs/',
+                         '~/Library/Safari/History.db', '/Volumes/External'):
+                cleaner = action_to_cleaner(
+                    f'<action command="delete" search="glob" path="{path}"/>')
+                with mock.patch.object(cleaner, 'get_commands') as probe:
+                    self.assertFalse(cleaner.auto_hide(), path)
+                    probe.assert_not_called()
+            system = System()
+            with mock.patch.object(system, 'get_commands') as probe:
+                self.assertFalse(system.auto_hide())
+                probe.assert_not_called()
+
+            # Keep detecting unrelated apps, even under a similar prefix.
+            cleaner = action_to_cleaner(
+                '<action command="delete" search="file" path="~/Downloads2/a"/>')
+            self.assertTrue(cleaner.auto_hide())
+
     def test_create_simple_cleaner(self):
         """Unit test for method create_simple_cleaner"""
         dirname = self.mkdtemp(prefix='bleachbit-test-create-simple-cleaner')
