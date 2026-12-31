@@ -162,6 +162,19 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.app.ProcessPendingEvents()
         self.assertIs(self.app.GetTopWindow(), self.frame)
 
+    def test_about_version(self):
+        """The native Mac About panel adds the bundle version itself."""
+        import sys
+        from wx import adv
+        with mock.patch.object(adv, 'AboutBox') as show:
+            self.frame._on_about(None)
+            self.assertIn('wx alpha', show.call_args.args[0].GetVersion())
+            if wx.Platform == '__WXMAC__':
+                with mock.patch.object(sys, 'frozen', True, create=True):
+                    self.frame._on_about(None)
+                self.assertEqual(
+                    'wx alpha', show.call_args.args[0].GetVersion())
+
     def test_gtk_menu_mnemonics_are_converted_for_wx(self):
         """GTK catalog labels retain mnemonics without leaking syntax."""
         convert = self.MainFrameModule._gtk_mnemonic_to_wx

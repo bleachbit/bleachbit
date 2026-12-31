@@ -1905,7 +1905,13 @@ class MainFrame(wx.Frame):
         from wx import adv
         info = adv.AboutDialogInfo()
         info.SetName(APP_NAME)
-        info.SetVersion(self._version)
+        # The native Mac panel already shows CFBundleShortVersionString
+        # and adds the wx version in parentheses. A source launch has no
+        # packaged version to display.
+        if wx.Platform == '__WXMAC__' and hasattr(sys, 'frozen'):
+            info.SetVersion('wx alpha')
+        else:
+            info.SetVersion(self._version)
         info.SetDescription(
             _('The wx interface and macOS support are experimental. '
               'Use Preview to check what will change before cleaning.'))

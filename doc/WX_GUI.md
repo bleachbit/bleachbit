@@ -421,9 +421,10 @@ as a safety net even if the process is killed outright.
 - The Cookies list is a `wx.ListCtrl`, which is native (and read by
   NVDA as checkable items) on Windows but generic on GTK.
 - Chaff generator is not wired up.
-- wx reuses the same gettext catalog and translated msgids as the GTK
-  front-end. Keyboard shortcuts remain outside translatable strings and
-  are defined explicitly with `wx.AcceleratorTable` and menu labels.
+- wx shares the gettext catalog with GTK. New wx labels without a
+  translation appear in English, even when other controls use the
+  selected language. Shortcuts are defined with `wx.AcceleratorTable`
+  and menu labels.
 
 ## Accessibility
 
