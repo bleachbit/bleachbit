@@ -12,8 +12,9 @@ preview again. Return to Overview to review all checked options, even
 those hidden by a search. Clean permanently removes data.
 
 When reporting a problem, include the version, operating system, steps
-and what you expected to happen. Review paths and filenames before
-sharing any diagnostic text or screenshots.
+and what you expected to happen. *Help → System Information* masks the
+username and home folder by default. Copy uses the report on screen.
+Review filenames, command-line arguments and screenshots before sharing.
 
 ## Goals being prototyped
 

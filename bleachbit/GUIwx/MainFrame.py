@@ -149,8 +149,18 @@ class _ShredDialog(wx.Dialog):
         event.Skip()
 
 
+def _copy_text(text):
+    """Return whether the clipboard accepted the text."""
+    if not wx.TheClipboard.Open():
+        return False
+    try:
+        return wx.TheClipboard.SetData(wx.TextDataObject(text))
+    finally:
+        wx.TheClipboard.Close()
+
+
 class _SystemInformationDialog(wx.Dialog):
-    """Dialog showing system information with Copy/Anonymize buttons."""
+    """Review the report before copying exactly what is shown."""
 
     def __init__(self, parent, text, anonymize_func):
         super().__init__(
@@ -161,50 +171,52 @@ class _SystemInformationDialog(wx.Dialog):
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self._original_text = text
-        self._anonymize_func = anonymize_func
+        self._masked_text = anonymize_func(text)
 
         sizer = wx.BoxSizer(wx.VERTICAL)
+        self._hide_names = wx.CheckBox(
+            self, label=_('Hide username and home folder'))
+        self._hide_names.SetValue(True)
+        self._hide_names.Bind(wx.EVT_CHECKBOX, self._on_hide_names)
+        sizer.Add(self._hide_names, 0, wx.ALL, 8)
         self._text_ctrl = wx.TextCtrl(
-            self, value=text,
-            style=wx.TE_MULTILINE | wx.TE_READONLY
-            | wx.TE_DONTWRAP | wx.HSCROLL,
-        )
-        font = wx.Font(wx.FontInfo(10).Family(wx.FONTFAMILY_TELETYPE))
+            self, value=self._masked_text,
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_CHARWRAP)
+        set_accessible_name(self._text_ctrl, _('System information'))
+        size = max(10, self._text_ctrl.GetFont().GetPointSize())
+        font = wx.Font(wx.FontInfo(size).Family(wx.FONTFAMILY_TELETYPE))
         self._text_ctrl.SetFont(font)
         sizer.Add(self._text_ctrl, 1, wx.EXPAND | wx.ALL, 6)
 
         btns = wx.BoxSizer(wx.HORIZONTAL)
-        # TRANSLATORS: Button label in the system information dialog to
-        # replace the username with a placeholder.
-        self._btn_anonymize = wx.Button(self, label=_('Anonymize'))
-        self._btn_anonymize.Bind(wx.EVT_BUTTON, self._on_anonymize)
+        self._copy_status = wx.StaticText(
+            self, label=_('Review filenames before sharing.'),
+            style=wx.ST_ELLIPSIZE_END)
         self._btn_copy = wx.Button(self, label=_('Copy'))
         self._btn_copy.Bind(wx.EVT_BUTTON, self._on_copy)
         btn_close = wx.Button(self, wx.ID_CLOSE, _('Close'))
         btn_close.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
         self.SetEscapeId(wx.ID_CLOSE)
-        btns.AddStretchSpacer()
-        btns.Add(self._btn_anonymize, 0, wx.RIGHT, 6)
+        btns.Add(self._copy_status, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
         btns.Add(self._btn_copy, 0, wx.RIGHT, 6)
         btns.Add(btn_close, 0)
         sizer.Add(btns, 0, wx.EXPAND | wx.ALL, 6)
 
         self.SetSizer(sizer)
 
-    def _on_anonymize(self, _evt):
-        anonymized = self._anonymize_func(self._text_ctrl.GetValue())
-        self._text_ctrl.SetValue(anonymized)
-        # Single-use button.
-        self._btn_anonymize.Disable()
+    def _on_hide_names(self, _evt):
+        text = self._masked_text if self._hide_names.GetValue() else self._original_text
+        self._text_ctrl.ChangeValue(text)
+        self._text_ctrl.SetInsertionPoint(0)
+        self._copy_status.SetLabel(_('Review filenames before sharing.'))
 
     def _on_copy(self, _evt):
-        if not wx.TheClipboard.Open():
-            return
-        try:
-            wx.TheClipboard.SetData(
-                wx.TextDataObject(self._text_ctrl.GetValue()))
-        finally:
-            wx.TheClipboard.Close()
+        if _copy_text(self._text_ctrl.GetValue()):
+            message = _('Copied system information to the clipboard.')
+        else:
+            message = _('Could not copy to the clipboard. Try again.')
+        self._copy_status.SetLabel(message)
+        self.Layout()
 
 
 class _CleanerNode:
@@ -2643,13 +2655,10 @@ class MainFrame(wx.Frame):
                 'cleaner': cname, 'option': o.label})
 
     def _copy_paths(self, paths):
-        if not wx.TheClipboard.Open():
+        if not _copy_text('\n'.join(display_path(p) for p in paths)):
+            self.show_infobar(_('Could not copy to the clipboard. Try again.'),
+                              wx.ICON_ERROR)
             return
-        try:
-            wx.TheClipboard.SetData(
-                wx.TextDataObject('\n'.join(display_path(p) for p in paths)))
-        finally:
-            wx.TheClipboard.Close()
         self.SetStatusText(
             _('Copied %d path(s) to clipboard.') % len(paths))
 

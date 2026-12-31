@@ -175,6 +175,55 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertEqual(
                     'wx alpha', show.call_args.args[0].GetVersion())
 
+    def test_system_information_copy(self):
+        """Mask the account by default. Copy only what the user sees."""
+        module = self.MainFrameModule
+        original = 'Version = 1\nHome = /Users/tester'
+        masked = 'Version = 1\nHome = ~'
+        anonymize = mock.Mock(return_value=masked)
+        with module._SystemInformationDialog(self.frame, original, anonymize) as dlg, \
+                mock.patch.object(wx, 'TheClipboard') as clipboard:
+            self.assertTrue(dlg._hide_names.GetValue())
+            self.assertFalse(dlg._text_ctrl.IsEditable())
+            anonymize.assert_called_once_with(original)
+            for expected in (masked, original, masked):
+                self.assertEqual(expected, dlg._text_ctrl.GetValue())
+                dlg._on_copy(None)
+                copied = clipboard.SetData.call_args.args[0].GetText()
+                self.assertEqual(expected, copied)
+                self.assertIn(module._('Copied system information to the clipboard.'),
+                              dlg._copy_status.GetLabelText())
+                dlg._hide_names.SetValue(not dlg._hide_names.GetValue())
+                dlg._on_hide_names(None)
+            clipboard.SetData.return_value = False
+            dlg._on_copy(None)
+            self.assertEqual(module._('Could not copy to the clipboard. Try again.'),
+                             dlg._copy_status.GetLabelText())
+            self.assertEqual(4, clipboard.Close.call_count)
+
+    def test_copy_paths_busy_clipboard(self):
+        """An unsuccessful transfer must not report that files were copied."""
+        frame = self.frame
+        with mock.patch.object(wx, 'TheClipboard') as clipboard, \
+                mock.patch.object(frame, 'show_infobar') as notice, \
+                mock.patch.object(frame, 'SetStatusText') as status:
+            clipboard.Open.return_value = False
+            frame._copy_paths(['first'])
+            notice.assert_called_once()
+            status.assert_not_called()
+            clipboard.Close.assert_not_called()
+            clipboard.Open.return_value = True
+            clipboard.SetData.return_value = False
+            frame._copy_paths(['second'])
+            self.assertEqual(2, notice.call_count)
+            status.assert_not_called()
+            clipboard.Close.assert_called_once()
+            clipboard.SetData.return_value = True
+            frame._copy_paths(['first', 'second'])
+            status.assert_called_once()
+            self.assertEqual('first\nsecond',
+                             clipboard.SetData.call_args.args[0].GetText())
+
     def test_gtk_menu_mnemonics_are_converted_for_wx(self):
         """GTK catalog labels retain mnemonics without leaking syntax."""
         convert = self.MainFrameModule._gtk_mnemonic_to_wx
