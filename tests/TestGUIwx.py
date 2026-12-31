@@ -270,11 +270,21 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertEqual(3, frame.results.GetItemCount())
         frame.results.Select(0)
         self.assertEqual(['/tmp/b'], frame._selected_paths())
+
+        def assert_no_file_target():
+            self.assertEqual([], frame._selected_paths())
+            self.assertFalse(frame.btn_keep.IsEnabled())
+            self.assertFalse(frame.btn_copy.IsEnabled())
+            self.assertEqual('', frame.selected_path.GetValue())
+            with mock.patch.object(frame.results, 'PopupMenu') as popup:
+                frame._on_result_context_menu(None)
+                popup.assert_not_called()
+
         for needle in ('mozilla', 'firefox', 'truncate'):
             frame._filter_text = needle
             frame._refresh_results()
             self.assertEqual([frame._rows[1]], frame._visible)
-            self.assertEqual([], frame._selected_paths())
+            assert_no_file_target()
         frame._errors_only = True
         frame._refresh_results()
         # The Errors only checkbox applies only to the Log.
@@ -287,7 +297,16 @@ class GUIwxTestCase(common.BleachbitTestCase):
         event.GetColumn.return_value = self.MainFrameModule.COL_SIZE
         frame._on_result_col_click(event)
         self.assertEqual([5, 10, 20], [r.size for r in frame._rows])
-        self.assertEqual([], frame._selected_paths())
+        assert_no_file_target()
+        frame.results.Select(0)
+        frame.results.Select(1)
+        frame._on_result_col_click(event)
+        self.assertEqual([20, 10, 5], [r.size for r in frame._rows])
+        assert_no_file_target()
+        event.GetColumn.return_value = self.MainFrameModule.COL_PATH
+        frame._on_result_col_click(event)
+        self.assertEqual(sorted(r.path for r in frame._rows),
+                         [r.path for r in frame._rows])
 
     @common.skipUnlessLinux
     def test_file_list_displays_nonprintable_paths(self):

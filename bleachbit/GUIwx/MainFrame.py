@@ -2065,6 +2065,7 @@ class MainFrame(wx.Frame):
         self._clear_results()
 
     def _clear_results(self):
+        self.results.RemoveSortIndicator()
         self._rows = []
         self._refresh_results()
 
@@ -2457,7 +2458,9 @@ class MainFrame(wx.Frame):
         # A pending search may still be walking the previous row order.
         self._cancel_file_search()
         # Sort the underlying list, then rebuild the filter projection.
-        self._rows.sort(key=keys.get(col, keys[COL_CLEANER]))
+        ascending = self.results.GetUpdatedAscendingSortIndicator(col)
+        self._rows.sort(key=keys[col], reverse=not ascending)
+        self.results.ShowSortIndicator(col, ascending)
         self._refresh_results()
 
     # ------------------------------------------------------------------

@@ -103,7 +103,8 @@ previous preview. Clean is disabled when nothing is checked.
   out of date. *View all files* opens the original run without another scan.
 - **Files** uses the full width for a virtual `wx.ListCtrl` with Path,
   Size, Action, Cleaner, and Option columns. Returning to Overview restores
-  the same tree. Click a heading to sort. Size sorting is numeric. Search
+  the same tree. Click a heading to sort and click it again to reverse
+  the order. Size sorting is numeric. Search
   and sort clear the row selection to avoid acting on a different path.
   A row represents an action. For example, a path on the keep list may
   appear as *Skip* and contributes zero to the deletion count. Copy and
