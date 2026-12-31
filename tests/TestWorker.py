@@ -294,18 +294,48 @@ class WorkerTestCase(common.BleachbitTestCase):
         """Only unconditional whole-path deletions can be selected separately."""
         path = self.write_file('target', b'data')
         collect = mock.Mock()
-        worker = Worker(mock.Mock(), False, {'test': ['cache']},
-                        result_callback=collect)
         for cmd, expected in ((Command.Delete(path), True),
                               (Command.Shred(path), True),
                               (Command.Truncate(path), False),
                               (Command.DeleteRecycleBinMetadata(path, path), False)):
             with self.subTest(cmd=cmd):
                 collect.reset_mock()
+                worker = Worker(mock.Mock(), False, {'test': ['cache']},
+                                result_callback=collect)
                 list(worker.execute(cmd, 'test.cache'))
                 collect.assert_called_once()
                 self.assertEqual(
                     expected, collect.call_args.kwargs['is_delete'])
+
+    def test_overlapping_file_previews(self):
+        """A file in two selected caches counts once but remains searchable."""
+        from bleachbit.Language import get_text as _
+        folder = self.mkdir('cache')
+        path = self.write_file(os.path.join(folder, 'image'), b'content')
+        size = FileUtilities.getsize(path)
+        cleaners = {
+            'app': TestCleaner.action_to_cleaner(
+                f'<action command="delete" search="file" path="{path}"/>'),
+            'other': TestCleaner.action_to_cleaner(
+                f'<action command="delete" search="walk.files" path="{folder}"/>')}
+        with mock.patch.dict(backends, cleaners):
+            for first, second in [('app', 'other'), ('other', 'app')]:
+                collect = mock.Mock()
+                ui = mock.Mock()
+                worker = Worker(ui, False, {first: ['option1'], second: ['option1']},
+                                result_callback=collect)
+                list(worker.run())
+                self.assertEqual(
+                    (size, 1), (worker.total_bytes, worker.total_deleted))
+                self.assertEqual(0, worker.total_errors)
+                self.assertEqual([
+                    mock.call(first + '.option1', _('Delete'), size,
+                              path, is_delete=True),
+                    mock.call(second + '.option1', _('Already counted'), 0,
+                              path, is_delete=False)], collect.call_args_list)
+                ui.update_item_size.assert_any_call(first, 'option1', size)
+                ui.update_item_size.assert_any_call(second, 'option1', 0)
+                self.assertExists(path)
 
     def test_run_invalidates_process_cache(self):
         """Each run rescans instead of reusing a cached process list"""

@@ -698,7 +698,7 @@ class MainFrame(wx.Frame):
         self.results.InsertColumn(
             COL_SIZE, _('Size'), format=wx.LIST_FORMAT_RIGHT, width=self.FromDIP(85))
         self.results.InsertColumn(COL_ACTION, _(
-            'Action'), width=self.FromDIP(95))
+            'Action'), width=self.FromDIP(120))
         self.results.InsertColumn(COL_CLEANER, _(
             'Cleaner'), width=self.FromDIP(115))
         self.results.InsertColumn(COL_OPTION, _(

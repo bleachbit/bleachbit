@@ -72,6 +72,10 @@ class Worker:
         """
         self.ui = ui
         self._result_callback = result_callback
+        # The wx Files list already retains these paths. Avoid retaining
+        # a preview's worth of names in streaming front-ends or on Clean.
+        self._preview_deletes = (set() if result_callback is not None
+                                 and not really_delete else None)
         self.really_delete = really_delete
         assert isinstance(operations, dict)
         self.operations = operations
@@ -190,6 +194,21 @@ class Worker:
         else:
             if ret is None:
                 return
+            # A translated label or deletion count cannot distinguish
+            # deleting a path from truncating it or updating metadata.
+            # Truncate and DeleteRecycleBinMetadata subclass Delete.
+            is_delete = (type(cmd) in (Command.Delete, Command.Shred)
+                         and bool(ret['n_deleted']))
+            if self._preview_deletes is not None and is_delete:
+                # Keep both cleaners searchable, but credit the space and
+                # deletion to just the first one. For example, Firefox and
+                # System can both walk the same browser cache on macOS.
+                path = os.path.normcase(ret['path'])
+                if path in self._preview_deletes:
+                    self._result_callback(operation_option, _('Already counted'),
+                                          0, ret['path'], is_delete=False)
+                    return
+                self._preview_deletes.add(path)
             if isinstance(ret['size'], int):
                 self.size += ret['size']
                 self.total_bytes += ret['size']
@@ -199,11 +218,6 @@ class Worker:
                 # the label may be a hidden operation
                 # (e.g., win.shell.change.notify)
                 if self._result_callback is not None:
-                    # A translated label or deletion count cannot distinguish
-                    # deleting a path from truncating it or updating metadata.
-                    # Truncate and DeleteRecycleBinMetadata subclass Delete.
-                    is_delete = (type(cmd) in (Command.Delete, Command.Shred)
-                                 and bool(ret['n_deleted']))
                     self._result_callback(operation_option, ret['label'],
                                           ret['size'], ret['path'],
                                           is_delete=is_delete)
@@ -394,6 +408,8 @@ class Worker:
         finally:
             # Wiping empty space takes the lock again
             close_delete_parent_lock()
+            if self._preview_deletes is not None:
+                self._preview_deletes.clear()
             # Nothing replays the listings after the run, so free them
             FileActionProvider.invalidate_cache()
 
