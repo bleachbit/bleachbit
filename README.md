@@ -1,6 +1,47 @@
 # BleachBit
 
-BleachBit cleans files to free disk space and to maintain privacy.
+**Free up disk space and protect your privacy.**
+
+BleachBit is a free, open source CCleaner alternative for Windows and Linux.
+Choose what to clean, preview the files, and see how much space you could
+recover before you delete anything.
+
+**[Download for Windows](https://www.bleachbit.org/download/windows)** ·
+**[Download for Linux](https://www.bleachbit.org/download/linux)** ·
+[Other downloads](https://www.bleachbit.org/download)
+
+Maintained since 2008. No ads, subscriptions, or telemetry.
+
+![BleachBit on Windows showing selected cleaners, individual files, and estimated disk space savings after a preview](https://www.bleachbit.org/images/bleachbit_5_1_1_main_window_windows_11.png)
+
+## What can I clean?
+
+* Clear browser caches in Firefox, Chrome, and Edge without clearing saved passwords.
+* Remove browsing history and cookies. Use the [cookie manager](https://docs.bleachbit.org/doc/cookie-manager/) to keep cookies for sites you choose.
+* Delete temporary files, application logs, and lists of recently opened files.
+* [Shred files and wipe free space](https://docs.bleachbit.org/doc/shred-files-and-wipe-disks/) to make deleted data harder to recover.
+
+## Try a preview
+
+1. Expand **Firefox** and select **Cache**. Make sure all other options are unchecked.
+2. Click **Preview** to see the files and estimated space savings. This step leaves your files untouched.
+3. If you want to clear the cache, close Firefox and click **Clean**.
+
+You can run the same preview from a Linux terminal with BleachBit installed.
+
+```sh
+bleachbit --preview firefox.cache
+```
+
+The file list ends with a summary like this.
+
+```text
+Disk space to be recovered: 6.3MB
+Files to be deleted: 36
+```
+
+See the [command line guide](https://docs.bleachbit.org/doc/command-line-interface/)
+for Windows examples, more cleaning options, and scheduling.
 
 ## Running from source
 
@@ -13,22 +54,17 @@ make -C po local        # build translations
 python3 bleachbit.py
 ```
 
-Many Linux systems have the basic dependencies: you may skip installation,
-but in case of any issues, please check for missing dependencies.
+If your Linux distribution already has the dependencies, you can skip
+`make install-deps`. To try the preview above from the source directory, run
+`python3 bleachbit.py --preview firefox.cache`. For more options, run
+`python3 bleachbit.py --help`.
 
-Then, review the preferences.
+Read more about [running from source](https://docs.bleachbit.org/dev/running-from-source-code/).
 
-Then, select some options, and click Preview.  Review the files, toggle options accordingly, and click Delete.
+## Help and support
 
-For information regarding the command line interface, run:
-
-```sh
-python3 bleachbit.py --help
-```
-
-Read more about [running from source](https://docs.bleachbit.org/dev/running-from-source-code.html).
-
-## Links
+If BleachBit helps you, [star the project on GitHub](https://github.com/bleachbit/bleachbit)
+to help others discover it.
 
 * [BleachBit home page](https://www.bleachbit.org)
 * [Support](https://www.bleachbit.org/help)
