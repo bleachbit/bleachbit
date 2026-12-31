@@ -839,6 +839,28 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertTrue(
             any(BROWSER1_ID in label for label in labels), labels)
 
+    def test_keep_only_available_results(self):
+        """A deleted folder must not be saved as a single file."""
+        frame = self.frame
+        folder = self.mkdir('cache-folder')
+        path = self.write_file('cache-file', b'test')
+        missing = self.mkdir('removed-folder')
+        os.rmdir(missing)
+        self.addCleanup(options.set_whitelist_paths,
+                        options.get_whitelist_paths())
+        options.set_whitelist_paths([])
+        with mock.patch.object(frame, 'show_infobar') as notice, \
+                mock.patch.object(frame, '_invalidate_preview') as invalidate:
+            frame._whitelist_paths([missing, folder, path, path])
+            self.assertEqual([('folder', folder), ('file', path)],
+                             options.get_whitelist_paths())
+            notice.assert_called_once()
+            self.assertEqual(wx.ICON_WARNING, notice.call_args[0][1])
+            invalidate.assert_called_once()
+            frame._whitelist_paths([folder, path])
+            invalidate.assert_called_once()
+            notice.assert_called_once()
+
     def test_shred_only_selected_file_deletions(self):
         """Shredding from Files requires a fresh review of safe targets."""
         from bleachbit.Cleaner import Cleaner, backends

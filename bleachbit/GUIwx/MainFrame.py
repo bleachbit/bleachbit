@@ -10,6 +10,7 @@ Main window for the experimental wxPython GUI.
 
 import logging
 import os
+import stat
 import sys
 import threading
 
@@ -2701,13 +2702,20 @@ class MainFrame(wx.Frame):
         existing = options.get_whitelist_paths()
         existing_paths = {p for (_t, p) in existing}
         added = 0
+        unavailable = 0
         new_entries = list(existing)
-        for path in paths:
+        for path in dict.fromkeys(paths):
             if not os.path.isabs(path) or path in existing_paths:
                 continue
-            entry_type = 'folder' if os.path.isdir(path) else 'file'
+            # After a clean, isdir() would turn every deleted folder into
+            # a file entry, leaving its future contents unprotected.
+            try:
+                mode = os.lstat(FileUtilities.extended_path(path)).st_mode
+            except OSError:
+                unavailable += 1
+                continue
+            entry_type = 'folder' if stat.S_ISDIR(mode) else 'file'
             new_entries.append((entry_type, path))
-            existing_paths.add(path)
             added += 1
         if added:
             options.set_whitelist_paths(new_entries)
@@ -2716,6 +2724,11 @@ class MainFrame(wx.Frame):
             self._refresh_overview()
         self.SetStatusText(
             _('Added %d path(s) to keep list.') % added)
+        if unavailable:
+            self.show_infobar(
+                _('Could not add %d missing or inaccessible path(s) to the '
+                  'keep list. Select files in Preview before cleaning.') %
+                unavailable, wx.ICON_WARNING)
 
     def _on_result_col_click(self, evt):
         col = evt.GetColumn()

@@ -156,9 +156,10 @@ the groups that were expanded before the search.
   - *Open file location* — open the containing folder in the
     platform file manager (Explorer selects the file on Windows,
     Finder reveals it on macOS, `xdg-open` on Linux).
-  - *Always skip this path (add to keep list)* — append the selected
-    paths to `Options.whitelist_paths` (`folder` entry if the path is
-    a directory, otherwise `file`).
+  - *Always skip this path (add to keep list)* — add the selected files
+    and folders. Do this in Preview before cleaning. If a path has
+    disappeared or is inaccessible, BleachBit warns you and adds only
+    the paths it could identify.
   - *Uncheck option: \<Cleaner\> — \<Option\>* — one entry per
     distinct `(cleaner_id, option_id)` across the selection; toggles
     the matching tree checkbox off and persists via `set_tree`.
