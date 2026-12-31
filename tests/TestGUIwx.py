@@ -2997,7 +2997,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
 
         def popup_menu(menu, *_args):
             actions.extend(item.IsEnabled()
-                           for item in menu.GetMenuItems()[:3])
+                           for item in list(menu.GetMenuItems())[:3])
             return True
 
         with mock.patch.dict(backends, {BROWSER1_ID: cleaner}, clear=True), \
