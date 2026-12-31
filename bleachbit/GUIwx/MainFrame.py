@@ -418,6 +418,8 @@ class _CleanerTreeModel(dv.PyDataViewModel):
         else:
             # A search such as Cache must not also check hidden Cookies.
             for o in self.visible_options(obj.cleaner_id):
+                if options.get_tree(o.cleaner_id, o.option_id) == new:
+                    continue
                 # Options blocked by expert mode, or waiting for the
                 # user to confirm a warning, stay unchecked, as in GTK.
                 if new and not self._allow_enable(o):
@@ -1622,10 +1624,13 @@ class MainFrame(wx.Frame):
                           mi_custom)
             menu.AppendSeparator()
         elif isinstance(obj, _CleanerNode):
+            filtered = bool(self._tree_filter_text)
             mi_check_cleaner = menu.Append(
-                wx.ID_ANY, _('Check all options in this cleaner'))
+                wx.ID_ANY, _('Check visible options in this cleaner')
+                if filtered else _('Check all options in this cleaner'))
             mi_uncheck_cleaner = menu.Append(
-                wx.ID_ANY, _('Uncheck all options in this cleaner'))
+                wx.ID_ANY, _('Uncheck visible options in this cleaner')
+                if filtered else _('Uncheck all options in this cleaner'))
             menu.Bind(
                 wx.EVT_MENU,
                 lambda _e, c=obj.cleaner_id:
@@ -1682,25 +1687,11 @@ class MainFrame(wx.Frame):
         self.filter_entry.SetFocus()
 
     def _set_cleaner_children(self, cleaner_id, checked):
-        """Check/uncheck every option of ``cleaner_id`` via the model.
-
-        Like a click on the cleaner's checkbox, checking an option with
-        a warning goes through ``_allow_enable``.
-        """
-        for o in self._tree_model.all_options(cleaner_id):
-            if options.get_tree(o.cleaner_id, o.option_id) != checked:
-                if checked and not self._allow_enable(
-                        o.cleaner_id, o.option_id):
-                    continue
-                options.set_tree(o.cleaner_id, o.option_id, checked)
-                self._tree_model.ValueChanged(
-                    self._tree_model.ObjectToItem(o), 0)
-        cn = self._tree_model.cleaner_node(cleaner_id)
+        """Give menu actions the same scope and warnings as the checkbox."""
+        model = self._tree_model
+        cn = model.cleaner_node(cleaner_id)
         if cn is not None:
-            self._tree_model.ItemChanged(
-                self._tree_model.ObjectToItem(cn))
-
-        self._selection_changed(None if checked else cleaner_id)
+            model.ChangeValue(checked, model.ObjectToItem(cn), 0)
 
     def _on_preview(self, _evt):
         self._start_worker(really_delete=False)

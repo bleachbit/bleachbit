@@ -105,10 +105,11 @@ options and is disabled if there are no matching quick choices.
 Some cleaners use the same ID for conversations and diagnostic
 logs, so users select logs manually. Review the selection before cleaning.
 
-A cleaner's checkbox applies only to options visible under that cleaner.
-Searching for Cache and checking a browser leaves hidden cookies alone.
+A cleaner's checkbox and context menu apply only to options visible
+under that cleaner. Searching for Cache and checking a browser leaves
+hidden cookies alone. Clear the search to change the whole group.
 A partially checked group shows its selection count in the native row
-text. The context menu can still select every option in a cleaner.
+text.
 Preview and Clean include previously checked options hidden by a search.
 *Deselect All* clears all checks, including hidden ones, and discards the
 previous preview. Preview and Clean are disabled when nothing is checked.

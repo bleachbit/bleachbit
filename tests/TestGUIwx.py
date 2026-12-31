@@ -1686,6 +1686,27 @@ class GUIwxTestCase(common.BleachbitTestCase):
             frame._on_deselect_all(None)
             self.assertEqual({}, frame._selection)
 
+    def test_filtered_group_menu_preserves_hidden_checks(self):
+        """The menu cannot silently include other options, even on uncheck."""
+        from bleachbit.Cleaner import Cleaner, backends
+        frame = self.frame
+        browser = Cleaner(BROWSER1_ID, 'Fauxfox')
+        browser.add_option('cache', 'Cache', 'Temporary files')
+        browser.add_option('cookies', 'Cookies', 'Website data')
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(frame.tree_search.SetValue, '')
+        with mock.patch.dict(backends, {BROWSER1_ID: browser}, clear=True):
+            frame._populate_tree()
+            frame.tree_search.SetValue('Cache')
+            frame._set_cleaner_children(BROWSER1_ID, True)
+            self.assertEqual({BROWSER1_ID: ['cache']}, frame._selection)
+            frame._tree_model.set_option_checked(BROWSER1_ID, 'cookies', True)
+            frame._set_cleaner_children(BROWSER1_ID, False)
+            self.assertEqual({BROWSER1_ID: ['cookies']}, frame._selection)
+            frame.tree_search.SetValue('')
+            frame._set_cleaner_children(BROWSER1_ID, False)
+            self.assertEqual({}, frame._selection)
+
     def test_search_without_quick_options(self):
         """An empty or cookie-only search must not silently uncheck cookies."""
         from bleachbit.Cleaner import Cleaner, backends
@@ -2556,6 +2577,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
         module = self.MainFrameModule
         self._register_fake_cleaner()
         model = module._CleanerTreeModel()
+        model.confirm_enable = frame._allow_enable
+        model.on_change = frame._selection_changed
         model.set_data([(BROWSER1_ID, 'Fauxfox', [
             ('cache', 'Cache'), ('cookies', 'Cookies')])])
         saved_expert = options.get('expert_mode')
