@@ -886,15 +886,20 @@ class CustomFileAction(Action.ActionProvider):
     # At module level because the metaclass registers every subclass globally
     action_key = '__customfileaction'
 
-    def __init__(self, paths):
+    def __init__(self, paths, *, files_only=False):
         Action.ActionProvider.__init__(self, None)
         self.paths = paths
+        self.files_only = files_only
 
     def get_commands(self):
         """Yield a shred command for each path"""
         for path in self.paths:
             path = simpler_cleaner_process_path(path)
             if not path:
+                continue
+            # A selected file may have become a directory since the preview.
+            # Never expand it into a new set of targets.
+            if self.files_only and not FileUtilities.is_regular_file(path):
                 continue
             # Skip a protected root such as / or /run/media instead of
             # walking it, since what is below may not be protected
@@ -908,7 +913,7 @@ class CustomFileAction(Action.ActionProvider):
             if anchor is None and IS_WINDOWS:
                 parent_top = FileUtilities.pin_top(
                     os.path.dirname(path), follow=True)
-            top = FileUtilities.pin_top(path)
+            top = None if self.files_only else FileUtilities.pin_top(path)
             if top is not None and anchor is not None:
                 for child, _st in FileUtilities.children_below(
                         path, True, top=anchor):
@@ -919,12 +924,12 @@ class CustomFileAction(Action.ActionProvider):
             yield Command.Shred(path, top=parent_top)
 
 
-def create_simple_cleaner(paths):
+def create_simple_cleaner(paths, *, files_only=False):
     """Shred arbitrary files (used in CLI and GUI)"""
     cleaner = Cleaner()
     cleaner.add_option(option_id='files', name='', description='')
     cleaner.name = _("System")  # shows up in progress bar
-    cleaner.add_action('files', CustomFileAction(paths))
+    cleaner.add_action('files', CustomFileAction(paths, files_only=files_only))
     return cleaner
 
 

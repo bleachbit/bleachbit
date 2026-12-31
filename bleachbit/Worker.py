@@ -19,7 +19,7 @@ import time
 import warnings
 
 # first party imports
-from bleachbit import DeepScan, FileUtilities, IS_WINDOWS
+from bleachbit import Command, DeepScan, FileUtilities, IS_WINDOWS
 from bleachbit.Action import FileActionProvider
 from bleachbit.Cleaner import backends
 from bleachbit.Constant import EMPTY_SPACE_WARNING
@@ -199,8 +199,14 @@ class Worker:
                 # the label may be a hidden operation
                 # (e.g., win.shell.change.notify)
                 if self._result_callback is not None:
+                    # A translated label or deletion count cannot distinguish
+                    # deleting a path from truncating it or updating metadata.
+                    # Truncate and DeleteRecycleBinMetadata subclass Delete.
+                    is_delete = (type(cmd) in (Command.Delete, Command.Shred)
+                                 and bool(ret['n_deleted']))
                     self._result_callback(operation_option, ret['label'],
-                                          ret['size'], ret['path'])
+                                          ret['size'], ret['path'],
+                                          is_delete=is_delete)
                     return
                 size = (FileUtilities.bytes_to_human(ret['size'])
                         if isinstance(ret['size'], int) else "?B")

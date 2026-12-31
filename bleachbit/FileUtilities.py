@@ -1293,6 +1293,11 @@ def _file_type(path, dir_fd=None):
     return 0
 
 
+def is_regular_file(path):
+    """Check a file target without following a final symlink or junction."""
+    return stat.S_ISREG(_file_type(extended_path(path)) or 0)
+
+
 def delete(path, shred=False, ignore_missing=False, allow_shred=True,
            top=None):
     """Delete path that is either file, directory, link or FIFO.

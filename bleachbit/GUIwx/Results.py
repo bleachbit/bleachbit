@@ -31,6 +31,7 @@ class ResultRow(NamedTuple):
     action: str
     size: Optional[int]
     path: str
+    is_delete: bool = False
 
     @property
     def size_human(self):
@@ -107,7 +108,7 @@ class Results:
         self._sources = {}
         self._options = {}
 
-    def append(self, operation_option, label, size, path):
+    def append(self, operation_option, label, size, path, *, is_delete=False):
         source = self._sources.get(operation_option)
         if source is None:
             op, _, option = operation_option.partition('.')
@@ -121,7 +122,7 @@ class Results:
             self._sources[operation_option] = source
         self.rows.append(ResultRow(source, label,
                                    size if isinstance(size, int) else None,
-                                   path or ''))
+                                   path or '', is_delete))
         # A stream of cached results can run for seconds without a
         # blocking syscall. Give native paint and Abort handlers a
         # chance to acquire the GIL without posting per-file events.

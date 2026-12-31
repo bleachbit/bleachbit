@@ -286,6 +286,18 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         for target in targets:
             self.assertNotExists(target)
 
+    def test_shred_selected_files_never_descends(self):
+        """A directory replacing a reviewed file must keep its contents."""
+        target = self.write_file('selected', b'old')
+        cleaner = create_simple_cleaner([target], files_only=True)
+        self.assertEqual(
+            [target], [cmd.path for cmd in cleaner.get_commands('files')])
+        os.unlink(target)
+        os.mkdir(target)
+        child = self.write_file(os.path.join(target, 'new'), b'keep')
+        self.assertEqual([], list(cleaner.get_commands('files')))
+        self.assertExists(child)
+
     def test_create_simple_cleaner_recursive(self):
         """Verify create_simple_cleaner deletes recursive directory trees"""
         # Build:  root/

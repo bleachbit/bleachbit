@@ -576,6 +576,9 @@ class GUIwxTestCase(common.BleachbitTestCase):
                           frame.overview.readable_text())
             self.assertEqual(2, len(frame._rows))
             self.assertEqual(module._('Skip'), frame._rows[1].action)
+            self.assertTrue(frame._can_shred_rows(frame._rows[:1]))
+            self.assertFalse(frame._can_shred_rows(frame._rows))
+            self.assertFalse(frame._can_shred_rows(frame._rows[1:]))
             frame.append_text('permission error', 'error')
             frame._show_errors(None)
             self.assertEqual(module.LOG, frame.notebook.GetSelection())
@@ -709,6 +712,44 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 wx.Point(10, 35), popup.call_args[0][1])
         self.assertTrue(
             any(BROWSER1_ID in label for label in labels), labels)
+
+    def test_shred_only_selected_file_deletions(self):
+        """Shredding from Files requires a fresh review of safe targets."""
+        from bleachbit.Cleaner import Cleaner, backends
+        from bleachbit.GUIwx.Results import ResultRow, Source
+        frame = self.frame
+        cleaner = Cleaner(BROWSER1_ID, 'Browser')
+        cleaner.add_option('cache', 'Cache', 'Temporary files')
+        row = ResultRow(Source(BROWSER1_ID, 'cache', 'Browser', 'Cache'),
+                        'Delete', 5, self.write_file('cache', b'test'), True)
+
+        def choose_shred(menu, _pos):
+            item = menu.GetMenuItems()[2]
+            self.assertTrue(item.IsEnabled())
+            event = wx.CommandEvent(wx.wxEVT_MENU, item.GetId())
+            event.SetEventObject(menu)
+            self.assertTrue(menu.ProcessEvent(event))
+            return True
+
+        with mock.patch.dict(backends, {BROWSER1_ID: cleaner}), \
+                mock.patch.object(frame, '_stale', ''), \
+                mock.patch.object(frame, '_partial', False), \
+                mock.patch.object(frame, '_current_really_delete', False), \
+                mock.patch.object(frame.results, 'PopupMenu', choose_shred), \
+                mock.patch.object(frame, '_selected_rows', return_value=[row, row]), \
+                mock.patch.object(frame, 'shred_paths') as shred:
+            frame._on_result_context_menu(None)
+            shred.assert_called_once_with(
+                [row.path], force_preview=True, files_only=True)
+            for invalid in (row._replace(is_delete=False),
+                            row._replace(path=self.tempdir),
+                            row._replace(path='')):
+                self.assertFalse(frame._can_shred_rows([row, invalid]))
+            with mock.patch.object(cleaner, 'get_warning', return_value='Protected'):
+                self.assertFalse(frame._can_shred_rows([row]))
+            for attr in ('_stale', '_partial', '_current_really_delete'):
+                with mock.patch.object(frame, attr, True):
+                    self.assertFalse(frame._can_shred_rows([row]))
 
     def test_keyboard_opens_results_context_menu(self):
         """Shift+F10 in the Results list opens its menu (issue #2352)."""

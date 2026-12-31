@@ -272,8 +272,8 @@ class WorkerTestCase(common.BleachbitTestCase):
                      'n_deleted': 1, 'n_special': 2}]
                 list(worker.execute(cmd, 'test.cache'))
             fmt.assert_not_called()
-        self.assertEqual([mock.call('test.cache', 'Delete', 42, 'path'),
-                          mock.call('test.cache', 'Clear', None, 'path')],
+        self.assertEqual([mock.call('test.cache', 'Delete', 42, 'path', is_delete=False),
+                          mock.call('test.cache', 'Clear', None, 'path', is_delete=False)],
                          collect.call_args_list)
         self.assertEqual((45, 3, 6), (worker.total_bytes, worker.total_deleted,
                                       worker.total_special))
@@ -289,6 +289,23 @@ class WorkerTestCase(common.BleachbitTestCase):
         ui.append_text.assert_called_once_with('Clear ?B path\n')
         ui.append_row.assert_called_once_with(
             'test.cache', 'Clear', None, 'path')
+
+    def test_result_delete_flag(self):
+        """Only unconditional whole-path deletions can be selected separately."""
+        path = self.write_file('target', b'data')
+        collect = mock.Mock()
+        worker = Worker(mock.Mock(), False, {'test': ['cache']},
+                        result_callback=collect)
+        for cmd, expected in ((Command.Delete(path), True),
+                              (Command.Shred(path), True),
+                              (Command.Truncate(path), False),
+                              (Command.DeleteRecycleBinMetadata(path, path), False)):
+            with self.subTest(cmd=cmd):
+                collect.reset_mock()
+                list(worker.execute(cmd, 'test.cache'))
+                collect.assert_called_once()
+                self.assertEqual(
+                    expected, collect.call_args.kwargs['is_delete'])
 
     def test_run_invalidates_process_cache(self):
         """Each run rescans instead of reusing a cached process list"""

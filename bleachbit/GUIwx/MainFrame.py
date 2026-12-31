@@ -2388,26 +2388,37 @@ class MainFrame(wx.Frame):
         else:
             evt.Skip()
 
+    def _can_shred_rows(self, rows):
+        """Never turn a skip, database edit or folder into a broader action."""
+        if self._worker_thread is not None or self._loader_thread is not None:
+            return False
+        if not rows or self._current_really_delete or self._partial or self._stale:
+            return False
+        for source in {row.source for row in rows}:
+            cleaner = backends.get(source.cleaner_id)
+            if not cleaner or cleaner.get_warning(source.option_id):
+                # Use the original cleaner's warning and confirmation flow.
+                return False
+        return all(row.is_delete and os.path.isabs(row.path)
+                   and FileUtilities.is_regular_file(row.path) for row in rows)
+
     def _on_result_context_menu(self, _evt, pos=wx.DefaultPosition):
         rows = self._selected_rows()
         paths = [r.path for r in rows if r.path]
         if not rows:
             return
+        file_paths = list(dict.fromkeys(p for p in paths if os.path.isabs(p)))
         menu = wx.Menu()
         item_copy = menu.Append(wx.ID_ANY, _('Copy path'))
         item_copy.Enable(bool(paths))
         item_open = menu.Append(wx.ID_ANY, _('Open file location'))
-        item_open.Enable(bool(paths))
-        # "Delete now" only makes sense in preview mode: after a clean
-        # run the files are already gone.  Registry rows have no path
-        # and are filtered out by the ``paths`` list.
-        in_preview = not getattr(self, '_current_really_delete', False)
+        item_open.Enable(bool(file_paths))
         item_delete = menu.Append(
-            wx.ID_ANY, _('Delete selected file(s)'))
-        item_delete.Enable(bool(paths) and in_preview)
+            wx.ID_ANY, _('Shred selected files\u2026'))
+        item_delete.Enable(self._can_shred_rows(rows))
         item_skip = menu.Append(
             wx.ID_ANY, _('Always skip this path (add to keep list)'))
-        item_skip.Enable(any(os.path.isabs(p) for p in paths))
+        item_skip.Enable(bool(file_paths))
         # Build a de-duplicated list of (cleaner_id, option_id) pairs for
         # the "uncheck option" entry.  One menu item per distinct option
         # so the user can target exactly which cleaning option to drop.
@@ -2416,7 +2427,7 @@ class MainFrame(wx.Frame):
         for row in rows:
             source = row.source
             key = (source.cleaner_id, source.option_id)
-            if key in seen or not source.option_id:
+            if key in seen or not source.option_id or not options.get_tree(*key):
                 continue
             seen.add(key)
             opt_keys.append((key, source.cleaner_name, source.option_name))
@@ -2430,11 +2441,12 @@ class MainFrame(wx.Frame):
         menu.Bind(wx.EVT_MENU,
                   lambda _e: self._copy_paths(paths), item_copy)
         menu.Bind(wx.EVT_MENU,
-                  lambda _e: self._open_locations(paths), item_open)
+                  lambda _e: self._open_locations(file_paths), item_open)
         menu.Bind(wx.EVT_MENU,
-                  lambda _e: self._whitelist_paths(paths), item_skip)
+                  lambda _e: self._whitelist_paths(file_paths), item_skip)
         menu.Bind(wx.EVT_MENU,
-                  lambda _e: self.shred_paths(paths), item_delete)
+                  lambda _e: self.shred_paths(
+                      file_paths, force_preview=True, files_only=True), item_delete)
         for item, key in uncheck_items:
             menu.Bind(wx.EVT_MENU,
                       lambda _e, k=key: self._uncheck_option(*k), item)
@@ -2462,7 +2474,7 @@ class MainFrame(wx.Frame):
         cname = cleaner.get_name() if cleaner else cleaner_id
         self.SetStatusText(
             _('Unchecked %(cleaner)s \u2014 %(option)s.') % {
-                'cleaner': cname, 'option': option_id})
+                'cleaner': cname, 'option': o.label})
 
     def _copy_paths(self, paths):
         if not wx.TheClipboard.Open():
@@ -2675,7 +2687,7 @@ class MainFrame(wx.Frame):
         if paths:
             self.shred_paths(paths)
 
-    def shred_paths(self, paths, *, force_preview=False):
+    def shred_paths(self, paths, *, force_preview=False, files_only=False):
         if not paths:
             if self._auto_exit:
                 self.Close()
@@ -2698,7 +2710,8 @@ class MainFrame(wx.Frame):
         if self._worker_thread is not None or self._loader_thread is not None:
             return
         # Register a transient cleaner; the GTK UI uses the same hook.
-        backends['_gui'] = Cleaner.create_simple_cleaner(paths)
+        backends['_gui'] = Cleaner.create_simple_cleaner(
+            paths, files_only=files_only)
         self._start_worker(
             really_delete=not (
                 force_preview or self._delete_confirmation_required()),

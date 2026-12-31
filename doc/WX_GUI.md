@@ -150,8 +150,11 @@ Files and Log have independent searches. File search matches the path,
 cleaner, option, or action. Large searches run on a background thread.
 A new query, sort, or run cancels the previous search and discards late
 results. *Errors only* affects only the Log. File search and row selection
-never limit the scope of the main Clean action. The file context menu can
-shred selected paths with a separate review.
+never limit the scope of the main Clean action. *Shred selected files…*
+always opens a separate review, even in expert mode. It requires a
+current, complete preview of ordinary files marked for deletion. The
+shortcut is unavailable for folders, protected options, skipped files,
+and operations that change only part of a file.
 
 Files labels partial results after an abort, error, or failure. If Clean
 would run the same options after an incomplete preview, the normal
