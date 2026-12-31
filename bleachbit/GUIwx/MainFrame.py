@@ -397,10 +397,10 @@ class _CleanerTreeModel(dv.PyDataViewModel):
                         'count': count, 'total': total}
         return obj.display
 
-    def _allow_enable(self, node):
+    def _allow_enable(self, node, *, group=False):
         if self.confirm_enable is None:
             return True
-        return self.confirm_enable(node.cleaner_id, node.option_id)
+        return self.confirm_enable(node.cleaner_id, node.option_id, group=group)
 
     def SetValue(self, value, item, col):  # noqa: N802
         if col != 0:
@@ -422,7 +422,7 @@ class _CleanerTreeModel(dv.PyDataViewModel):
                     continue
                 # Options blocked by expert mode, or waiting for the
                 # user to confirm a warning, stay unchecked, as in GTK.
-                if new and not self._allow_enable(o):
+                if new and not self._allow_enable(o, group=True):
                     continue
                 options.set_tree(o.cleaner_id, o.option_id, new)
                 self.ValueChanged(self.ObjectToItem(o), 0)
@@ -534,6 +534,7 @@ class MainFrame(wx.Frame):
         self._pending_warnings = []
         self._confirming_warnings = False
         self._review_notice = None
+        self._protection_notice = None
         # Startup notices about expert mode are logged after the first
         # load only, like the GTK startup messages.
         self._startup_notices_done = False
@@ -857,7 +858,10 @@ class MainFrame(wx.Frame):
         enabled = (not busy and self._loader_thread is None
                    and bool(self._selection))
         self.btn_preview.Enable(enabled)
-        self.btn_clean.Enable(enabled)
+        # Checks saved in expert mode can still be previewed after the
+        # user turns it off. Clean must have something it can act on.
+        self.btn_clean.Enable(
+            enabled and bool(self._split_for_expert_mode(self._selection)[0]))
 
     def _show_selection_actions(self, busy, page):
         self.btn_quick.Show(not busy and page != FILES)
@@ -1282,7 +1286,8 @@ class MainFrame(wx.Frame):
             for oid in ids:
                 warning = cleaner.get_warning(oid)
                 if warning and not options.get('expert_mode'):
-                    warning = REQUIRES_EXPERT_MODE
+                    warning = _('Preview only. Clean skips this option '
+                                'while expert mode is off.')
                 if not warning and oid == 'cookies':
                     warning = _(
                         'Removing cookies may sign you out of websites.')
@@ -1464,6 +1469,7 @@ class MainFrame(wx.Frame):
         query = self.tree_search.GetValue().strip().lower()
         if query == self._tree_filter_text:
             return
+        self._dismiss_protection_notice()
         if not self._tree_filter_text:
             self._expanded_before_search = {
                 cn.cleaner_id for cn in self._tree_model.cleaner_nodes()
@@ -1519,6 +1525,7 @@ class MainFrame(wx.Frame):
         When checking, an optional predicate limits the new selection.
         The usual warning and expert restrictions still apply.
         """
+        self._dismiss_protection_notice()
         self._pending_warnings.clear()
         touched = set()
         for cn in self._tree_model.cleaner_nodes():
@@ -1608,9 +1615,12 @@ class MainFrame(wx.Frame):
                 wx.ID_ANY, _('Clean only %s') % label)
             mi_filter_files = menu.Append(
                 wx.ID_ANY, _('Search files for %s') % oname)
+            mi_filter_files.Enable(bool(self._rows))
             if self._loader_thread is not None:
                 # See _start_worker: cleaners cannot run while loading.
                 mi_preview_one.Enable(False)
+                mi_clean_one.Enable(False)
+            elif not self._split_for_expert_mode({cid: [oid]})[0]:
                 mi_clean_one.Enable(False)
             menu.Bind(
                 wx.EVT_MENU,
@@ -1780,12 +1790,24 @@ class MainFrame(wx.Frame):
             return True
         if not operations:
             return delete_confirmation_dialog(self, mention_preview)
+        operations, skipped = self._split_for_expert_mode(operations)
+        if not operations:
+            self.show_infobar(REQUIRES_EXPERT_MODE, wx.ICON_WARNING)
+            return False
         names = self._operation_names(operations)
         single = sum(map(len, operations.values())) == 1
         scope = names[0] if single else self._selection_text(operations)
+        consequences = self._consequence_text(
+            operations, include_names=not single)
+        if skipped:
+            scope += '\n' + _('Clean will skip protected options because '
+                              'expert mode is off.')
+            skipped_names = '\n'.join(self._operation_names(skipped))
+            consequences = '\n\n'.join(filter(None, (
+                consequences, _('Skipped options') + '\n' + skipped_names)))
         if self.notebook.GetSelection() == FILES:
-            scope += '\n' + _('Clean applies to all checked options. '
-                              'File searches and selected rows do not limit it.')
+            scope += '\n' + _('File searches and selected rows '
+                              'do not limit Clean.')
         if self._outcome and not self._current_really_delete and not mention_preview:
             scope += '\n' + _('The last preview does not match this request. '
                               'Preview again to check what will change.')
@@ -1796,7 +1818,7 @@ class MainFrame(wx.Frame):
         return delete_confirmation_dialog(
             self, mention_preview, scope=scope,
             selection='' if single else '\n'.join(names),
-            consequences=self._consequence_text(operations, include_names=not single))
+            consequences=consequences)
 
     def _on_abort(self, _evt):
         if self._worker_thread is not None:
@@ -1861,11 +1883,18 @@ class MainFrame(wx.Frame):
         """Show a non-blocking notice, like the GTK info bar."""
         self.infobar.show_notice(message, flags)
 
+    def _dismiss_protection_notice(self):
+        """Clear only our own message, leaving other warnings visible."""
+        if (self._protection_notice and self.infobar.IsShown()
+                and self.infobar.get_message() == self._protection_notice):
+            self.infobar.Dismiss()
+        self._protection_notice = None
+
     @staticmethod
     def _warning_key(cleaner_id, option_id):
         return 'cleaner:' + cleaner_id + ':' + option_id
 
-    def _allow_enable(self, cleaner_id, option_id):
+    def _allow_enable(self, cleaner_id, option_id, *, group=False):
         """Decide whether an option may be checked in the tree.
 
         Mirrors ``GuiTreeModels.TreeDisplayModel.set_cleaner``: without
@@ -1889,10 +1918,16 @@ class MainFrame(wx.Frame):
         if not warning:
             return True
         if not options.get('expert_mode'):
-            self.show_infobar(
-                # TRANSLATORS: Warning shown in the infobar.
-                _("This option is protected. To bypass protection, enable expert mode."),
-                wx.ICON_WARNING)
+            if group:
+                # The notice bar announces identical messages just once.
+                self._protection_notice = _(
+                    'Protected options in %s stayed unchecked because '
+                    'expert mode is off.') % (cleaner.get_name() or cleaner_id)
+            else:
+                name = self._operation_names({cleaner_id: [option_id]})[0]
+                self._protection_notice = _(
+                    '%s was left unchecked because it requires expert mode.') % name
+            self.show_infobar(self._protection_notice, wx.ICON_WARNING)
             return False
         if options.get_warning_preference(
                 self._warning_key(cleaner_id, option_id)):
@@ -2088,6 +2123,7 @@ class MainFrame(wx.Frame):
                 self.show_infobar(str(exc), wx.ICON_ERROR)
             return
         # A refused operation must leave the previous details intact.
+        self._dismiss_protection_notice()
         self._reset_run()
         self.gauge.SetValue(0)
         self.status.SetLabel('')
@@ -2108,26 +2144,29 @@ class MainFrame(wx.Frame):
         self._update_file_count()
         self._worker_thread.start()
 
-    def _filter_operations_for_expert_mode(self, operations):
-        """Drop options with warnings when expert mode is off.
-
-        Mirrors ``GuiWindow.GUI._filter_operations_for_expert_mode``:
-        each dropped option is logged as an error.  Preview is always
-        allowed, so callers use this only when deleting.
-        """
+    @staticmethod
+    def _split_for_expert_mode(operations):
+        """Apply the same rules to the buttons, confirmation and worker."""
         if options.get('expert_mode'):
-            return operations
+            return operations, {}
         filtered = {}
+        skipped = {}
         for cleaner_id, option_ids in operations.items():
             cleaner = backends.get(cleaner_id)
             if option_ids is None or cleaner is None:
                 filtered[cleaner_id] = option_ids
                 continue
-            safe_options = []
             for option_id in option_ids:
-                if not cleaner.get_warning(option_id):
-                    safe_options.append(option_id)
-                    continue
+                group = skipped if cleaner.get_warning(option_id) else filtered
+                group.setdefault(cleaner_id, []).append(option_id)
+        return filtered, skipped
+
+    def _filter_operations_for_expert_mode(self, operations):
+        """Drop protected options from Clean and log each one as in GTK."""
+        filtered, skipped = self._split_for_expert_mode(operations)
+        for cleaner_id, option_ids in skipped.items():
+            cleaner = backends[cleaner_id]
+            for option_id in option_ids:
                 self.append_text(
                     # TRANSLATORS: Error message shown when a cleaner option
                     # cannot be used because expert mode is disabled.
@@ -2136,8 +2175,6 @@ class MainFrame(wx.Frame):
                         'cleaner': cleaner.get_name(),
                         'option': self._option_name(cleaner_id, option_id)}
                     + '\n', 'error')
-            if safe_options:
-                filtered[cleaner_id] = safe_options
         return filtered
 
     @staticmethod
@@ -2809,6 +2846,7 @@ class MainFrame(wx.Frame):
         if self._worker_thread is not None:
             self.show_infobar(_('An operation is already running.'))
             return
+        self._dismiss_protection_notice()
         self._pending_warnings.clear()
         self._refresh_overview()
         dlg = PreferencesDialog(

@@ -1315,7 +1315,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 # because registration clears the shared backend registry.
                 frame._start_worker(True, {'_gui': ['files']})
                 worker.assert_not_called()
-            with mock.patch.object(
+            with mock.patch.object(frame, '_rows', [object()]), mock.patch.object(
                     frame.tree, 'PopupMenu', side_effect=popup_menu):
                 frame._show_tree_context_menu(
                     frame._tree_model.ObjectToItem(option))
@@ -1338,8 +1338,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
             frame._worker_thread = None
             for btn, enabled in saved_buttons:
                 btn.Enable(enabled)
-        # "Preview only" and "Clean only" are disabled; "Search files"
-        # is not.
+        # The previous results remain searchable during a reload.
         self.assertEqual([False, False, True], items[:3])
         # After loading, the option can be checked again.
         self.assertTrue(frame._allow_enable(BROWSER1_ID, 'cookies'))
@@ -2471,9 +2470,13 @@ class GUIwxTestCase(common.BleachbitTestCase):
             # Checking a protected option is refused.
             self.assertFalse(frame._allow_enable(BROWSER1_ID, 'cache'))
             self.assertEqual(
-                module._('This option is protected. To bypass protection, '
-                         'enable expert mode.'),
+                module._('%s was left unchecked because it requires '
+                         'expert mode.') % 'Fauxfox - Cache',
                 frame.infobar.get_message())
+            with mock.patch.object(frame.infobar, 'Dismiss') as dismiss:
+                frame.tree_search.SetValue('Cache')
+                dismiss.assert_called_once()
+                frame.tree_search.SetValue('')
             self.assertTrue(frame._allow_enable(BROWSER1_ID, 'cookies'))
             # Cleaning drops it and logs why; preview keeps it.
             ops = {BROWSER1_ID: ['cache', 'cookies']}
@@ -2636,8 +2639,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 mock.patch.object(frame, '_start_worker') as start:
             frame._on_clean(None)
             self.assertTrue(ask.call_args.args[1])
-            self.assertIn(module._('Clean applies to all checked options. '
-                                   'File searches and selected rows do not limit it.'),
+            self.assertIn(module._('File searches and selected rows do not limit Clean.'),
                           ask.call_args.kwargs['scope'])
             frame._stale = 'Keep list changed'
             frame._on_clean(None)
@@ -2719,6 +2721,56 @@ class GUIwxTestCase(common.BleachbitTestCase):
             options.set('expert_mode', saved_expert)
             for oid, value in saved_tree.items():
                 options.set_tree(BROWSER1_ID, oid, value)
+
+    def test_saved_expert_checks_are_preview_only(self):
+        """Show the actual cleanup scope after turning expert mode off."""
+        from bleachbit.Cleaner import backends
+        frame = self.frame
+        module = self.MainFrameModule
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(options.set, 'expert_mode', options.get('expert_mode'))
+        cleaner = self._register_fake_cleaner()
+        options.set('expert_mode', False)
+        options.set_tree(BROWSER1_ID, 'cache', True)
+        self.addCleanup(options.set_tree, BROWSER1_ID, 'cache', False)
+        self.addCleanup(options.set_tree, BROWSER1_ID, 'cookies', False)
+        actions = []
+
+        def popup_menu(menu, *_args):
+            actions.extend(item.IsEnabled()
+                           for item in menu.GetMenuItems()[:3])
+            return True
+
+        with mock.patch.dict(backends, {BROWSER1_ID: cleaner}, clear=True), \
+                mock.patch.object(frame, '_outcome', None), \
+                mock.patch.object(frame, '_rows', []), \
+                mock.patch.object(frame.tree, 'PopupMenu', side_effect=popup_menu), \
+                mock.patch.object(module, 'delete_confirmation_dialog',
+                                  return_value=False) as ask, \
+                mock.patch.object(frame, '_start_worker') as start:
+            frame._populate_tree()
+            self.assertTrue(frame.btn_preview.IsEnabled())
+            self.assertFalse(frame.btn_clean.IsEnabled())
+            self.assertIn(module._('Preview only. Clean skips this option '
+                                   'while expert mode is off.'),
+                          frame.overview.readable_text())
+            node = frame._tree_model.option_node(BROWSER1_ID, 'cache')
+            frame._show_tree_context_menu(frame._tree_model.ObjectToItem(node))
+            self.assertEqual([True, False, False], actions)
+            frame._on_clean(None)
+            ask.assert_not_called()
+            frame._tree_model.set_option_checked(BROWSER1_ID, 'cookies', True)
+            self.assertTrue(frame.btn_clean.IsEnabled())
+            frame._on_clean(None)
+            ask.assert_called_once()
+            scope = ask.call_args.kwargs['scope']
+            self.assertIn('Fauxfox - Cookies', scope)
+            self.assertNotIn('Cache', scope)
+            self.assertIn(module._('Clean will skip protected options because '
+                                   'expert mode is off.'), scope)
+            self.assertIn(module._('Skipped options') + '\nFauxfox - Cache',
+                          ask.call_args.kwargs['consequences'])
+            start.assert_not_called()
 
     def test_worker_receives_only_allowed_options(self):
         """A mixed selection must not pass protected options to the worker."""

@@ -283,8 +283,10 @@ Cancel within reach. Short warnings stay visible.
 
 - Turning on *Expert mode* in Preferences still asks for confirmation.
 - Options with a cleaner warning are marked *Expert only*. Without
-  expert mode, checking them is refused with a notice. Clean skips them
-  and logs why. Preview remains available.
+  expert mode, checking them is refused with a notice. Saved checks
+  remain available for Preview. Clean is disabled if all checks are
+  protected. With a mix of options the confirmation lists protected
+  checks separately, and Clean skips them and logs why.
 - In expert mode, the option stays unchecked during inline review.
   **Ctrl+I** focuses *Leave unchecked*. Only *Enable anyway* checks the
   option. *Skip remaining* dismisses the rest of a group. *Remember my
