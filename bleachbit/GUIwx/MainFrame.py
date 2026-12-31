@@ -292,7 +292,7 @@ class _CleanerTreeModel(dv.PyDataViewModel):
         return any(self._filter in o.label.lower()
                    for o in self._options.get(cn.cleaner_id, ()))
 
-    def _visible_cleaners(self):
+    def visible_cleaners(self):
         if not self._filter:
             return self._cleaners
         return [c for c in self._cleaners if self._cleaner_matches(c)]
@@ -361,7 +361,7 @@ class _CleanerTreeModel(dv.PyDataViewModel):
 
     def GetChildren(self, parent, children):  # noqa: N802
         if not parent:
-            kids = self._visible_cleaners()
+            kids = self.visible_cleaners()
         else:
             obj = self.ItemToObject(parent)
             if isinstance(obj, _CleanerNode):
@@ -522,6 +522,7 @@ class MainFrame(wx.Frame):
         self._current_really_delete = False
         # Current tree filter query (case-insensitive substring match).
         self._tree_filter_text = ''
+        self._expanded_before_search = set()
         # Warning options waiting for the user to confirm them, as
         # (cleaner_id, option_id, warning) tuples; see _allow_enable.
         self._pending_warnings = []
@@ -601,6 +602,10 @@ class MainFrame(wx.Frame):
         search_row.Add(self.chk_expand, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT,
                        self.FromDIP(8))
         tree_sizer.Add(search_row, 0, wx.EXPAND | wx.BOTTOM, self.FromDIP(6))
+        self.no_matches = wx.StaticText(
+            tree_panel, label=_('No matching options.'))
+        self.no_matches.Hide()
+        tree_sizer.Add(self.no_matches, 0, wx.BOTTOM, self.FromDIP(6))
         # ``wx.dataview.DataViewCtrl`` driven by a custom
         # :class:`_CleanerTreeModel`.  Unlike ``CustomTreeCtrl`` (which
         # is owner-drawn and invisible to MSAA/UIA), DataViewCtrl maps
@@ -642,6 +647,7 @@ class MainFrame(wx.Frame):
         self.tree.SetExpanderColumn(col_text)
         self.tree.Bind(
             dv.EVT_DATAVIEW_SELECTION_CHANGED, self._on_tree_selection)
+        self.tree.Bind(dv.EVT_DATAVIEW_ITEM_COLLAPSED, self._on_tree_collapse)
         self.tree.Bind(
             dv.EVT_DATAVIEW_ITEM_CONTEXT_MENU,
             self._on_tree_context_menu)
@@ -765,9 +771,10 @@ class MainFrame(wx.Frame):
     def _build_actions(self, panel, outer):
         self._actions = wx.BoxSizer(wx.HORIZONTAL)
         self.btn_quick = wx.Button(panel, label=_('Quick select'))
+        self.btn_quick.Disable()
         set_tooltip(self.btn_quick, _(
-            'Select caches, temporary files, and database vacuuming. '
-            'Only options matching the current search are changed.'))
+            'Replace visible checks with caches, temporary files, and '
+            'database vacuuming. Hidden checks stay unchanged.'))
         self.btn_deselect_all = wx.Button(panel, label=_('Deselect All'))
         self.btn_back = wx.Button(panel, label=_('Back to overview'))
         self.btn_back.Bind(wx.EVT_BUTTON, self._focus_overview)
@@ -814,10 +821,14 @@ class MainFrame(wx.Frame):
         self._show_selection_actions(busy, self.notebook.GetSelection())
         self._action_gap.Show(not busy)
         self.btn_abort.Enable(busy)
-        self.btn_clean.Enable(not busy and self._loader_thread is None
-                              and bool(self._selection))
-        self.btn_preview.Enable(not busy and self._loader_thread is None)
+        self._enable_run_buttons(busy)
         self.btn_abort.GetParent().Layout()
+
+    def _enable_run_buttons(self, busy):
+        enabled = (not busy and self._loader_thread is None
+                   and bool(self._selection))
+        self.btn_preview.Enable(enabled)
+        self.btn_clean.Enable(enabled)
 
     def _show_selection_actions(self, busy, page):
         self.btn_quick.Show(not busy and page != FILES)
@@ -920,6 +931,7 @@ class MainFrame(wx.Frame):
         self.SetStatusText(message)
         self.gauge.Pulse()
         # Disable action buttons until registration finishes.
+        self.btn_quick.Disable()
         self.btn_preview.Disable()
         self.btn_clean.Disable()
         self._loader_thread = LoaderThread(
@@ -937,7 +949,6 @@ class MainFrame(wx.Frame):
         self.gauge.SetValue(0)
         self._hidden_cleaners = set(hidden or ())
         self._populate_tree()
-        self.btn_preview.Enable()
         n_visible = len(backends) - len(self._hidden_cleaners)
         if self._hidden_cleaners:
             self.SetStatusText(
@@ -1105,6 +1116,7 @@ class MainFrame(wx.Frame):
         self._focused = None
         self._pending_warnings.clear()
         self._tree_model.set_data(entries)
+        self._refresh_tree_controls()
         self._selection_changed()
 
     # ------------------------------------------------------------------
@@ -1249,8 +1261,7 @@ class MainFrame(wx.Frame):
                 entry for entry in self._pending_warnings
                 if entry[0] != unchecked_cleaner]
         self._selection = self._collect_operations()
-        self.btn_clean.Enable(bool(self._selection) and self._loader_thread is None
-                              and self._worker_thread is None)
+        self._enable_run_buttons(self._worker_thread is not None)
         if self._loader_thread is None:
             self._consequences = self._consequence_text(self._selection)
         if self._run_is_selection and self._selection != self._run_scope:
@@ -1386,27 +1397,52 @@ class MainFrame(wx.Frame):
     # ------------------------------------------------------------------
     def _on_toggle_expand(self, _evt):
         expand = self.chk_expand.IsChecked()
-        for cn in self._tree_model.cleaner_nodes():
+        for cn in self._tree_model.visible_cleaners():
             item = self._tree_model.ObjectToItem(cn)
             if expand:
                 self.tree.Expand(item)
             else:
                 self.tree.Collapse(item)
 
+    def _on_tree_collapse(self, evt):
+        self.chk_expand.SetValue(False)
+        evt.Skip()
+
     # ------------------------------------------------------------------
     # Tree filter / bulk-selection helpers
     # ------------------------------------------------------------------
     def _on_tree_filter_changed(self, _evt):
-        self._tree_filter_text = (
-            self.tree_search.GetValue().strip().lower())
+        query = self.tree_search.GetValue().strip().lower()
+        if query == self._tree_filter_text:
+            return
+        if not self._tree_filter_text:
+            self._expanded_before_search = {
+                cn.cleaner_id for cn in self._tree_model.cleaner_nodes()
+                if self.tree.IsExpanded(self._tree_model.ObjectToItem(cn))}
+        self._tree_filter_text = query
         self._focused = None
-        self._tree_model.set_filter(self._tree_filter_text)
+        self._tree_model.set_filter(query)
+        self._refresh_tree_controls()
         self._refresh_overview()
-        # When filtering, expand all visible cleaners so matching
-        # options are immediately readable by a screen reader.
-        if self._tree_filter_text:
-            for cn in self._tree_model.cleaner_nodes():
+
+    def _refresh_tree_controls(self):
+        """Expand search results and restore the previous groups on clear."""
+        visible = self._tree_model.visible_cleaners()
+        self.no_matches.Show(bool(self._tree_filter_text) and not visible)
+        self._tree_panel.Layout()
+        self.chk_expand.Enable(bool(visible))
+        expand_all = bool(visible)
+        for cn in visible:
+            if self._tree_filter_text or cn.cleaner_id in self._expanded_before_search:
                 self.tree.Expand(self._tree_model.ObjectToItem(cn))
+            else:
+                expand_all = False
+        self.chk_expand.SetValue(expand_all)
+        if not self._tree_filter_text:
+            self._expanded_before_search.clear()
+        self.btn_quick.Enable(self._loader_thread is None and any(
+            self._quick_option(o.cleaner_id, o.option_id)
+            for cn in visible for o in self._tree_model.visible_options(cn.cleaner_id)))
 
     def _on_tree_char_hook(self, evt):
         """Let Tab and Shift+Tab move focus out of the cleaner tree.
@@ -1447,25 +1483,28 @@ class MainFrame(wx.Frame):
 
         self._selection_changed()
 
+    @staticmethod
+    def _quick_option(cid, oid):
+        cleaner = backends.get(cid)
+        return (oid.lower() in _QUICK_OPTION_IDS
+                and cleaner is not None and not cleaner.get_warning(oid))
+
     def _on_quick_select(self, _evt):
         """Select known option types without inferring safety from labels."""
         if self._loader_thread is not None:
             self.show_infobar(_('Loading native cleaners\u2026'))
             return
 
-        def include(cid, oid):
-            cleaner = backends.get(cid)
-            return (oid.lower() in _QUICK_OPTION_IDS
-                    and cleaner is not None and not cleaner.get_warning(oid))
-
-        self._set_all_checked(True, predicate=include)
+        if not self.btn_quick.IsEnabled():
+            return
+        self._set_all_checked(True, predicate=self._quick_option)
         self.SetStatusText(_('Review the checked options before cleaning.'))
 
     def _on_deselect_all(self, _evt):
         if self._worker_thread is None and not self._current_really_delete:
             self._reset_run()
         self._set_all_checked(False)
-        self.SetStatusText(_('Unchecked all options.'))
+        self.SetStatusText('')
 
     def _on_tree_key_context_menu(self, evt):
         """Open the tree menu for Shift+F10 and the Menu key.
@@ -1571,6 +1610,7 @@ class MainFrame(wx.Frame):
         menu.Bind(wx.EVT_MENU, self._on_deselect_all, mi_deselect)
         mi_quick = menu.Append(
             wx.ID_ANY, _('Quick select (caches, temporary files, vacuum)'))
+        mi_quick.Enable(self.btn_quick.IsEnabled())
         menu.Bind(wx.EVT_MENU, self._on_quick_select, mi_quick)
         try:
             self.tree.PopupMenu(menu, pos)
@@ -2170,7 +2210,10 @@ class MainFrame(wx.Frame):
         had_focus = self.btn_abort.HasFocus()
         self._set_busy(False)
         if had_focus:
-            self.btn_preview.SetFocus()
+            if self.btn_preview.IsEnabled():
+                self.btn_preview.SetFocus()
+            else:
+                self._focus_tree_search(None)
         self._refresh_overview()
         self._update_file_count()
 

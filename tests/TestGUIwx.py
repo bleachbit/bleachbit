@@ -952,7 +952,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.app.ProcessPendingEvents()
         self.assertIsNone(frame._worker_thread)
         self.assertEqual('test failure', frame.status.GetLabel())
-        self.assertTrue(frame.btn_preview.IsEnabled())
+        self.assertEqual(bool(frame._selection), frame.btn_preview.IsEnabled())
         self.assertEqual(bool(frame._selection), frame.btn_clean.IsEnabled())
         self.assertFalse(frame.btn_abort.IsEnabled())
 
@@ -1523,7 +1523,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
             frame.tree_search.SetValue('Fauxfox')
             frame._on_quick_select(None)
             self.assertEqual('Fauxfox', frame.tree_search.GetValue())
-            self.assertEqual({BROWSER1_ID: ['cache', 'vacuum']}, frame._selection)
+            self.assertEqual(
+                {BROWSER1_ID: ['cache', 'vacuum']}, frame._selection)
             frame._on_deselect_all(None)
             frame._tree_model.set_option_checked(BROWSER1_ID, 'cookies', True)
             frame.tree_search.SetValue('Cache')
@@ -1532,6 +1533,36 @@ class GUIwxTestCase(common.BleachbitTestCase):
                               BROWSER2_ID: ['cache']}, frame._selection)
             frame._on_deselect_all(None)
             self.assertEqual({}, frame._selection)
+
+    def test_search_without_quick_options(self):
+        """An empty or cookie-only search must not silently uncheck cookies."""
+        from bleachbit.Cleaner import Cleaner, backends
+        frame = self.frame
+        browser = Cleaner(BROWSER1_ID, 'Fauxfox')
+        browser.add_option('cache', 'Cache', 'Temporary files')
+        browser.add_option('cookies', 'Cookies', 'Website data')
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(frame.tree_search.SetValue, '')
+        with mock.patch.dict(backends, {BROWSER1_ID: browser}, clear=True):
+            frame._populate_tree()
+            frame._on_deselect_all(None)
+            self.assertFalse(frame.btn_preview.IsEnabled())
+            frame.tree_search.SetValue('Cookies')
+            self.assertTrue(frame.chk_expand.IsChecked())
+            self.assertFalse(frame.btn_quick.IsEnabled())
+            frame._tree_model.set_option_checked(BROWSER1_ID, 'cookies', True)
+            self.assertTrue(frame.btn_preview.IsEnabled())
+            frame._on_quick_select(None)
+            self.assertEqual({BROWSER1_ID: ['cookies']}, frame._selection)
+            frame.tree_search.SetValue('unknown')
+            self.assertTrue(frame.no_matches.IsShown())
+            self.assertFalse(frame.chk_expand.IsEnabled())
+            self.assertFalse(frame.btn_quick.IsEnabled())
+            frame.tree_search.SetValue('')
+            self.assertFalse(frame.no_matches.IsShown())
+            self.assertFalse(frame.chk_expand.IsChecked())
+            self.assertTrue(frame.btn_quick.IsEnabled())
+            self.assertEqual({BROWSER1_ID: ['cookies']}, frame._selection)
 
     def test_quick_select_preserves_selection_during_cleaner_reload(self):
         """Quick select keeps the existing checks while enabling is blocked."""

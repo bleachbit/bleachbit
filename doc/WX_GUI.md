@@ -101,7 +101,8 @@ leave all checkboxes unchanged. *Quick select* replaces the checks
 matching the current search using known option IDs for caches, temporary
 files, and vacuuming. Hidden checks stay as they were. With no search,
 it replaces the selection across all cleaners. It excludes protected
-options. Some cleaners use the same ID for conversations and diagnostic
+options and is disabled if there are no matching quick choices.
+Some cleaners use the same ID for conversations and diagnostic
 logs, so users select logs manually. Review the selection before cleaning.
 
 A cleaner's checkbox applies only to options visible under that cleaner.
@@ -110,7 +111,9 @@ A partially checked group shows its selection count in the native row
 text. The context menu can still select every option in a cleaner.
 Preview and Clean include previously checked options hidden by a search.
 *Deselect All* clears all checks, including hidden ones, and discards the
-previous preview. Clean is disabled when nothing is checked.
+previous preview. Preview and Clean are disabled when nothing is checked.
+Searching expands the matching cleaners. Clearing the search restores
+the groups that were expanded before the search.
 
 - **Overview** explains the highlighted cleaner or option and shows the
   worker's totals after a run. The tree shows per-cleaner and per-option
