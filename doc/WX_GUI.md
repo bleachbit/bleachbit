@@ -224,10 +224,11 @@ confirmation explains that more files may be affected.
   Opening and closing Preferences without edits preserves the estimate.
 - Notices appear in a `NoticeBar` at the top of the dialog, the
   counterpart of the GTK info bar.
-- `MainFrame._show_preferences(page)` opens the dialog at a page.  The
-  tree's context menu adds *Manage cookies to keep…* for options
-  that clean cookies and *Manage custom paths…* for
-  *System → Custom*, as in GTK.
+- Highlight or check a supported Cookies option to see *Manage cookies
+  to keep…* in Overview. *System → Custom* offers *Manage custom paths…*.
+  Both shortcuts also appear in the tree's context menu. An empty
+  Custom list alone cannot start Clean. When Custom is included, the
+  confirmation lists the configured paths and warns about folder contents.
 - *Hide irrelevant cleaners* (`auto_hide`) controls whether
   `LoaderThread` hides cleaners whose `auto_hide()` reports nothing to
   clean.  As in GTK, a cleaner with a checked option is never hidden;

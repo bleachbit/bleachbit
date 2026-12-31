@@ -20,7 +20,8 @@ class Overview(wx.ScrolledWindow):
     Ctrl+I focuses this page and exposes the same information as text.
     """
 
-    def __init__(self, parent, on_find, on_files, on_errors, on_answer, on_wipe):
+    def __init__(self, parent, on_find, on_files, on_errors, on_answer,
+                 on_wipe, on_settings):
         super().__init__(parent, style=wx.VSCROLL | wx.TAB_TRAVERSAL)
         self.SetScrollRate(0, self.FromDIP(10))
         self._margin = self.FromDIP(18)
@@ -75,6 +76,11 @@ class Overview(wx.ScrolledWindow):
                        self.FromDIP(12))
         self.name = self._label(bold=True, scale=1.2)
         self.description = self._label()
+        self.settings = {
+            'custom': self._choice(
+                _('Manage custom paths\u2026'), 'custom', on_settings),
+            'cookies': self._choice(
+                _('Manage cookies to keep\u2026'), 'cookies', on_settings)}
         self.caution = self._label(bold=True)
         self.consequences = self._label()
         self.checked_title = self._label(bold=True)
@@ -98,9 +104,9 @@ class Overview(wx.ScrolledWindow):
         self._body.Add(label, 0, wx.EXPAND | wx.BOTTOM, self.FromDIP(9))
         return label
 
-    def _choice(self, text, option_id, on_find):
+    def _choice(self, text, key, handler):
         button = wx.Button(self, label=text)
-        button.Bind(wx.EVT_BUTTON, lambda _evt: on_find(option_id))
+        button.Bind(wx.EVT_BUTTON, lambda _evt: handler(key))
         self._body.Add(button, 0, wx.TOP | wx.BOTTOM, self.FromDIP(8))
         return button
 

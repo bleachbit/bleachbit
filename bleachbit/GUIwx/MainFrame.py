@@ -517,6 +517,7 @@ class MainFrame(wx.Frame):
         self._file_search = None
         self._selection = {}
         self._checked_names = ''
+        self._checked_pages = set()
         self._pending_selection_status = None
         self._consequences = ''
         self._focused = None
@@ -681,7 +682,8 @@ class MainFrame(wx.Frame):
         self.notebook = wx.Notebook(right)
         self.overview = Overview(self.notebook, self._find_options,
                                  self._show_files, self._show_errors,
-                                 self._answer_warning, self._answer_wipe_offer)
+                                 self._answer_warning, self._answer_wipe_offer,
+                                 self._show_preferences)
         self.notebook.AddPage(self.overview, _('Overview'))
 
         # Results tab ---------------------------------------------------
@@ -863,8 +865,13 @@ class MainFrame(wx.Frame):
         self.btn_preview.Enable(enabled)
         # Checks saved in expert mode can still be previewed after the
         # user turns it off. Clean must have something it can act on.
-        self.btn_clean.Enable(
-            enabled and bool(self._split_for_expert_mode(self._selection)[0]))
+        self.btn_clean.Enable(enabled and self._can_clean(self._selection))
+
+    def _can_clean(self, operations):
+        allowed, _skipped = self._split_for_expert_mode(operations)
+        if allowed == {'system': ['custom']}:
+            return bool(options.get_custom_paths())
+        return bool(allowed)
 
     def _show_selection_actions(self, busy, page):
         self.btn_quick.Show(not busy and page != FILES)
@@ -1310,6 +1317,26 @@ class MainFrame(wx.Frame):
             + '\n' + message
             for (option, message), cleaners in groups.items())
 
+    @staticmethod
+    def _settings_page(cid, oid):
+        """Return the preferences page relevant to a cleaner option."""
+        if (cid, oid) == ('system', 'custom'):
+            return 'custom'
+        cleaner = backends.get(cid)
+        if cleaner and cleaner.has_action_key(oid, 'cookie'):
+            return 'cookies'
+        return None
+
+    @staticmethod
+    def _custom_summary(paths):
+        if not paths:
+            return _('The custom list is empty. Add files or folders '
+                     'in Preferences → Custom.')
+        text = _('Custom paths: %d') % len(paths)
+        if any(kind == 'folder' for kind, _path in paths):
+            text += ' ' + _('Cleaning includes folder contents.')
+        return text
+
     def _selection_changed(self, unchecked_cleaner=None):
         if unchecked_cleaner:
             self._pending_warnings = [
@@ -1320,7 +1347,14 @@ class MainFrame(wx.Frame):
         if self._loader_thread is None:
             self._checked_names = '\n'.join(
                 self._operation_names(self._selection))
+            self._checked_pages = {
+                self._settings_page(cid, oid)
+                for cid, ids in self._selection.items() for oid in ids}
             self._consequences = self._consequence_text(self._selection)
+            if 'custom' in self._checked_pages:
+                custom = self._custom_summary(options.get_custom_paths())
+                self._consequences = '\n\n'.join(
+                    filter(None, (custom, self._consequences)))
         if self._run_is_selection and self._selection != self._run_scope:
             self._invalidate_preview(
                 _('The selection changed. Preview again.'))
@@ -1362,6 +1396,15 @@ class MainFrame(wx.Frame):
         self.overview.show_wipe_offer(
             bool(self._wipe_paths) and not self._pending_warnings
             and self._worker_thread is None and self._loader_thread is None)
+        pages = set()
+        if (not self._pending_warnings and self._worker_thread is None
+                and self._loader_thread is None):
+            pages.update(self._checked_pages)
+            if isinstance(self._focused, _OptionNode):
+                pages.add(self._settings_page(
+                    self._focused.cleaner_id, self._focused.option_id))
+        for page, button in self.overview.settings.items():
+            button.Show(page in pages)
         name, description = self._description()
         context = _('Cleaner')
         if isinstance(self._focused, _OptionNode):
@@ -1642,7 +1685,7 @@ class MainFrame(wx.Frame):
                 # See _start_worker: cleaners cannot run while loading.
                 mi_preview_one.Enable(False)
                 mi_clean_one.Enable(False)
-            elif not self._split_for_expert_mode({cid: [oid]})[0]:
+            elif not self._can_clean({cid: [oid]}):
                 mi_clean_one.Enable(False)
             menu.Bind(
                 wx.EVT_MENU,
@@ -1658,27 +1701,13 @@ class MainFrame(wx.Frame):
                 wx.EVT_MENU,
                 lambda _e, text=oname: self._filter_files_by(text),
                 mi_filter_files)
-            # Open the matching preferences page, as in the GTK GUI.
-            if cleaner is not None and cleaner.has_action_key(oid, 'cookie'):
+            page = self._settings_page(cid, oid)
+            if page:
                 menu.AppendSeparator()
-                mi_cookies = menu.Append(
-                    wx.ID_ANY,
-                    # TRANSLATORS: Button in tree view's context menu to open the cookie
-                    # manager.
-                    _("Manage cookies to keep\u2026"))
+                mi_settings = menu.Append(
+                    wx.ID_ANY, self.overview.settings[page].GetLabelText())
                 menu.Bind(wx.EVT_MENU,
-                          lambda _e: self._show_preferences('cookies'),
-                          mi_cookies)
-            if cid == 'system' and oid == 'custom':
-                menu.AppendSeparator()
-                mi_custom = menu.Append(
-                    wx.ID_ANY,
-                    # TRANSLATORS: Context menu item in the tree view that opens the preferences dialog.
-                    # Preserve the ellipsis as literal Unicode (…) or as Unicode escape (\u2026).
-                    _("Manage custom paths\u2026"))
-                menu.Bind(wx.EVT_MENU,
-                          lambda _e: self._show_preferences('custom'),
-                          mi_custom)
+                          lambda _e: self._show_preferences(page), mi_settings)
             menu.AppendSeparator()
         elif isinstance(obj, _CleanerNode):
             filtered = bool(self._tree_filter_text)
@@ -1819,6 +1848,18 @@ class MainFrame(wx.Frame):
         names = self._operation_names(operations)
         single = sum(map(len, operations.values())) == 1
         scope = names[0] if single else self._selection_text(operations)
+        selection = '' if single else '\n'.join(names)
+        if 'custom' in operations.get('system', ()):
+            paths = options.get_custom_paths()
+            if not paths and single:
+                self.show_infobar(self._custom_summary(paths))
+                return False
+            scope += '\n' + self._custom_summary(paths)
+            if paths:
+                locations = '\n'.join(
+                    (_('Folder') if kind == 'folder' else _('File'))
+                    + ' — ' + display_path(path) for kind, path in paths)
+                selection = '\n\n'.join(filter(None, (selection, locations)))
         consequences = self._consequence_text(
             operations, include_names=not single)
         if skipped:
@@ -1838,8 +1879,7 @@ class MainFrame(wx.Frame):
                               'files that were not shown.')
             mention_preview = False
         return delete_confirmation_dialog(
-            self, mention_preview, scope=scope,
-            selection='' if single else '\n'.join(names),
+            self, mention_preview, scope=scope, selection=selection,
             consequences=consequences)
 
     def _on_abort(self, _evt):

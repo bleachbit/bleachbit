@@ -1894,6 +1894,62 @@ class GUIwxTestCase(common.BleachbitTestCase):
             for key, value in saved.items():
                 options.set(key, value)
 
+    def test_manage_checked_options_from_overview(self):
+        """A checkbox click on macOS can leave the tree focus elsewhere."""
+        from bleachbit.Cleaner import Cleaner, backends
+        frame = self.frame
+        module = self.MainFrameModule
+        system = Cleaner('system', 'System')
+        system.add_option('custom', 'Custom', 'Configured paths')
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(options.set_tree, 'system', 'custom',
+                        options.get_tree('system', 'custom'))
+        browser = self._register_fake_cleaner()
+        cleaners = {'system': system, BROWSER1_ID: browser}
+        paths = []
+        settings = frame.overview.settings
+        with mock.patch.dict(backends, cleaners, clear=True), \
+                mock.patch.object(options, 'get_custom_paths', return_value=paths), \
+                mock.patch.object(frame, '_delete_confirmation_required', return_value=True), \
+                mock.patch.object(module, 'delete_confirmation_dialog', return_value=False) as ask, \
+                mock.patch.object(module, 'PreferencesDialog') as prefs, \
+                mock.patch.object(frame, '_start_worker') as start:
+            prefs.return_value.ShowModal.return_value = wx.ID_CANCEL
+            prefs.return_value.refresh_operations = False
+            prefs.return_value.preview_changed = False
+            frame._populate_tree()
+            model = frame._tree_model
+            model.set_option_checked('system', 'custom', True)
+            self.assertTrue(settings['custom'].IsShown())
+            self.assertFalse(settings['cookies'].IsShown())
+            self.assertFalse(frame.btn_clean.IsEnabled())
+            self.assertIn(frame._custom_summary([]),
+                          frame.overview.readable_text())
+            frame._on_clean(None)
+            ask.assert_not_called()
+            paths.extend([('file', os.path.join(self.tempdir, 'file.txt')),
+                          ('folder', os.path.join(self.tempdir, 'folder'))])
+            frame._selection_changed()
+            self.assertTrue(frame.btn_clean.IsEnabled())
+            frame._on_clean(None)
+            ask.assert_called_once()
+            self.assertIn(module._('Cleaning includes folder contents.'),
+                          ask.call_args.kwargs['scope'])
+            for _kind, path in paths:
+                self.assertIn(path, ask.call_args.kwargs['selection'])
+            start.assert_not_called()
+            model.set_option_checked(BROWSER1_ID, 'cookies', True)
+            for key in ('custom', 'cookies'):
+                button = settings[key]
+                self.assertTrue(button.IsShown())
+                event = wx.CommandEvent(wx.EVT_BUTTON.typeId, button.GetId())
+                event.SetEventObject(button)
+                button.GetEventHandler().ProcessEvent(event)
+                prefs.assert_called_with(frame, key, cleaner_load_status=None)
+            frame._on_deselect_all(None)
+            self.assertFalse(
+                any(button.IsShown() for button in settings.values()))
+
     def test_preference_paths_identify_the_selected_target(self):
         """Read the entire path before removing a keep or custom entry."""
         prefs = self.PreferencesModule
