@@ -461,11 +461,14 @@ The wx front-end aims to be usable by blind users via screen readers
   next to the focused row.  Both controls handle the keyboard
   `wx.EVT_CONTEXT_MENU` (the one whose position is
   `wx.DefaultPosition`).
-- Global keyboard shortcuts (see `MainFrame._build_accelerators`):
+- Space toggles the highlighted cleaner or option in the tree.
+- Global keyboard shortcuts (see `MainFrame._build_accelerators`). On
+  macOS use Command for Ctrl and Return for Enter.
   - **F5** — Preview
   - **Ctrl+Enter** — Clean
   - **Esc** — Abort
-  - **Ctrl+F** focuses file search, or log search when reading the Log
+  - **Ctrl+F** selects the search text on the current tab. On Overview
+    it searches cleaners and options.
   - **Ctrl+I** focuses Overview to read the summary and description
   - **Ctrl+L** — focus the tree search
 - Menu shortcuts: **Ctrl+Q** Exit, **Ctrl+,** Preferences,

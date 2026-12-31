@@ -663,6 +663,10 @@ class MainFrame(wx.Frame):
         if wx.Platform == '__WXMSW__':
             self.tree.GetMainWindow().Bind(
                 wx.EVT_CHAR_HOOK, self._on_tree_char_hook)
+        elif wx.Platform == '__WXMAC__':
+            # The native outline view highlights the row, but Space
+            # does not activate its checkbox.
+            self.tree.Bind(wx.EVT_CHAR_HOOK, self._on_tree_space)
         tree_sizer.Add(self.tree, 1, wx.EXPAND)
         tree_panel.SetSizer(tree_sizer)
 
@@ -802,8 +806,9 @@ class MainFrame(wx.Frame):
             _('Preview files in the selected operations '
               '(without deleting any files)') + ' (F5)')
         self.btn_clean = wx.Button(panel, label=_('Clean'))
+        clean_key = 'Command+Return' if wx.Platform == '__WXMAC__' else 'Ctrl+Enter'
         self.btn_clean.SetToolTip(
-            _('Clean files in the selected operations') + ' (Ctrl+Enter)')
+            _('Clean files in the selected operations') + f' ({clean_key})')
         self.btn_abort = wx.Button(panel, label=_('Abort'))
         self.btn_abort.SetToolTip(
             _('Abort the preview or cleaning process') + ' (Esc)')
@@ -1183,13 +1188,13 @@ class MainFrame(wx.Frame):
         if self.notebook.GetSelection() == FILES:
             self.notebook.SetSelection(OVERVIEW)
         self.tree_search.SetFocus()
+        self.tree_search.SelectAll()
 
     def _focus_filter(self, _evt):
-        if self.notebook.GetSelection() == LOG:
-            self.log_filter.SetFocus()
-        else:
-            self.notebook.SetSelection(FILES)
-            self.filter_entry.SetFocus()
+        search = {OVERVIEW: self.tree_search, FILES: self.filter_entry,
+                  LOG: self.log_filter}[self.notebook.GetSelection()]
+        search.SetFocus()
+        search.SelectAll()
 
     def _focus_overview(self, _evt):
         if self.notebook.GetSelection() != OVERVIEW:
@@ -1469,6 +1474,16 @@ class MainFrame(wx.Frame):
         if (evt.GetKeyCode() == wx.WXK_TAB and not evt.HasModifiers()
                 and self.tree.HandleAsNavigationKey(evt)):
             return
+        evt.Skip()
+
+    def _on_tree_space(self, evt):
+        """Use the same selection and warning rules as a checkbox click."""
+        if evt.GetKeyCode() == wx.WXK_SPACE and not evt.GetModifiers():
+            item = self.tree.GetSelection()
+            if item.IsOk():
+                model = self._tree_model
+                model.ChangeValue(not model.GetValue(item, 0), item, 0)
+                return
         evt.Skip()
 
     def _set_all_checked(self, checked, predicate=None):
@@ -1892,8 +1907,9 @@ class MainFrame(wx.Frame):
             self.notebook.SetSelection(OVERVIEW)
             self.tree.SetFocus()
         self.overview.Scroll(0, 0)
+        review_key = 'Command+I' if wx.Platform == '__WXMAC__' else 'Ctrl+I'
         self._review_notice = _(
-            'Review protected options in Overview.') + ' (Ctrl+I)'
+            'Review protected options in Overview.') + f' ({review_key})'
         self.show_infobar(self._review_notice, wx.ICON_WARNING)
 
     def _answer_warning(self, accept):

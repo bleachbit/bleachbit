@@ -605,6 +605,48 @@ class GUIwxTestCase(common.BleachbitTestCase):
             for path in paths:
                 self.assertTrue(os.path.isfile(path))
 
+    def test_find_in_current_page(self):
+        """Find selects the current query without switching pages."""
+        frame = self.frame
+        module = self.MainFrameModule
+        self.addCleanup(frame.notebook.SetSelection,
+                        frame.notebook.GetSelection())
+        for page, search in ((module.OVERVIEW, frame.tree_search),
+                             (module.FILES, frame.filter_entry),
+                             (module.LOG, frame.log_filter)):
+            with self.subTest(page=page), mock.patch.object(search, 'SetFocus') as focus, \
+                    mock.patch.object(search, 'SelectAll') as select:
+                frame.notebook.SetSelection(page)
+                frame._focus_filter(None)
+                self.assertEqual(page, frame.notebook.GetSelection())
+                focus.assert_called_once()
+                select.assert_called_once()
+
+    @unittest.skipUnless(
+        HAVE_WX and wx.Platform == '__WXMAC__', 'requires wxMac')
+    def test_space_toggles_cleaner_tree(self):
+        """Space on macOS toggles the current row through the tree model."""
+        frame = self.frame
+        model = frame._tree_model
+        self.addCleanup(frame._populate_tree)
+        model.set_data([(BROWSER1_ID, 'Fauxfox', [('cache', 'Cache')])])
+        item = model.ObjectToItem(model.option_node(BROWSER1_ID, 'cache'))
+
+        def press_space():
+            evt = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            evt.SetKeyCode(wx.WXK_SPACE)
+            evt.SetEventObject(frame.tree)
+            frame.tree.GetEventHandler().ProcessEvent(evt)
+
+        with mock.patch.object(frame.tree, 'GetSelection', return_value=item):
+            press_space()
+            self.assertTrue(options.get_tree(BROWSER1_ID, 'cache'))
+            press_space()
+            self.assertFalse(options.get_tree(BROWSER1_ID, 'cache'))
+            with mock.patch.object(model, 'confirm_enable', return_value=False):
+                press_space()
+            self.assertFalse(options.get_tree(BROWSER1_ID, 'cache'))
+
     def _record_navigation(self, window):
         """Capture navigation events that reach ``window``.
 
