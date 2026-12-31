@@ -2657,33 +2657,28 @@ class MainFrame(wx.Frame):
     # Shred arbitrary files / folders
     # ------------------------------------------------------------------
     def _on_shred_files(self, _evt):
-        dlg = wx.FileDialog(
-            self, _('Choose files to shred'),
-            style=wx.FD_OPEN | wx.FD_MULTIPLE | wx.FD_FILE_MUST_EXIST,
-        )
-        try:
+        self._choose_shred_paths(
+            wx.FileDialog, _('Choose files to shred'),
+            wx.FD_OPEN | wx.FD_MULTIPLE | wx.FD_FILE_MUST_EXIST)
+
+    def _on_shred_folders(self, _evt):
+        self._choose_shred_paths(
+            wx.DirDialog, _('Choose folders to shred'),
+            wx.DD_DEFAULT_STYLE | wx.DD_MULTIPLE | wx.DD_DIR_MUST_EXIST)
+
+    def _choose_shred_paths(self, dialog, title, style):
+        """Ask once. Cancel must never submit an earlier selection."""
+        if self._worker_thread is not None:
+            self.show_infobar(_('An operation is already running.'))
+            return
+        if self._loader_thread is not None:
+            self.show_infobar(_('Loading native cleaners\u2026'),
+                              wx.ICON_INFORMATION)
+            return
+        with dialog(self, title, style=style) as dlg:
             if dlg.ShowModal() != wx.ID_OK:
                 return
             paths = list(dlg.GetPaths())
-        finally:
-            dlg.Destroy()
-        self.shred_paths(paths)
-
-    def _on_shred_folders(self, _evt):
-        # wx.DirDialog does not support multi-select on all platforms,
-        # so loop until the user cancels.
-        paths = []
-        while True:
-            dlg = wx.DirDialog(
-                self, _('Choose folder to shred'),
-                style=wx.DD_DEFAULT_STYLE | wx.DD_DIR_MUST_EXIST,
-            )
-            try:
-                if dlg.ShowModal() != wx.ID_OK:
-                    break
-                paths.append(dlg.GetPath())
-            finally:
-                dlg.Destroy()
         if paths:
             self.shred_paths(paths)
 

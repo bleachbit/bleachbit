@@ -353,9 +353,9 @@ back to the system language.
 ## Shredding arbitrary files or folders
 
 `File → Shred files…` opens a multi-select `wx.FileDialog`.
-`File → Shred folders…` opens `wx.DirDialog` repeatedly until the user
-cancels, allowing multiple folders to be picked.  Both feed into the
-same path used by the GTK UI and CLI:
+`File → Shred folders…` opens one multi-select `wx.DirDialog`.
+Cancel exits either picker without submitting any paths. Both use
+the same cleaner as the GTK UI and CLI:
 
 ```python
 Cleaner.backends['_gui'] = Cleaner.create_simple_cleaner(paths)

@@ -1260,6 +1260,29 @@ class GUIwxTestCase(common.BleachbitTestCase):
         # After loading, the option can be checked again.
         self.assertTrue(frame._allow_enable(BROWSER1_ID, 'cookies'))
 
+    def test_shred_chooser_asks_once(self):
+        """Both choosers submit only an explicit OK, never Cancel."""
+        frame = self.frame
+        for chooser, handler, multiple in (
+                ('DirDialog', frame._on_shred_folders, wx.DD_MULTIPLE),
+                ('FileDialog', frame._on_shred_files, wx.FD_MULTIPLE)):
+            with self.subTest(chooser=chooser), \
+                    mock.patch.object(wx, chooser) as dialog, \
+                    mock.patch.object(frame, 'shred_paths') as shred:
+                dlg = dialog.return_value.__enter__.return_value
+                dlg.ShowModal.side_effect = [wx.ID_CANCEL, wx.ID_OK]
+                dlg.GetPaths.return_value = ['first', 'second']
+                with mock.patch.object(frame, '_worker_thread', object()):
+                    handler(None)
+                dialog.assert_not_called()
+                handler(None)
+                shred.assert_not_called()
+                dlg.GetPaths.assert_not_called()
+                handler(None)
+                self.assertEqual(2, dialog.call_count)
+                self.assertTrue(dialog.call_args.kwargs['style'] & multiple)
+                shred.assert_called_once_with(['first', 'second'])
+
     def test_shred_preview(self):
         """Review folder contents even when Results are filtered out."""
         frame = self.frame
