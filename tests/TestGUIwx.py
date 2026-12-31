@@ -1986,6 +1986,20 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 frame._show_preferences('cookies')
             self.assertIsNone(frame._preferences_dialog)
 
+    def test_unreadable_cookie_list_explains_disabled_controls(self):
+        """A read error must not look like an empty, editable list."""
+        prefs = self.PreferencesModule
+        with mock.patch.object(prefs, 'load_keep_list', side_effect=ValueError), \
+                prefs.PreferencesDialog(self.frame, 'cookies') as dialog:
+            panel = dialog.get_page('cookies')
+            self.assertTrue(panel._loading_label.IsShown())
+            self.assertIn(prefs._('Could not read the cookie keep list. '
+                                  'See the log for details.'),
+                          panel._loading_label.GetLabel())
+            self.assertFalse(panel._list.IsEnabled())
+            self.assertFalse(panel._select_all_btn.IsEnabled())
+            self.assertFalse(panel.has_changes())
+
     def test_cookies_page_keeps_selected_hosts(self):
         """The Cookies page saves the checked hosts to the keep list."""
         import json
@@ -2007,17 +2021,16 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertFalse(panel._loaded)
                 panel.keep_list_path = os.path.join(tmpdir, 'keep.json')
                 panel.saved_domains = {'b.example'}
-                panel._finish_populate(['a.example', 'C.example', ''])
+                panel._finish_populate(['a.example', 'C.example', '',
+                                        '.B.example', '.c.example'])
                 self.assertEqual(
-                    ['a.example', 'b.example', 'C.example'],
+                    ['a.example', 'b.example', 'c.example'],
                     [panel._list.GetItemText(i)
                      for i in range(panel._list.GetItemCount())])
                 self.assertTrue(panel._list.IsItemChecked(1))
-                # The plural form follows the kept count, as in GTK.
+                count = prefs._('Selected hosts: %(selected)d of %(total)d')
                 self.assertEqual(
-                    prefs._n('%(selected)d of %(total)d cookie kept',
-                             '%(selected)d of %(total)d cookies kept', 1)
-                    % {'selected': 1, 'total': 3},
+                    count % {'selected': 1, 'total': 3},
                     panel._stat_label.GetLabel())
 
                 panel._on_item_toggled(Event(0), True)
@@ -2029,16 +2042,16 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 panel._search.SetValue('c.')
                 self.assertEqual(1, panel._list.GetItemCount())
                 self.assertEqual(
-                    prefs._n('%(selected)d of %(total)d cookie kept (%(visible)d visible)',
-                             '%(selected)d of %(total)d cookies kept (%(visible)d visible)',
-                             2) % {'selected': 2, 'total': 3, 'visible': 1},
+                    count % {'selected': 2, 'total': 3} +
+                    ' ' + prefs._('(%d visible)') % 1,
                     panel._stat_label.GetLabel())
+                self.assertFalse(panel._deselect_all_btn.IsEnabled())
                 panel._set_visible_selection(True)
                 panel._search.SetValue('')
                 dialog.commit()
                 with open(panel.keep_list_path, encoding='utf-8') as f:
                     self.assertEqual(
-                        ['C.example', 'a.example', 'b.example'], json.load(f))
+                        ['a.example', 'b.example', 'c.example'], json.load(f))
 
                 # A checkbox, so screen readers report it as on or off.
                 self.assertIsInstance(panel._selected_toggle, wx.CheckBox)
@@ -2047,6 +2060,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertEqual(3, panel._list.GetItemCount())
                 panel._set_visible_selection(False)
                 self.assertEqual(0, panel._list.GetItemCount())
+                self.assertFalse(panel._select_all_btn.IsEnabled())
+                self.assertFalse(panel._deselect_all_btn.IsEnabled())
                 dialog.commit()
                 with open(panel.keep_list_path, encoding='utf-8') as f:
                     self.assertEqual([], json.load(f))
@@ -2055,7 +2070,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
                     dialog.Destroy()
 
     @unittest.skipUnless(
-        HAVE_WX and wx.Platform == '__WXGTK__', 'requires wxGTK')
+        HAVE_WX and wx.Platform in ('__WXGTK__', '__WXMAC__'), 'requires wxGTK or wxMac')
     def test_cookies_page_space_toggles_focused_host(self):
         """Space updates the focused checkbox and OK saves the keep list."""
         import json
@@ -2067,6 +2082,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
         keep_list_path = Path(self.tempdir) / 'keep.json'
         panel.keep_list_path = str(keep_list_path)
         panel._finish_populate(['a.example', 'b.example'])
+        panel._list.Select(1)
         panel._list.Focus(1)
 
         for checked, saved in ((True, ['b.example']), (False, [])):

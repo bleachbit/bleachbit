@@ -257,11 +257,11 @@ the error and keeps the edits available for retry or cancellation.
 The previous list and other settings stay unchanged. Finding hosts
 opens every browser cookie database, so it runs on a background thread
 the first time the page is shown, with a *Loading cookies…* label.
-There is a search box, a *Show Selected* checkbox (a toggle button in
-GTK; a checkbox reads as on/off in screen readers), *Select All* and
-*Deselect All* (for the visible hosts), a count of kept hosts, and a
-*Learn more* link.  If the keep list cannot be read, the page stays
-disabled rather than overwrite it.
+One checkbox covers a domain and its subdomains. A leading dot and
+differences in case no longer create duplicate entries. Space toggles
+the highlighted host. Search and *Show Selected* narrow the list for
+*Select visible* and *Deselect visible*. If the keep list cannot be read,
+the page explains the problem and disables editing.
 
 ## Warnings and expert mode
 

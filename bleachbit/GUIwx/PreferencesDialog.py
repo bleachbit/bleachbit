@@ -52,7 +52,7 @@ from bleachbit.Language import (find_supported_language_code,
                                 get_supported_language_code_name_dict,
                                 get_system_language_code,
                                 setup_translation)
-from bleachbit.Language import get_text as _, nget_text as _n, pget_text as _p
+from bleachbit.Language import get_text as _, pget_text as _p
 from bleachbit.Options import options
 from bleachbit.PathUtils import normalize_path
 
@@ -411,8 +411,8 @@ class _CookiesPanel(wx.Panel):
         instructions = wx.StaticText(
             self,
             # TRANSLATORS: Instruction label in the manage cookies dialog.
-            label=_("Select the cookies to keep when cleaning cookies "
-                    "across browsers."))
+            label=_("Keep cookies for the checked domains and their "
+                    "subdomains across browsers."))
         font = instructions.GetFont()
         font.MakeBold()
         instructions.SetFont(font)
@@ -424,7 +424,7 @@ class _CookiesPanel(wx.Panel):
         # Cookies refer to standard HTTP cookies.
         # Site data includes LocalStorage, IndexedDB, and other website storage.
         before, link_text, after = _split_link_markup(
-            _("Only cookies are preserved. Site data is always deleted. "
+            _("This list does not protect other site data. "
               "<a href='{url}'>Learn more</a>"))
         notice_row = wx.BoxSizer(wx.HORIZONTAL)
         notice_row.Add(wx.StaticText(self, label=before.strip()), 0,
@@ -475,9 +475,9 @@ class _CookiesPanel(wx.Panel):
         self._list = wx.ListCtrl(
             self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(-1, 200))
         self._list.EnableCheckBoxes(True)
-        if wx.Platform == '__WXGTK__':
-            # The generic list activates the row on Space instead of
-            # toggling its checkbox.
+        if wx.Platform in ('__WXGTK__', '__WXMAC__'):
+            # Neither the generic GTK list nor the Mac table toggles
+            # the checkbox on Space.
             self._list.Bind(wx.EVT_CHAR_HOOK, self._on_list_char_hook)
         # TRANSLATORS: Column header in the manage cookies dialog.
         # 'Host' is a noun meaning the website hostname (domain name) of the cookie.
@@ -498,12 +498,12 @@ class _CookiesPanel(wx.Panel):
         bottom = wx.BoxSizer(wx.HORIZONTAL)
         bottom.Add(self._stat_label, 1, wx.ALIGN_CENTER_VERTICAL)
         # TRANSLATORS: Button label in the manage cookies dialog.
-        self._select_all_btn = wx.Button(self, label=_("Select All"))
+        self._select_all_btn = wx.Button(self, label=_("Select visible"))
         self._select_all_btn.Bind(
             wx.EVT_BUTTON, lambda _evt: self._set_visible_selection(True))
         bottom.Add(self._select_all_btn, 0, wx.LEFT, 6)
         # TRANSLATORS: Button label in the manage cookies dialog.
-        self._deselect_all_btn = wx.Button(self, label=_("Deselect All"))
+        self._deselect_all_btn = wx.Button(self, label=_("Deselect visible"))
         self._deselect_all_btn.Bind(
             wx.EVT_BUTTON, lambda _evt: self._set_visible_selection(False))
         bottom.Add(self._deselect_all_btn, 0, wx.LEFT, 6)
@@ -530,7 +530,9 @@ class _CookiesPanel(wx.Panel):
             # would replace the user's keep list.
             logger.error('Failed to load cookie keep list %s: %s',
                          self.keep_list_path, exc)
-            self._loading_label.Hide()
+            self._loading_label.SetLabel(_(
+                'Could not read the cookie keep list. See the log for details.'))
+            self._loading_label.Show()
             self.Layout()
             return
         self._is_loading = True
@@ -547,8 +549,8 @@ class _CookiesPanel(wx.Panel):
                          name='BleachBitCookieDiscovery').start()
 
     def _set_controls_enabled(self, enabled):
-        for ctrl in (self._list, self._select_all_btn,
-                     self._deselect_all_btn):
+        for ctrl in (self._list, self._search, self._selected_toggle,
+                     self._select_all_btn, self._deselect_all_btn):
             ctrl.Enable(enabled)
 
     def _discover(self, cleaners):
@@ -575,7 +577,10 @@ class _CookiesPanel(wx.Panel):
         self._loaded = True
         self._loading_label.Hide()
         self._set_controls_enabled(True)
-        all_hosts = {h.strip() for h in discovered if h}
+        # Match load_keep_list(). Browsers may store the same domain as
+        # ".example.org" and "example.org". One checkbox controls both.
+        all_hosts = {h.strip().lstrip('.').lower() for h in discovered if h}
+        all_hosts.discard('')
         all_hosts.update(self.saved_domains)
         self._hosts = [[host in self.saved_domains, host]
                        for host in sorted(all_hosts, key=str.lower)]
@@ -608,29 +613,31 @@ class _CookiesPanel(wx.Panel):
         self._update_stat_label()
 
     def _update_stat_label(self):
-        """Show how many hosts are kept, like the GTK stat label."""
+        """Count selected hosts, not individual cookies in their databases."""
         total = len(self._hosts)
         selected = sum(1 for checked, _host in self._hosts if checked)
         visible = len(self._visible)
-        if visible < total:
-            # TRANSLATORS: %(selected)d is the count of selected cookies,
-            # %(total)d is the total count, %(visible)d is the visible count
-            text = _n("%(selected)d of %(total)d cookie kept (%(visible)d visible)",
-                      "%(selected)d of %(total)d cookies kept (%(visible)d visible)",
-                      selected) % {'selected': selected, 'total': total,
-                                   'visible': visible}
+        if not self._loaded:
+            text = ''
+        elif not total:
+            text = _('No cookie hosts found.')
         else:
-            # TRANSLATORS: %(selected)d is the count of selected cookies,
-            # %(total)d is the total count
-            text = _n("%(selected)d of %(total)d cookie kept",
-                      "%(selected)d of %(total)d cookies kept",
-                      selected) % {'selected': selected, 'total': total}
+            text = _('Selected hosts: %(selected)d of %(total)d') % {
+                'selected': selected, 'total': total}
+            if visible < total:
+                text += ' ' + _('(%d visible)') % visible
         self._stat_label.SetLabel(text)
+        self._select_all_btn.Enable(
+            any(not self._hosts[i][0] for i in self._visible))
+        self._deselect_all_btn.Enable(
+            any(self._hosts[i][0] for i in self._visible))
+        self.Layout()
 
     def _on_list_char_hook(self, evt):
         if (evt.GetKeyCode() == wx.WXK_SPACE and not evt.HasModifiers()
                 and self._list.IsEnabled()):
-            row = self._list.GetFocusedItem()
+            row = (self._list.GetFirstSelected() if wx.Platform == '__WXMAC__'
+                   else self._list.GetFocusedItem())
             if row != wx.NOT_FOUND:
                 self._list.CheckItem(row, not self._list.IsItemChecked(row))
                 return
