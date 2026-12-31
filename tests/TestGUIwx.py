@@ -718,7 +718,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 ['one', 'two'], [call[1][0] for call in target.calls])
             self.assertEqual(1, len(scheduled_later))
             # Second flush drains the queue; no further reschedule needed.
-            _, callback, args, kwargs = scheduled_later[0]
+            delay, callback, args, kwargs = scheduled_later[0]
+            self.assertGreater(delay, 0)  # wxOSX requires a positive timeout.
             callback(*args, **kwargs)
 
         self.assertEqual(
