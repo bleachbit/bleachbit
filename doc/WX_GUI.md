@@ -255,9 +255,10 @@ disabled rather than overwrite it.
 
 Cookie options have a short *May sign you out* note. **Before you clean**
 groups consequences for the checked options, including any hidden by
-search. The final delete confirmation uses the requested scope. It shows
-short warnings directly and puts lengthy warnings in Details to keep
-Cancel within reach.
+search. The final delete confirmation names the requested cleaners and
+options, flags an out-of-date preview and explains the scope of Clean
+from Files. Long selections or warnings are available in Details to keep
+Cancel within reach. Short warnings stay visible.
 
 - Turning on *Expert mode* in Preferences still asks for confirmation.
 - Options with a cleaner warning are marked *Expert only*. Without

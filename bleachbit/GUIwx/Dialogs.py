@@ -106,7 +106,7 @@ class SettingsReadErrorDialog(wx.Dialog):
         self.SetSizerAndFit(layout)
 
 
-def delete_confirmation_dialog(parent, mention_preview, *, scope='',
+def delete_confirmation_dialog(parent, mention_preview, *, scope='', selection='',
                                consequences=''):
     """Return whether it is OK to delete files.
 
@@ -125,19 +125,27 @@ def delete_confirmation_dialog(parent, mention_preview, *, scope='',
         # TRANSLATORS: Title of the delete confirmation dialog.
         _("Delete confirmation"),
         wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_WARNING)
-    if scope or mention_preview or consequences:
+    if scope or mention_preview or selection or consequences:
         message = scope
+        details = []
+        if selection:
+            if len(selection) > 300 or selection.count('\n') > 4:
+                details.append(selection)
+            else:
+                message += '\n' + selection
         if mention_preview:
             message = '\n'.join(s for s in (
-                scope, _('Files may have changed since the preview.')) if s)
+                message, _('Files may have changed since the preview.')) if s)
         if consequences:
             if len(consequences) > 450 or consequences.count('\n') > 6:
-                # Keep Cancel reachable even for a very large selection.
-                message += '\n\n' + \
-                    _('Review the warnings in Details before deleting.')
-                dlg.ShowDetailedText(consequences)
+                details.insert(0, consequences)
             else:
                 message += '\n\n' + consequences
+        if details:
+            # Keep Cancel reachable. Always show short warnings directly,
+            # even when the list of checked options is long.
+            message += '\n\n' + _('Review Details before deleting.')
+            dlg.ShowDetailedText('\n\n'.join(details))
         dlg.SetExtendedMessage(message)
     dlg.SetOKCancelLabels(
         # TRANSLATORS: Label for the Delete button in the file choose dialog

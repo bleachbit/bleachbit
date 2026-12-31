@@ -1599,7 +1599,7 @@ class MainFrame(wx.Frame):
                               and not options.get_tree(cleaner_id, option_id)
                               and not options.get_warning_preference(
                                   self._warning_key(cleaner_id, option_id)))
-            if not self._confirm_delete(False, operations,
+            if not self._confirm_delete(self._was_previewed(operations), operations,
                                         require_warning=unacknowledged):
                 return
         self._start_worker(really_delete=really_delete, operations=operations)
@@ -1638,11 +1638,13 @@ class MainFrame(wx.Frame):
         if not operations:
             self._no_selection()
             return
-        previewed = bool(self._outcome and not self._current_really_delete
-                         and not self._stale and operations == self._run_scope)
-        if not self._confirm_delete(previewed, operations):
+        if not self._confirm_delete(self._was_previewed(operations), operations):
             return
         self._start_worker(really_delete=True, operations=operations)
+
+    def _was_previewed(self, operations):
+        return bool(self._outcome and not self._current_really_delete
+                    and not self._stale and operations == self._run_scope)
 
     @staticmethod
     def _delete_confirmation_required():
@@ -1690,22 +1692,28 @@ class MainFrame(wx.Frame):
             return True
         if not operations:
             return delete_confirmation_dialog(self, mention_preview)
-        scope = self._selection_text(operations)
-        single = False
-        if len(operations) == 1:
-            cid, ids = next(iter(operations.items()))
-            if len(ids) == 1:
-                single = True
-                cleaner = backends.get(cid)
-                scope = _('%(cleaner)s - %(option)s') % {
-                    'cleaner': cleaner.get_name() if cleaner else cid,
-                    'option': self._option_name(cid, ids[0])}
+        names = []
+        for cid, ids in operations.items():
+            cleaner = backends.get(cid)
+            labels = dict(cleaner.get_options()) if cleaner else {}
+            names.append(_('%(cleaner)s - %(option)s') % {
+                'cleaner': (cleaner.get_name() or cid) if cleaner else cid,
+                'option': ', '.join(labels.get(oid, oid) for oid in ids)})
+        single = sum(map(len, operations.values())) == 1
+        scope = names[0] if single else self._selection_text(operations)
+        if self.notebook.GetSelection() == FILES:
+            scope += '\n' + _('Clean applies to all checked options. '
+                              'File searches and selected rows do not limit it.')
+        if self._outcome and not self._current_really_delete and not mention_preview:
+            scope += '\n' + _('The last preview does not match this request. '
+                              'Preview again to check what will change.')
         if mention_preview and self._partial:
             scope += '\n' + _('The preview was incomplete. Cleaning may affect '
                               'files that were not shown.')
             mention_preview = False
         return delete_confirmation_dialog(
             self, mention_preview, scope=scope,
+            selection='' if single else '\n'.join(names),
             consequences=self._consequence_text(operations, include_names=not single))
 
     def _on_abort(self, _evt):

@@ -2307,9 +2307,43 @@ class GUIwxTestCase(common.BleachbitTestCase):
             frame._on_clean(None)
             self.assertIn(module._('Hidden by search: %d') % 1,
                           ask.call_args.kwargs['scope'])
+            self.assertIn('Fauxfox - Cache, Cookies',
+                          ask.call_args.kwargs['selection'])
             self.assertIn('Fauxfox - Cookies',
                           ask.call_args.kwargs['consequences'])
             self.assertIn(risk, ask.call_args.kwargs['consequences'])
+            start.assert_not_called()
+
+    def test_confirm_clean_from_filtered_files(self):
+        """Row selection and search never narrow the main Clean action."""
+        frame = self.frame
+        module = self.MainFrameModule
+        scope = {'system': ['cache']}
+        self.addCleanup(frame.notebook.SetSelection, module.OVERVIEW)
+        self.addCleanup(frame.filter_entry.SetValue, '')
+        frame.notebook.SetSelection(module.FILES)
+        frame.filter_entry.SetValue('example.png')
+        with mock.patch.object(frame, '_run_scope', scope), \
+                mock.patch.object(frame, '_outcome', {'files': True}), \
+                mock.patch.object(frame, '_current_really_delete', False), \
+                mock.patch.object(frame, '_partial', False), \
+                mock.patch.object(frame, '_stale', ''), \
+                mock.patch.object(frame, '_collect_operations', return_value=scope), \
+                mock.patch.object(frame, '_delete_confirmation_required', return_value=True), \
+                mock.patch.object(module, 'delete_confirmation_dialog',
+                                  return_value=False) as ask, \
+                mock.patch.object(frame, '_start_worker') as start:
+            frame._on_clean(None)
+            self.assertTrue(ask.call_args.args[1])
+            self.assertIn(module._('Clean applies to all checked options. '
+                                   'File searches and selected rows do not limit it.'),
+                          ask.call_args.kwargs['scope'])
+            frame._stale = 'Keep list changed'
+            frame._on_clean(None)
+            self.assertFalse(ask.call_args.args[1])
+            self.assertIn(module._('The last preview does not match this request. '
+                                   'Preview again to check what will change.'),
+                          ask.call_args.kwargs['scope'])
             start.assert_not_called()
 
     def test_clean_only_unacknowledged_warning(self):
@@ -2853,6 +2887,17 @@ class GUIwxTestCase(common.BleachbitTestCase):
                     None, False, scope='80 selected', consequences=many)
                 self.assertEqual(many, created[-1].details)
                 self.assertIn('80 selected', created[-1].extended)
+                Dialogs.delete_confirmation_dialog(
+                    None, True, scope='5 selected', selection='Firefox - Cache',
+                    consequences='May sign you out.')
+                self.assertIn('Firefox - Cache', created[-1].extended)
+                self.assertIn('May sign you out.', created[-1].extended)
+                names = 'Browser - Cache\n' * 80
+                Dialogs.delete_confirmation_dialog(
+                    None, True, scope='80 selected', selection=names,
+                    consequences='May sign you out.')
+                self.assertEqual(names, created[-1].details)
+                self.assertIn('May sign you out.', created[-1].extended)
 
                 # In expert mode the dialog can turn the confirmation off.
                 options.set('expert_mode', True)
