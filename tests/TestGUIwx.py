@@ -839,6 +839,47 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertTrue(
             any(BROWSER1_ID in label for label in labels), labels)
 
+    def test_open_file_location(self):
+        """Open one containing folder and explain a removed location."""
+        from bleachbit.GUIwx.Results import ResultRow, Source
+        frame = self.frame
+        module = self.MainFrameModule
+        path = self.write_file('cached', b'test')
+        folder = self.mkdir('old-cache')
+        other = os.path.join(folder, 'removed')
+        row = ResultRow(Source(BROWSER1_ID, 'cache', 'Browser', 'Cache'),
+                        'Delete', 5, path)
+
+        def open_from_popup(menu, _pos):
+            item = menu.GetMenuItems()[1]
+            if item.IsEnabled():
+                event = wx.CommandEvent(wx.wxEVT_MENU, item.GetId())
+                event.SetEventObject(menu)
+                self.assertTrue(menu.ProcessEvent(event))
+            return True
+
+        with mock.patch.object(frame.results, 'PopupMenu', open_from_popup), \
+                mock.patch.object(frame, '_selected_rows') as selected, \
+                mock.patch.object(frame, 'show_infobar') as notice, \
+                mock.patch.object(module, 'run_external_nowait') as launch:
+            selected.return_value = [row, row._replace(path=other)]
+            frame._on_result_context_menu(None)
+            launch.assert_not_called()
+            selected.return_value = [row, row._replace(path=folder)]
+            with mock.patch.object(frame, '_open_folder') as show:
+                frame._on_result_context_menu(None)
+                show.assert_called_once_with(os.path.dirname(path), None)
+            selected.return_value = [row]
+            frame._on_result_context_menu(None)
+            launch.assert_called_once()
+            notice.assert_not_called()
+            launch.reset_mock()
+            os.rmdir(folder)
+            selected.return_value = [row._replace(path=other)]
+            frame._on_result_context_menu(None)
+            launch.assert_not_called()
+            notice.assert_called_once()
+
     def test_keep_only_available_results(self):
         """A deleted folder must not be saved as a single file."""
         frame = self.frame

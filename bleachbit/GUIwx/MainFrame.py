@@ -2596,15 +2596,21 @@ class MainFrame(wx.Frame):
             return
         file_paths = list(dict.fromkeys(p for p in paths if os.path.isabs(p)))
         menu = wx.Menu()
-        item_copy = menu.Append(wx.ID_ANY, _('Copy path'))
+        item_copy = menu.Append(
+            wx.ID_ANY, _('Copy paths') if len(paths) > 1 else _('Copy path'))
         item_copy.Enable(bool(paths))
         item_open = menu.Append(wx.ID_ANY, _('Open file location'))
-        item_open.Enable(bool(file_paths))
+        # Select All can cover thousands of cache directories. Never
+        # launch a separate file manager for every directory in the list.
+        folders = (os.path.dirname(os.path.normpath(p)) for p in file_paths)
+        folder = next(folders, None)
+        if any(other != folder for other in folders):
+            folder = None
+        item_open.Enable(bool(folder))
         item_delete = menu.Append(
             wx.ID_ANY, _('Shred selected files\u2026'))
         item_delete.Enable(self._can_shred_rows(rows))
-        item_skip = menu.Append(
-            wx.ID_ANY, _('Always skip this path (add to keep list)'))
+        item_skip = menu.Append(wx.ID_ANY, _('Add to keep list'))
         item_skip.Enable(bool(file_paths))
         # Build a de-duplicated list of (cleaner_id, option_id) pairs for
         # the "uncheck option" entry.  One menu item per distinct option
@@ -2627,8 +2633,10 @@ class MainFrame(wx.Frame):
             uncheck_items.append((item, key))
         menu.Bind(wx.EVT_MENU,
                   lambda _e: self._copy_paths(paths), item_copy)
-        menu.Bind(wx.EVT_MENU,
-                  lambda _e: self._open_locations(file_paths), item_open)
+        if folder:
+            target = file_paths[0] if len(file_paths) == 1 else None
+            menu.Bind(wx.EVT_MENU,
+                      lambda _e: self._open_folder(folder, target), item_open)
         menu.Bind(wx.EVT_MENU,
                   lambda _e: self._whitelist_paths(file_paths), item_skip)
         menu.Bind(wx.EVT_MENU,
@@ -2671,40 +2679,30 @@ class MainFrame(wx.Frame):
         self.SetStatusText(
             _('Copied %d path(s) to clipboard.') % len(paths))
 
-    def _open_locations(self, paths):
-        # De-duplicate parent directories to avoid opening the same
-        # folder many times when several selected rows share a parent.
-        seen = set()
-        for path in paths:
-            folder = os.path.dirname(path) or path
-            if folder in seen:
-                continue
-            seen.add(folder)
-            self._open_folder(path, folder)
-
-    @staticmethod
-    def _open_folder(path, folder):
-        """Open the file manager at ``folder`` and, on Windows, select
-        ``path`` inside it.
-        """
-        # pylint: disable=consider-using-with
+    def _open_folder(self, folder, target):
+        """Reveal a single item when possible, otherwise open its folder."""
+        if not os.path.isdir(FileUtilities.extended_path(folder)):
+            self.show_infobar(
+                _('The containing folder is missing or inaccessible.'),
+                wx.ICON_WARNING)
+            return
+        reveal = target and os.path.lexists(
+            FileUtilities.extended_path(target))
         try:
             if os.name == 'nt':
-                # Windows Explorer can highlight the file.
-                if os.path.exists(path):
-                    run_external_nowait(
-                        ['explorer', '/select,', os.path.normpath(path)])
-                else:
+                if not reveal:
                     os.startfile(folder)  # pylint: disable=no-member
+                    return
+                args = ['explorer', '/select,', os.path.normpath(target)]
             elif sys.platform == 'darwin':
-                if os.path.exists(path):
-                    run_external_nowait(['open', '-R', path])
-                else:
-                    run_external_nowait(['open', folder])
+                args = ['open', '-R', target] if reveal else ['open', folder]
             else:
-                run_external_nowait(['xdg-open', folder])
+                args = ['xdg-open', folder]
+            if run_external_nowait(args):
+                return
         except OSError:
             logger.exception('Failed to open %s', folder)
+        self.show_infobar(_('Could not open the file manager.'), wx.ICON_ERROR)
 
     def _whitelist_paths(self, paths):
         existing = options.get_whitelist_paths()

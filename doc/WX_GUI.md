@@ -153,10 +153,10 @@ the groups that were expanded before the search.
   - *Copy path* copies one path per line. Names with control characters
     or undecodable bytes are quoted and escaped in the list and on the
     clipboard. File actions and the keep list use the original path.
-  - *Open file location* — open the containing folder in the
-    platform file manager (Explorer selects the file on Windows,
-    Finder reveals it on macOS, `xdg-open` on Linux).
-  - *Always skip this path (add to keep list)* — add the selected files
+  - *Open file location* opens one containing folder. Finder and
+    Explorer also reveal a single selected file. This action is disabled
+    when the selection spans multiple folders.
+  - *Add to keep list* — add the selected files
     and folders. Do this in Preview before cleaning. If a path has
     disappeared or is inaccessible, BleachBit warns you and adds only
     the paths it could identify.
