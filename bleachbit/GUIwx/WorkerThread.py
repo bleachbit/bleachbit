@@ -143,9 +143,9 @@ class WxUIProxy:
             # to-back ``CallAfter`` re-schedules run without returning
             # to the main loop's idle phase, which starves paint and
             # timer events and makes the window appear frozen during a
-            # large burst.  A zero-delay timer yields just long enough
-            # for pending repaints and timers to interleave.
-            wx.CallLater(0, self._flush)
+            # large burst.  Use a positive delay because wxOSX rejects
+            # zero-length timers and would leave the queue stranded.
+            wx.CallLater(1, self._flush)
 
 
 class WorkerThread(threading.Thread):
