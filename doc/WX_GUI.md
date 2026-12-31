@@ -94,6 +94,8 @@ Searching for Cache and checking a browser leaves hidden cookies alone.
 A partially checked group shows its selection count in the native row
 text. The context menu can still select every option in a cleaner.
 Preview and Clean include previously checked options hidden by a search.
+*Deselect All* clears all checks, including hidden ones, and discards the
+previous preview. Clean is disabled when nothing is checked.
 
 - **Overview** explains the highlighted cleaner or option and shows the
   worker's totals after a run. The tree shows per-cleaner and per-option

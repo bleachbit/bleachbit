@@ -814,7 +814,8 @@ class MainFrame(wx.Frame):
         self._show_selection_actions(busy, self.notebook.GetSelection())
         self._action_gap.Show(not busy)
         self.btn_abort.Enable(busy)
-        self.btn_clean.Enable(not busy and self._loader_thread is None)
+        self.btn_clean.Enable(not busy and self._loader_thread is None
+                              and bool(self._selection))
         self.btn_preview.Enable(not busy and self._loader_thread is None)
         self.btn_abort.GetParent().Layout()
 
@@ -937,7 +938,6 @@ class MainFrame(wx.Frame):
         self._hidden_cleaners = set(hidden or ())
         self._populate_tree()
         self.btn_preview.Enable()
-        self.btn_clean.Enable()
         n_visible = len(backends) - len(self._hidden_cleaners)
         if self._hidden_cleaners:
             self.SetStatusText(
@@ -1249,6 +1249,8 @@ class MainFrame(wx.Frame):
                 entry for entry in self._pending_warnings
                 if entry[0] != unchecked_cleaner]
         self._selection = self._collect_operations()
+        self.btn_clean.Enable(bool(self._selection) and self._loader_thread is None
+                              and self._worker_thread is None)
         if self._loader_thread is None:
             self._consequences = self._consequence_text(self._selection)
         if self._run_is_selection and self._selection != self._run_scope:
@@ -1460,6 +1462,8 @@ class MainFrame(wx.Frame):
         self.SetStatusText(_('Review the checked options before cleaning.'))
 
     def _on_deselect_all(self, _evt):
+        if self._worker_thread is None and not self._current_really_delete:
+            self._reset_run()
         self._set_all_checked(False)
         self.SetStatusText(_('Unchecked all options.'))
 
@@ -1987,14 +1991,7 @@ class MainFrame(wx.Frame):
                 self.show_infobar(str(exc), wx.ICON_ERROR)
             return
         # A refused operation must leave the previous details intact.
-        self._outcome = None
-        self._partial = False
-        self._stale = ''
-        self._run_scope = {}
-        self._tree_model.clear_sizes()
-        self.filter_entry.ChangeValue('')
-        self._filter_text = ''
-        self._clear_results()
+        self._reset_run()
         self.gauge.SetValue(0)
         self.status.SetLabel('')
         self._current_really_delete = really_delete
@@ -2055,6 +2052,17 @@ class MainFrame(wx.Frame):
                 if o_id == option_id:
                     return o_name
         return option_id
+
+    def _reset_run(self):
+        self._outcome = None
+        self._partial = False
+        self._stale = ''
+        self._run_scope = {}
+        self._run_is_selection = False
+        self._tree_model.clear_sizes()
+        self.filter_entry.ChangeValue('')
+        self._filter_text = ''
+        self._clear_results()
 
     def _clear_results(self):
         self._rows = []

@@ -532,6 +532,16 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertTrue(frame._stale)
             node = frame._tree_model.option_node(BROWSER1_ID, 'cache')
             self.assertEqual(node.label, node.display)
+            self.assertFalse(frame.btn_clean.IsEnabled())
+            frame._tree_model.set_option_checked(BROWSER1_ID, 'cache', True)
+            self.assertTrue(frame.btn_clean.IsEnabled())
+            preview()
+            frame._on_deselect_all(None)
+            self.assertFalse(frame.btn_clean.IsEnabled())
+            self.assertIsNone(frame._outcome)
+            self.assertFalse(frame.overview.files.IsShown())
+            self.assertEqual([], frame._rows)
+            self.assertEqual(0, frame.results.GetItemCount())
             for path in paths:
                 self.assertTrue(os.path.isfile(path))
 
@@ -924,7 +934,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertIsNone(frame._worker_thread)
         self.assertEqual('test failure', frame.status.GetLabel())
         self.assertTrue(frame.btn_preview.IsEnabled())
-        self.assertTrue(frame.btn_clean.IsEnabled())
+        self.assertEqual(bool(frame._selection), frame.btn_clean.IsEnabled())
         self.assertFalse(frame.btn_abort.IsEnabled())
 
     def _show_updates_page(self):
