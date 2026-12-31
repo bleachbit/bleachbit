@@ -1291,9 +1291,12 @@ class GUIwxTestCase(common.BleachbitTestCase):
         path = self.write_file(os.path.join(folder, 'example.txt'), b'test')
         self.addCleanup(options.set, 'delete_confirmation',
                         options.get('delete_confirmation'))
+        self.addCleanup(options.set, 'expert_mode', options.get('expert_mode'))
+        options.set('expert_mode', True)
         options.set('delete_confirmation', True)
 
         def review(dlg):
+            dlg.confirm.SetValue(False)
             shown.append((dlg.GetEscapeId(), dlg.GetDefaultItem().GetId(),
                           {os.path.join(dlg.paths.GetItemText(i, 1),
                                         dlg.paths.GetItemText(i))
@@ -1320,9 +1323,13 @@ class GUIwxTestCase(common.BleachbitTestCase):
                         [(wx.ID_CANCEL, wx.ID_CANCEL, {path, folder})], shown)
                     if answer == wx.ID_CANCEL:
                         start.assert_not_called()
+                        self.assertTrue(options.get('delete_confirmation'))
+                        self.assertIn(module._('Shredding cancelled.'),
+                                      frame.overview.readable_text())
                         close.assert_called_once()
                         self.assertNotIn('_gui', module.backends)
                     else:
+                        self.assertFalse(options.get('delete_confirmation'))
                         start.assert_called_once_with(
                             True, {'_gui': ['files']})
                         close.assert_not_called()
@@ -3040,9 +3047,12 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertFalse(
                     Dialogs.delete_confirmation_dialog(None, False))
                 self.assertEqual(True, created[-1].checkbox[1])
+                self.assertTrue(options.get('delete_confirmation'))
+                FakeDialog.result = wx.ID_OK
+                self.assertTrue(
+                    Dialogs.delete_confirmation_dialog(None, False))
                 self.assertFalse(options.get('delete_confirmation'))
 
-                FakeDialog.result = wx.ID_OK
                 FakeDialog.checked = True
                 self.assertEqual(
                     (True, True),

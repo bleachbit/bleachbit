@@ -277,7 +277,8 @@ Cancel within reach. Short warnings stay visible.
   option. *Skip remaining* dismisses the rest of a group. *Remember my
   choice* applies to the current option. *Reset warning confirmations*
   in Preferences clears remembered choices.
-- Only experts can turn off the delete confirmation. *Clean only* can
+- Only experts can turn off the delete confirmation. Cancelling a clean
+  or shred leaves the confirmation setting unchanged. *Clean only* can
   bypass the checkbox. For an unchecked protected option without a
   remembered approval it still requires one confirmation with the
   warning, even when routine confirmations are off.

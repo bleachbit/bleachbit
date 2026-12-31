@@ -110,9 +110,8 @@ def delete_confirmation_dialog(parent, mention_preview, *, scope='', selection='
                                consequences=''):
     """Return whether it is OK to delete files.
 
-    Like ``GuiBasic.delete_confirmation_dialog``: in expert mode the
-    dialog has a *Confirm before delete* checkbox, which is saved to
-    the ``delete_confirmation`` option whatever the answer.
+    Only an approved deletion can change future confirmations in
+    expert mode. Cancel and Escape leave the setting alone.
     """
     # Keep the question short enough for small screens. The actual scope
     # and any consequences follow in the native extended message.
@@ -160,7 +159,7 @@ def delete_confirmation_dialog(parent, mention_preview, *, scope='', selection='
             bool(options.get('delete_confirmation')))
     try:
         ret = dlg.ShowModal()
-        if expert_mode:
+        if expert_mode and ret == wx.ID_OK:
             options.set('delete_confirmation', dlg.IsCheckBoxChecked())
     finally:
         dlg.Destroy()

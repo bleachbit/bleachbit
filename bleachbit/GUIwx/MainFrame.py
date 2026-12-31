@@ -2725,11 +2725,17 @@ class MainFrame(wx.Frame):
                     wx.ICON_ERROR)
             elif not worker.is_aborted and worker.total_deleted and self._rows:
                 with _ShredDialog(self, self._rows, worker.total_deleted) as dlg:
-                    answer = dlg.ShowModal()
-                    if dlg.confirm is not None:
+                    approved = dlg.ShowModal() == wx.ID_OK
+                    if approved and dlg.confirm is not None:
                         options.set('delete_confirmation',
                                     dlg.confirm.GetValue())
-                    approved = answer == wx.ID_OK
+                    if not approved:
+                        message = _('Shredding cancelled.')
+                        self.SetStatusText(message)
+                        self._outcome = {
+                            'kicker': _('Shred'), 'title': message,
+                            'summary': _('Nothing deleted.'),
+                            'files': True, 'errors': False}
         finally:
             if not approved:
                 self._finish_worker()
