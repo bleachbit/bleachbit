@@ -436,6 +436,11 @@ def get_active_language_code():
     else:
         if not options.get('auto_detect_lang') and options.has_option('forced_language') and options.get('forced_language'):
             return normalize_locale_code(options.get('forced_language'))
+    return get_system_language_code()
+
+
+def get_system_language_code():
+    """Detect the system language without changing the user's override."""
     # locale.getdefaultlocale() will be removed in Python 3.15, so
     # use getlocale() instead.
     # However, on Windows, getlocale() may return values like

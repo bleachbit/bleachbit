@@ -2785,9 +2785,9 @@ class MainFrame(wx.Frame):
             self, page, cleaner_load_status=self._cleaner_load_status)
         self._preferences_dialog = dlg
         try:
-            if dlg.ShowModal() == wx.ID_OK:
-                dlg.commit()
-            # Some pages, including the keep list, save edits immediately.
+            while dlg.ShowModal() == wx.ID_OK:
+                if dlg.commit() is not None:
+                    break
             if dlg.preview_changed or dlg.refresh_operations:
                 self._invalidate_preview(_('Settings changed. Preview again.'))
                 self._selection_changed()

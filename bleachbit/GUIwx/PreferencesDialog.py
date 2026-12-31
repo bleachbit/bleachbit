@@ -50,6 +50,7 @@ from bleachbit.GUIwx.Results import display_path
 from bleachbit.Language import (find_supported_language_code,
                                 get_active_language_code,
                                 get_supported_language_code_name_dict,
+                                get_system_language_code,
                                 setup_translation)
 from bleachbit.Language import get_text as _, nget_text as _n, pget_text as _p
 from bleachbit.Options import options
@@ -221,13 +222,6 @@ def _split_link_markup(markup):
     return tuple(html.unescape(part) for part in match.groups())
 
 
-def _mark_preview_changed(panel):
-    """Remember immediate saves even when the dialog closes with Cancel."""
-    dialog = wx.GetTopLevelParent(panel)
-    if isinstance(dialog, PreferencesDialog):
-        dialog.preview_changed = True
-
-
 class _LanguagesPanel(wx.Panel):
     """Panel for the GTK *Languages* page.
 
@@ -235,9 +229,8 @@ class _LanguagesPanel(wx.Panel):
     language* checkbox and, below it, a *Language:* dropdown that is
     enabled only while auto-detect is off.  On Linux and BSD, a list
     of *Language files to keep when cleaning applications* follows.
-    Changes are saved to ``Options`` immediately, and ``on_change`` is
-    called after an interface language change so the dialog can ask
-    for a restart.
+    The new language takes effect on OK. Toggling automatic detection
+    only updates the displayed choice until then.
     """
 
     def __init__(self, parent, on_change):
@@ -279,6 +272,7 @@ class _LanguagesPanel(wx.Panel):
                           if native else lang_code)
         self._choice = wx.Choice(box, choices=labels)
         self._select_supported_language(get_active_language_code())
+        self._initial_language = self._language_choice()
         self._choice.Bind(wx.EVT_CHOICE, self._on_language)
 
         lang_row = wx.BoxSizer(wx.HORIZONTAL)
@@ -328,20 +322,7 @@ class _LanguagesPanel(wx.Panel):
         for lang, native in supported_langs.items():
             self._keep_list.AppendItem(
                 [bool(options.get_language(lang)), lang, native or ''])
-        self._keep_list.Bind(dv.EVT_DATAVIEW_ITEM_VALUE_CHANGED,
-                             self._on_keep_language)
         box_sizer.Add(self._keep_list, 1, wx.EXPAND | wx.ALL, 6)
-
-    def _on_keep_language(self, evt):
-        """Save the *Keep* checkbox of a language row."""
-        if evt.GetColumn() != 0:
-            return
-        row = self._keep_list.ItemToRow(evt.GetItem())
-        if row == wx.NOT_FOUND:
-            return
-        langid = self._keep_list.GetTextValue(row, 1)
-        options.set_language(langid, self._keep_list.GetToggleValue(row, 0))
-        _mark_preview_changed(self)
 
     def _select_supported_language(self, lang_code):
         """Select the best matching language in the dropdown.
@@ -364,37 +345,38 @@ class _LanguagesPanel(wx.Panel):
         self._choice.Enable(enabled)
 
     def _on_auto_detect(self, _evt):
-        is_auto_detect = self._cb_auto.GetValue()
-        options.set('auto_detect_lang', is_auto_detect)
         self._update_sensitivity()
-        # Clear first so detection below sees the system locale rather
-        # than a stale forced value.
-        options.set('forced_language', '', section='bleachbit')
-        # Show the detected language, so the dropdown never shows a
-        # forced language that no longer applies.
-        matched = self._select_supported_language(get_active_language_code())
-        if matched and not is_auto_detect:
-            # Keep the detected language now that it is no longer
-            # automatically detected, like the GTK GUI.
-            options.set('forced_language', matched, section='bleachbit')
-        self._language_changed()
+        if self._cb_auto.GetValue():
+            self._select_supported_language(get_system_language_code())
+        self._on_change()
 
     def _on_language(self, _evt):
-        idx = self._choice.GetSelection()
-        if idx == wx.NOT_FOUND:
-            return
-        lang_code = self._lang_codes[idx]
-        if lang_code == options.get('forced_language'):
-            return
-        options.set('forced_language', lang_code, section='bleachbit')
-        self._language_changed()
-
-    def _language_changed(self):
-        # Translate strings created from now on (e.g. reloaded cleaner
-        # names) in the new language; the rest of the window needs a
-        # restart, as in the GTK GUI.
-        setup_translation()
         self._on_change()
+
+    def _language_choice(self):
+        automatic = self._cb_auto.GetValue()
+        index = self._choice.GetSelection()
+        code = '' if automatic or index == wx.NOT_FOUND else self._lang_codes[index]
+        return automatic, code
+
+    def commit(self):
+        """Apply the chosen interface language and locale keep list."""
+        changed = set()
+        choice = self._language_choice()
+        if choice != self._initial_language:
+            options.set('auto_detect_lang', choice[0])
+            options.set('forced_language', choice[1])
+            self._initial_language = choice
+            setup_translation()
+            changed.add('language')
+        if self._keep_list is not None:
+            for row in range(self._keep_list.GetItemCount()):
+                code = self._keep_list.GetTextValue(row, 1)
+                keep = self._keep_list.GetToggleValue(row, 0)
+                if keep != options.get_language(code):
+                    options.set_language(code, keep)
+                    changed.add('localizations')
+        return changed
 
 
 class _CookiesPanel(wx.Panel):
@@ -402,8 +384,7 @@ class _CookiesPanel(wx.Panel):
 
     Lists the cookie hosts found in the browsers plus those already in
     the keep list.  A checked host is kept when cleaning cookies.
-    Changes are saved to the same JSON keep list as the GTK GUI as
-    soon as they are made.
+    Changes are saved to the same JSON keep list as the GTK GUI on OK.
 
     The hosts are found on a background thread the first time the page
     is shown (see :meth:`ensure_loaded`), because opening every browser
@@ -661,11 +642,9 @@ class _CookiesPanel(wx.Panel):
         row = evt.GetIndex()
         if not 0 <= row < len(self._visible):
             return
-        previous = [is_checked for is_checked, _host in self._hosts]
         self._hosts[self._visible[row]][0] = checked
-        saved = self._save_or_revert(previous)
-        if not saved or (self._show_selected_only and not checked):
-            # The row no longer matches the filter or the saved list.
+        if self._show_selected_only and not checked:
+            # The row no longer matches the filter.
             # Rebuild after the event, not while the list control is
             # handling it.
             wx.CallAfter(self._refresh_if_alive)
@@ -680,10 +659,8 @@ class _CookiesPanel(wx.Panel):
         """Check or uncheck the hosts that match the current filter."""
         if self._is_loading or not self._loaded:
             return
-        previous = [is_checked for is_checked, _host in self._hosts]
         for index in self._visible:
             self._hosts[index][0] = is_selected
-        self._save_or_revert(previous)
         self._refresh_list()
 
     def _on_search_changed(self, _evt):
@@ -711,6 +688,10 @@ class _CookiesPanel(wx.Panel):
         open_url(evt.GetURL(), self, prompt=True)
 
     # -- saving ------------------------------------------------------
+    def has_changes(self):
+        return self._loaded and self.saved_domains != {
+            host for checked, host in self._hosts if checked}
+
     def save_changes(self):
         """Save the checked hosts to the JSON keep list.
 
@@ -721,46 +702,20 @@ class _CookiesPanel(wx.Panel):
             _replace_file(self.keep_list_path,
                           lambda f: json.dump(keep_list, f, indent=2))
             self.saved_domains = set(keep_list)
-            _mark_preview_changed(self)
             return None
         except OSError as exc:
             logger.error('Failed to save cookie keep list %s: %s',
                          self.keep_list_path, exc)
             return exc
 
-    def _save_or_revert(self, previous):
-        """Save the keep list, or restore ``previous`` if saving fails.
-
-        ``previous`` holds each host's checked state before the change.
-        Showing a host as kept when the file was not written would let
-        cleaning delete its cookies, so the change is undone and the
-        error is shown in the dialog.  Returns whether it was saved.
-        """
-        error = self.save_changes()
-        if error is None:
-            return True
-        for row, is_checked in zip(self._hosts, previous):
-            row[0] = is_checked
-        owner = wx.GetTopLevelParent(self)
-        if hasattr(owner, 'show_infobar'):
-            owner.show_infobar(
-                _save_error_message(self.keep_list_path, error),
-                wx.ICON_ERROR)
-        return False
-
 
 class _LocationsPanel(wx.Panel):
-    """Panel that manages either the keep list or the custom-paths list.
+    """Edit the keep list or the custom paths until the dialog is accepted."""
 
-    Changes are saved to ``Options`` immediately, matching the GTK GUI.
-    Notices go to ``owner.show_infobar`` (the preferences dialog).
-    """
-
-    def __init__(self, parent, page_type, owner=None):
+    def __init__(self, parent, page_type, owner):
         super().__init__(parent)
         self._page_type = page_type
-        self._owner = owner if owner is not None else wx.GetTopLevelParent(
-            parent)
+        self._owner = owner
 
         if page_type == LOCATIONS_WHITELIST:
             # TRANSLATORS: Notice label at the top of the keeplist (whitelist)
@@ -787,6 +742,7 @@ class _LocationsPanel(wx.Panel):
         else:
             raise ValueError('Invalid page type: %r' % (page_type,))
 
+        self._original = self._pathnames.copy()
         notice_panel = _notice(self, notice_text, *colors)
 
         self._list = wx.ListCtrl(
@@ -827,17 +783,14 @@ class _LocationsPanel(wx.Panel):
         self.SetSizer(sizer)
 
     def _notify(self, message, flags=wx.ICON_INFORMATION):
-        show = getattr(self._owner, 'show_infobar', None)
-        if show is not None:
-            show(message, flags)
-        else:
-            wx.MessageBox(message, _('Preferences'), wx.OK | flags, self)
+        self._owner.show_infobar(message, flags)
 
-    def _is_expert_mode(self):
-        is_expert = getattr(self._owner, 'is_expert_mode', None)
-        if is_expert is not None:
-            return is_expert()
-        return bool(options.get('expert_mode'))
+    def commit(self):
+        if self._pathnames == self._original:
+            return False
+        self._save(self._pathnames)
+        self._original = self._pathnames.copy()
+        return True
 
     def _reload_list(self):
         self._list.DeleteAllItems()
@@ -847,20 +800,21 @@ class _LocationsPanel(wx.Panel):
             idx = self._list.InsertItem(self._list.GetItemCount(), type_str)
             self._list.SetItem(idx, 1, display_path(path))
 
+    def contains_path(self, pathname):
+        return any(path == pathname for _kind, path in self._pathnames)
+
     def _path_already_listed(self, pathname):
         """Show an error and return True if pathname is in either list."""
-        for _path_type, path in options.get_whitelist_paths():
-            if path == pathname:
-                # TRANSLATORS: Error message shown in the infobar.
-                self._notify(_('This path already exists in the keep list.'),
-                             wx.ICON_ERROR)
-                return True
-        for _path_type, path in options.get_custom_paths():
-            if path == pathname:
-                # TRANSLATORS: Error message shown in the infobar.
-                self._notify(_('This path already exists in the custom list.'),
-                             wx.ICON_ERROR)
-                return True
+        if self._owner.get_page('keep-list').contains_path(pathname):
+            # TRANSLATORS: Error message shown in the infobar.
+            self._notify(_('This path already exists in the keep list.'),
+                         wx.ICON_ERROR)
+            return True
+        if self._owner.get_page('custom').contains_path(pathname):
+            # TRANSLATORS: Error message shown in the infobar.
+            self._notify(_('This path already exists in the custom list.'),
+                         wx.ICON_ERROR)
+            return True
         return False
 
     def _check_protected_path(self, pathname):
@@ -872,7 +826,7 @@ class _LocationsPanel(wx.Panel):
         match_info = ProtectedPath.check_protected_path(pathname)
         if match_info is None:
             return True
-        if not self._is_expert_mode():
+        if not self._owner.is_expert_mode():
             self._notify(
                 # TRANSLATORS: Error message shown in the infobar.
                 _('This path is protected. To bypass protection, enable expert mode.'),
@@ -881,7 +835,7 @@ class _LocationsPanel(wx.Panel):
         normalized = normalize_path(
             pathname, case_sensitive=match_info['case_sensitive'])
         warning_key = 'protected_path:' + normalized
-        if options.get_warning_preference(warning_key):
+        if self._owner.warning_remembered(warning_key):
             return True
         with wx.BusyCursor():
             impact = ProtectedPath.calculate_impact(pathname)
@@ -892,7 +846,7 @@ class _LocationsPanel(wx.Panel):
             _('Protected Path'),
             warning_msg)
         if confirmed and remember:
-            options.remember_warning_preference(warning_key)
+            self._owner.remember_warning(warning_key)
         return confirmed
 
     def _add(self, pathname, path_type):
@@ -905,8 +859,6 @@ class _LocationsPanel(wx.Panel):
                 and not self._check_protected_path(pathname)):
             return
         self._pathnames.append((path_type, pathname))
-        self._save(self._pathnames)
-        _mark_preview_changed(self)
         self._reload_list()
         # TRANSLATORS: %s is a file or folder path that was just added
         self._notify(_('Added: %s') % display_path(pathname))
@@ -934,8 +886,6 @@ class _LocationsPanel(wx.Panel):
         if idx < 0:
             return
         _path_type, path = self._pathnames.pop(idx)
-        self._save(self._pathnames)
-        _mark_preview_changed(self)
         self._reload_list()
         # TRANSLATORS: %s is a file or folder path that was just removed
         self._notify(_('Removed: %s') % display_path(path))
@@ -945,8 +895,7 @@ class _DrivesPanel(wx.Panel):
     """Panel for the GTK *Drives* page.
 
     Lists one writable folder per drive whose empty space is wiped by
-    the *Free disk space* cleaner option (``shred_drives``).  Changes
-    are saved immediately, as in the GTK GUI.
+    the *Free disk space* cleaner option (``shred_drives``).
     """
 
     def __init__(self, parent):
@@ -965,6 +914,7 @@ class _DrivesPanel(wx.Panel):
                   wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         self._pathnames = sorted(options.get_list('shred_drives') or [])
+        self._original = self._pathnames.copy()
         self._list = wx.ListBox(
             self, choices=self._pathnames, style=wx.LB_SINGLE)
         # TRANSLATORS: Sidebar label for the drives page of the preferences dialog.
@@ -988,13 +938,11 @@ class _DrivesPanel(wx.Panel):
         self.SetSizer(sizer)
 
     def add_drive(self, pathname):
-        """Add a folder and save the list."""
+        """Add a folder to the pending list."""
         if not pathname:
             return
         self._pathnames.append(pathname)
         self._list.Append(pathname)
-        options.set_list('shred_drives', self._pathnames)
-        _mark_preview_changed(self)
 
     def _on_add(self, _evt):
         with wx.DirDialog(
@@ -1011,17 +959,17 @@ class _DrivesPanel(wx.Panel):
             return
         del self._pathnames[idx]
         self._list.Delete(idx)
+
+    def commit(self):
+        if self._pathnames == self._original:
+            return False
         options.set_list('shred_drives', self._pathnames)
-        _mark_preview_changed(self)
+        self._original = self._pathnames.copy()
+        return True
 
 
 class PreferencesDialog(wx.Dialog):
-    """wx preferences dialog, with the pages of the GTK dialog.
-
-    Checkboxes on the General and Updates pages are saved by
-    :meth:`commit` when the dialog is closed with OK.  The other pages
-    save their changes immediately, as in the GTK GUI.
-    """
+    """Keep all edits local to this dialog until the user chooses OK."""
 
     def __init__(self, parent, page=None, *, cleaner_load_status=None):
         super().__init__(
@@ -1037,6 +985,8 @@ class PreferencesDialog(wx.Dialog):
         # of the GTK ``refresh_operations`` flag).
         self.refresh_operations = False
         self.preview_changed = False
+        self._reset_warnings = False
+        self._remembered_warnings = set()
         self._checkboxes = {}
         self._requires = {}
         self._btn_reset_warnings = None
@@ -1260,11 +1210,18 @@ class PreferencesDialog(wx.Dialog):
         self._update_sensitivity()
 
     def _on_reset_warnings(self, _evt):
-        """Reset saved warning confirmations."""
-        options.clear_warning_preferences()
+        self._reset_warnings = True
+        self._remembered_warnings.clear()
         self.show_infobar(
-            # TRANSLATORS: Success message shown in the infobar.
-            _('Warning confirmations reset.'), wx.ICON_INFORMATION)
+            _('Warning confirmations will be reset when you click OK.'),
+            wx.ICON_INFORMATION)
+
+    def warning_remembered(self, key):
+        return (key in self._remembered_warnings or
+                (not self._reset_warnings and options.get_warning_preference(key)))
+
+    def remember_warning(self, key):
+        self._remembered_warnings.add(key)
 
     def is_expert_mode(self):
         """Return the expert mode chosen in the dialog (maybe not saved yet)."""
@@ -1307,14 +1264,7 @@ class PreferencesDialog(wx.Dialog):
             page.ensure_loaded(self._cleaner_load_status)
 
     def _on_language_changed(self):
-        self.language_changed = True
-        self.refresh_operations = True
-        # Translate now so the notice is shown in the chosen language.
-        # TRANSLATORS: Notice shown in an infobar after changing a
-        # preference that requires starting the application to be
-        # effective.
-        self.show_infobar(_('Restart BleachBit for full effect.'),
-                          wx.ICON_INFORMATION)
+        self.show_infobar(RESTART_APP_MSG, wx.ICON_INFORMATION)
 
     def show_infobar(self, message, flags=wx.ICON_INFORMATION):
         """Show a non-blocking notice that hides itself after a while."""
@@ -1322,24 +1272,42 @@ class PreferencesDialog(wx.Dialog):
 
     # -- saving ------------------------------------------------------
     def commit(self):
-        """Save the General and Updates checkboxes into ``Options``.
-
-        Applies the side effects the GTK GUI applies when a checkbox is
-        toggled.  The other pages are saved as the user edits them, so
-        nothing more is needed here.
-        """
+        """Apply all pages on OK. Return None if the user needs to retry."""
         changed = set()
+        # The cookie list has its own file. If replacing it fails, keep the
+        # edits for a retry and leave the other preferences unchanged.
+        cookies = self.get_page('cookies')
+        if cookies.has_changes():
+            error = cookies.save_changes()
+            if error:
+                self.select_page('cookies')
+                self.show_infobar(_save_error_message(cookies.keep_list_path, error),
+                                  wx.ICON_ERROR)
+                return None
+            changed.add('cookies')
+        for page in ('keep-list', 'custom', 'drives'):
+            if self.get_page(page).commit():
+                changed.add(page)
+        if self._reset_warnings:
+            options.clear_warning_preferences()
+            self._reset_warnings = False
+        for key in self._remembered_warnings:
+            options.remember_warning_preference(key)
+        self._remembered_warnings.clear()
         for key, cb in self._checkboxes.items():
             value = cb.GetValue()
             if bool(options.get(key)) != value:
                 changed.add(key)
             options.set(key, value)
+        changed.update(self.get_page('languages').commit())
+        self.language_changed = 'language' in changed
         if 'debug' in changed:
             from bleachbit.Log import set_root_log_level  # pylint: disable=import-outside-toplevel
             set_root_log_level(options.get('debug'))
-        if changed & {'shred', 'expert_mode'}:
+        if changed & {'shred', 'expert_mode', 'cookies', 'keep-list', 'custom',
+                      'drives', 'localizations'}:
             self.preview_changed = True
-        if 'auto_hide' in changed:
+        if self.language_changed or 'auto_hide' in changed:
             self.refresh_operations = True
         if 'kde_shred_menu_option' in changed:
             self._update_kde_shred_menu()

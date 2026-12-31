@@ -1164,10 +1164,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
             # Hiding irrelevant cleaners needs the tree to be reloaded.
             self.assertTrue(dialog.refresh_operations)
 
-            keep_panel = prefs._LocationsPanel(
-                dialog, prefs.LOCATIONS_WHITELIST)
-            custom_panel = prefs._LocationsPanel(
-                dialog, prefs.LOCATIONS_CUSTOM)
+            keep_panel = dialog.get_page('keep-list')
+            custom_panel = dialog.get_page('custom')
             keep_path = os.path.join(self.tempdir, 'bleachbit-wx-keep')
             custom_path = os.path.join(self.tempdir, 'bleachbit-wx-custom')
             keep_panel._add(keep_path, 'file')
@@ -1176,17 +1174,23 @@ class GUIwxTestCase(common.BleachbitTestCase):
             with mock.patch.object(prefs.ProtectedPath,
                                    'check_protected_path', return_value=None):
                 custom_panel._add(custom_path, 'folder')
+            # Check against pending edits, before either list is saved.
+            custom_panel._add(keep_path, 'file')
+            self.assertEqual(1, len(custom_panel._pathnames))
+            self.assertEqual([], options.get_whitelist_paths())
+            self.assertEqual([], options.get_custom_paths())
+            dialog.commit()
             self.assertEqual(
                 [('file', keep_path)],
                 options.get_whitelist_paths())
             self.assertEqual(
                 [('folder', custom_path)],
                 options.get_custom_paths())
-            # A path cannot be in both lists.
-            custom_panel._add(keep_path, 'file')
-            self.assertEqual(1, len(options.get_custom_paths()))
             keep_panel._list.Select(0)
             keep_panel._on_remove(None)
+            self.assertEqual([('file', keep_path)],
+                             options.get_whitelist_paths())
+            dialog.commit()
             self.assertEqual([], options.get_whitelist_paths())
         finally:
             if dialog is not None:
@@ -1202,13 +1206,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
         """Test the Languages page saves the interface language."""
         prefs = self.PreferencesModule
         langs = {'en_US': 'English', 'es': 'Español', 'zh_TW': '中文'}
-
-        def active_language():
-            # get_active_language_code() on an en_US system.
-            if (not options.get('auto_detect_lang')
-                    and options.get('forced_language')):
-                return options.get('forced_language')
-            return 'en_US'
+        for key in ('auto_detect_lang', 'forced_language'):
+            self.addCleanup(options.set, key, options.get(key))
 
         dialog = None
         try:
@@ -1217,9 +1216,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
             with mock.patch.object(
                     prefs, 'get_supported_language_code_name_dict',
                     return_value=langs), \
-                    mock.patch.object(
-                        prefs, 'get_active_language_code',
-                        side_effect=active_language), \
+                    mock.patch.object(prefs, 'get_active_language_code', return_value='en_US'), \
+                    mock.patch.object(prefs, 'get_system_language_code', return_value='en_US'), \
                     mock.patch.object(prefs, 'setup_translation') as setup:
                 dialog = prefs.PreferencesDialog(self.frame)
                 panel = dialog.get_page('languages')
@@ -1235,19 +1233,27 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 # Turning auto-detect off enables the dropdown.
                 panel._cb_auto.SetValue(False)
                 panel._on_auto_detect(None)
-                self.assertFalse(options.get('auto_detect_lang'))
+                self.assertTrue(options.get('auto_detect_lang'))
                 self.assertTrue(panel._choice.IsEnabled())
-                self.assertTrue(dialog.language_changed)
+                self.assertFalse(dialog.language_changed)
 
-                # Choosing a language forces it.
+                # Choosing a language only forces it on OK.
                 panel._choice.SetSelection(1)
                 panel._on_language(None)
+                setup.assert_not_called()
+                self.assertEqual('', options.get('forced_language'))
+                dialog.commit()
+                self.assertTrue(dialog.language_changed)
+                self.assertTrue(dialog.refresh_operations)
+                self.assertFalse(options.get('auto_detect_lang'))
                 self.assertEqual('es', options.get('forced_language'))
 
                 # Turning auto-detect back on clears the forced language
                 # and shows the system language again.
                 panel._cb_auto.SetValue(True)
                 panel._on_auto_detect(None)
+                self.assertEqual('es', options.get('forced_language'))
+                dialog.commit()
                 self.assertTrue(options.get('auto_detect_lang'))
                 self.assertEqual('', options.get('forced_language'))
                 self.assertFalse(panel._choice.IsEnabled())
@@ -1258,7 +1264,9 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 panel._cb_auto.SetValue(False)
                 panel._on_auto_detect(None)
                 self.assertEqual(0, panel._choice.GetSelection())
-                self.assertEqual(4, setup.call_count)
+                dialog.commit()
+                self.assertEqual('en_US', options.get('forced_language'))
+                self.assertEqual(3, setup.call_count)
         finally:
             if dialog is not None:
                 dialog.Destroy()
@@ -1821,9 +1829,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
 
             options.remember_warning_preference('cleaner:a:b')
             dialog._on_reset_warnings(None)
+            self.assertTrue(options.get_warning_preference('cleaner:a:b'))
+            self.assertFalse(dialog.warning_remembered('cleaner:a:b'))
+            dialog.commit()
             self.assertFalse(options.get_warning_preference('cleaner:a:b'))
-            self.assertEqual(prefs._('Warning confirmations reset.'),
-                             dialog._infobar.get_message())
         finally:
             if dialog is not None:
                 dialog.Destroy()
@@ -1867,10 +1876,14 @@ class GUIwxTestCase(common.BleachbitTestCase):
                                        return_value=(True, True)) as confirm:
                     panel._add(path, 'folder')
                 self.assertEqual('careful', confirm.call_args.args[2])
-                self.assertEqual([('folder', path)],
-                                 options.get_custom_paths())
                 key = 'protected_path:' + prefs.normalize_path(
                     path, case_sensitive=True)
+                self.assertEqual([], options.get_custom_paths())
+                self.assertFalse(options.get_warning_preference(key))
+                self.assertTrue(dialog.warning_remembered(key))
+                dialog.commit()
+                self.assertEqual([('folder', path)],
+                                 options.get_custom_paths())
                 self.assertTrue(options.get_warning_preference(key))
         finally:
             if dialog is not None:
@@ -1880,7 +1893,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
             options.set_custom_paths(saved_custom)
 
     def test_drives_page_saves_shred_drives(self):
-        """The Drives page edits shred_drives immediately."""
+        """Drives are only changed when the dialog is accepted."""
         prefs = self.PreferencesModule
         saved = options.get_list('shred_drives')
         dialog = None
@@ -1893,10 +1906,12 @@ class GUIwxTestCase(common.BleachbitTestCase):
             panel = dialog.get_page('drives')
             self.assertEqual(['/tmp/b'], panel._list.GetItems())
             panel.add_drive('/tmp/a')
+            self.assertEqual(['/tmp/b'], options.get_list('shred_drives'))
             self.assertEqual(['/tmp/b', '/tmp/a'],
-                             options.get_list('shred_drives'))
+                             panel._list.GetItems())
             panel._list.SetSelection(0)
             panel._on_remove(None)
+            dialog.commit()
             self.assertEqual(['/tmp/a'], options.get_list('shred_drives'))
             self.assertEqual(['/tmp/a'], panel._list.GetItems())
         finally:
@@ -1980,6 +1995,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
                     panel._stat_label.GetLabel())
 
                 panel._on_item_toggled(Event(0), True)
+                self.assertFalse(os.path.exists(panel.keep_list_path))
+                dialog.commit()
                 with open(panel.keep_list_path, encoding='utf-8') as f:
                     self.assertEqual(['a.example', 'b.example'], json.load(f))
 
@@ -1992,6 +2009,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
                     panel._stat_label.GetLabel())
                 panel._set_visible_selection(True)
                 panel._search.SetValue('')
+                dialog.commit()
                 with open(panel.keep_list_path, encoding='utf-8') as f:
                     self.assertEqual(
                         ['C.example', 'a.example', 'b.example'], json.load(f))
@@ -2003,6 +2021,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 self.assertEqual(3, panel._list.GetItemCount())
                 panel._set_visible_selection(False)
                 self.assertEqual(0, panel._list.GetItemCount())
+                dialog.commit()
                 with open(panel.keep_list_path, encoding='utf-8') as f:
                     self.assertEqual([], json.load(f))
             finally:
@@ -2012,7 +2031,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
     @unittest.skipUnless(
         HAVE_WX and wx.Platform == '__WXGTK__', 'requires wxGTK')
     def test_cookies_page_space_toggles_focused_host(self):
-        """Space updates the focused checkbox and saves the keep list."""
+        """Space updates the focused checkbox and OK saves the keep list."""
         import json
         from pathlib import Path
 
@@ -2031,11 +2050,12 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertTrue(panel._list.GetEventHandler().ProcessEvent(evt))
             self.assertEqual(checked, panel._list.IsItemChecked(1))
             self.assertFalse(panel._list.IsItemChecked(0))
+            dialog.commit()
             self.assertEqual(saved, json.loads(
                 keep_list_path.read_text(encoding='utf-8')))
 
-    def test_cookies_page_reverts_failed_save(self):
-        """A failed save keeps the old keep list and the hosts shown."""
+    def test_cookies_page_handles_failed_save(self):
+        """Keep edits for retry, the old file intact and other settings unsaved."""
         import errno
         import json
         import tempfile
@@ -2062,27 +2082,22 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 panel.keep_list_path = keep_list_path
                 panel.saved_domains = {'b.example'}
                 panel._finish_populate(['a.example'])
+                previous = options.get('shred')
+                dialog._checkboxes['shred'].SetValue(not previous)
                 with mock.patch.object(prefs.json, 'dump',
-                                       side_effect=fill_disk), \
-                        mock.patch.object(prefs.wx, 'CallAfter') as call_after:
+                                       side_effect=fill_disk):
                     panel._on_item_toggled(Event(0), True)
-                    self.assertEqual(
-                        [[False, 'a.example'], [True, 'b.example']],
-                        panel._hosts)
-                    call_after.assert_called_once_with(
-                        panel._refresh_if_alive)
+                    self.assertIsNone(dialog.commit())
+                    self.assertEqual(previous, options.get('shred'))
+                    self.assertFalse(dialog.preview_changed)
                     self.assertEqual(
                         prefs._('Disk was full when writing configuration '
                                 'to file: %s') % keep_list_path,
                         dialog._infobar.get_message())
-
-                    panel._set_visible_selection(False)
                 self.assertEqual(
-                    [[False, 'a.example'], [True, 'b.example']],
+                    [[True, 'a.example'], [True, 'b.example']],
                     panel._hosts)
-                self.assertEqual(
-                    [False, True],
-                    [panel._list.IsItemChecked(i) for i in range(2)])
+                self.assertTrue(panel.has_changes())
                 self.assertEqual({'b.example'}, panel.saved_domains)
                 # The old list is intact, and no temporary file is left.
                 with open(keep_list_path, encoding='utf-8') as f:
@@ -2715,12 +2730,54 @@ class GUIwxTestCase(common.BleachbitTestCase):
             invalidate.assert_not_called()
             with mock.patch.object(dialog, 'ShowModal', edit_keep_list):
                 frame._show_preferences('keep-list')
-            self.assertIn(('file', path), options.get_whitelist_paths())
-            invalidate.assert_called_once()
-            invalidate.reset_mock()
+            self.assertNotIn(('file', path), options.get_whitelist_paths())
+            invalidate.assert_not_called()
             with mock.patch.object(dialog, 'ShowModal', toggle_overwrite):
                 frame._show_preferences()
             invalidate.assert_called_once()
+
+    def test_preferences_retry_after_cookie_save_error(self):
+        """An unsuccessful OK leaves preferences editable for a second try."""
+        import errno
+        import json
+        prefs = self.PreferencesModule
+        keep_list = os.path.join(self.tempdir, 'retry.json')
+        original = options.get('shred')
+        self.addCleanup(options.set, 'shred', original)
+        attempts = []
+
+        def edit(dlg):
+            panel = dlg.get_page('cookies')
+            if not attempts:
+                panel.keep_list_path = keep_list
+                panel._finish_populate(['keep.example'])
+                panel._set_visible_selection(True)
+                dlg._checkboxes['shred'].SetValue(not original)
+            else:
+                self.assertEqual(1, len(attempts))
+                self.assertEqual(original, options.get('shred'))
+                self.assertTrue(panel.has_changes())
+                self.assertEqual(dlg._page_ids.index('cookies'),
+                                 dlg._notebook.GetSelection())
+            attempts.append(dlg)
+            return wx.ID_OK
+
+        def write(path, writer):
+            if len(attempts) == 1:
+                raise OSError(errno.ENOSPC, 'No space left')
+            replace(path, writer)
+
+        replace = prefs._replace_file
+        with mock.patch.object(prefs, '_replace_file', write), \
+                mock.patch.object(prefs.PreferencesDialog, 'ShowModal', edit), \
+                mock.patch.object(self.frame, '_invalidate_preview') as invalidate:
+            self.frame._show_preferences()
+            invalidate.assert_called_once()
+        self.assertEqual(2, len(attempts))
+        self.assertIs(attempts[0], attempts[1])
+        self.assertEqual(not original, options.get('shred'))
+        with open(keep_list, encoding='utf-8') as saved:
+            self.assertEqual(['keep.example'], json.load(saved))
 
     def test_preferences_wait_for_worker_completion(self):
         """Preferences stay closed until the worker callback runs."""
@@ -3005,17 +3062,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertEqual(2, keep.GetItemCount())
             self.assertEqual('es', keep.GetTextValue(1, 1))
             self.assertFalse(keep.GetToggleValue(1, 0))
-            # Toggling Keep saves the language at once.
+            # Toggling Keep saves the language on OK.
             keep.SetToggleValue(True, 1, 0)
-
-            class Event:
-                def GetColumn(self):
-                    return 0
-
-                def GetItem(self):
-                    return keep.RowToItem(1)
-
-            panel._on_keep_language(Event())
+            self.assertFalse(options.get_language('es'))
+            dialog.commit()
             self.assertTrue(options.get_language('es'))
         finally:
             if dialog is not None:

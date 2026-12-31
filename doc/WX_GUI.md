@@ -200,17 +200,16 @@ confirmation explains that more files may be affected.
     drive whose empty space the *Free disk space* option wipes.
 - The GTK options `win10_theme` and `use_fontconfig_backend` only
   affect GTK rendering on Windows, so the wx dialog does not show them.
-- Checkboxes on the General and Updates pages are saved when the
-  dialog closes with OK (`PreferencesDialog.commit`), which then
-  applies the side effects GTK applies on toggle: `debug` sets the log
-  level, `kde_shred_menu_option` installs the KDE service menu,
+- OK applies edits across all tabs (`PreferencesDialog.commit`).
+  Cancel or Escape discards them, including changes to warning
+  confirmations and the paths to keep or delete.
+  `debug` sets the log level, `kde_shred_menu_option` installs the KDE service menu,
   `dark_mode` changes the appearance, and `auto_hide` reloads the
   cleaner tree.  If the KDE service menu cannot be added or removed,
-  the main window shows the error and the option keeps its old value.  While the dialog is open, dependent controls follow
+  the main window shows the error and the option keeps its old value.
+  While the dialog is open, dependent controls follow
   the checkboxes (e.g. checking *Expert mode* enables *Confirm before
-  delete*). The other pages save changes immediately, as in GTK.
-  A change to saved cleaning settings marks the last preview out of
-  date, even if the dialog closes with Cancel after a keep-list edit.
+  delete*). Saving new cleaning settings marks the last preview out of date.
   Opening and closing Preferences without edits preserves the estimate.
 - Notices appear in a `NoticeBar` at the top of the dialog, the
   counterpart of the GTK info bar.
@@ -250,10 +249,10 @@ The **Cookies** page is the counterpart of `GuiCookie.CookieManagerPane`.
 It lists the cookie hosts found in the browsers
 (`Cookie.list_unique_cookies`) plus those already kept, and saves the
 checked hosts to the same JSON keep list (`Cookie.COOKIE_KEEP_LIST_FILENAME`
-in the options directory) as soon as one is toggled.  The list is
-written to a temporary file that then replaces the old one, so a failed
-save (such as a full disk) keeps the old list, and the page shows the
-hosts as they were and the error.  Finding hosts
+in the options directory) on OK. A temporary file replaces the old
+one only after a successful write. If saving fails, Preferences shows
+the error and keeps the edits available for retry or cancellation.
+The previous list and other settings stay unchanged. Finding hosts
 opens every browser cookie database, so it runs on a background thread
 the first time the page is shown, with a *Loading cookies…* label.
 There is a search box, a *Show Selected* checkbox (a toggle button in
@@ -300,9 +299,7 @@ remain available.
 
 ## Interface language
 
-`File → Preferences… → Languages` chooses the language of the
-BleachBit interface.  The page sits right after **General**, as in
-the GTK UI, and works the same way:
+`Preferences → Languages` chooses the language of the BleachBit interface.
 
 - The **BleachBit interface language** section has an
   *Auto-detect language* checkbox (on by default) and, indented below
@@ -311,27 +308,19 @@ the GTK UI, and works the same way:
 - On Linux and BSD, a **Language files to keep when cleaning
   applications** section follows, as in GTK: a
   `wx.dataview.DataViewListCtrl` (the native, accessible `GtkTreeView`
-  on Linux) with *Keep*, *Code* and *Name* columns.  Toggling *Keep*
-  calls `Options.set_language` at once. Windows and macOS have no
+  on Linux) with *Keep*, *Code* and *Name* columns. OK applies any
+  changed checkboxes via `Options.set_language`. Windows and macOS have no
   localizations cleaner and omit this section.
 - The dropdown lists every language that has a compiled translation
   in `locale_dir`, plus `en` and `en_US`, as *Native name (code)*,
   for example `中文 (zh_TW)` or `United States English (en_US)`.  It
   shows the language in use now, and is updated when auto-detect is
   toggled, so it never shows a forced language that no longer applies.
-- Changes are saved immediately, like the GTK UI, so OK and Cancel
-  do not affect them.  They use the same `[bleachbit]` options as the
-  GTK UI, so the choice carries across both front-ends:
-  - unchecking *Auto-detect language* sets `auto_detect_lang = False`;
-  - picking a language sets `forced_language` to its code;
-  - checking *Auto-detect language* again sets
-    `auto_detect_lang = True` and clears `forced_language`;
-  - unchecking it keeps the detected language as `forced_language`,
-    like GTK (the dropdown matches the language with
-    `find_supported_language_code` and falls back to English).
-- After a change, an info bar at the top of the dialog says
-  *Restart BleachBit for full effect.*, already in the newly chosen
-  language, and hides itself after 15 seconds.  When the dialog closes, the cleaner tree reloads so
+- OK saves the same `[bleachbit]` options as GTK. Automatic detection
+  sets `auto_detect_lang` and clears `forced_language`. With detection
+  off, `forced_language` stores the code selected in the dropdown.
+- A notice explains that a restart is needed for the full interface.
+  After OK, the cleaner tree reloads so
   cleaner and option names use the new language (the main window
   calls `_reload_cleaners`, the counterpart of the GTK
   `cb_refresh_operations`).  The reload is skipped while cleaners are
@@ -340,8 +329,8 @@ the GTK UI, and works the same way:
   *Preview only* / *Clean only* menu items are unavailable,
   `_start_worker` refuses to run cleaners, and options in the tree
   cannot be checked (a notice says cleaners are loading; unchecking
-  still works); shredding files or folders still works.  Menus, buttons and the rest of the window change
-  language after a restart.
+  still works). Shredding waits for the loader. Menus, buttons and the
+  rest of the window change language after a restart.
 - The language is applied at startup by
   `bleachbit.Language.setup_translation()`, which reads
   `get_active_language_code()`.  The portable build stores the
