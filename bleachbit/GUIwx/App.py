@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 class BleachBitWxApp(wx.App):
-    """Top-level :class:`wx.App` for the wx MVP."""
+    """Top-level :class:`wx.App` for the wx alpha."""
 
     def __init__(self, *args, auto_exit=False, shred_paths=None, **kwargs):
         # ``OnInit`` runs during ``wx.App.__init__``, so the parameters must

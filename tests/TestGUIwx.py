@@ -152,6 +152,7 @@ class GUIwxTestCase(common.BleachbitTestCase):
         """Run the wx App MainLoop briefly and exit."""
         self.assertIsInstance(self.app, self.BleachBitWxApp)
         self.assertIsNotNone(self.frame)
+        self.assertIn('(wx alpha)', self.frame.GetTitle())
         wx.CallLater(WX_SMOKE_EXIT_MS, self.app.ExitMainLoop)
         self.app.MainLoop()
         # Run the callbacks queued during the MainLoop but not yet

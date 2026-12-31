@@ -5,7 +5,7 @@
 # later.  See the COPYING file in the top-level directory.
 
 """
-Experimental wxPython GUI for BleachBit (MVP).
+Experimental wxPython GUI for BleachBit (alpha).
 
 This package coexists with the GTK GUI (``bleachbit.GuiApplication``).
 It is launched from the top-level script ``bleachbit-wx.py``.
@@ -13,7 +13,7 @@ It is launched from the top-level script ``bleachbit-wx.py``.
 Design notes
 ------------
 * Reuses ``bleachbit.Cleaner``, ``bleachbit.CleanerML``, ``bleachbit.Options``
-  and ``bleachbit.Worker`` unchanged.
+  and ``bleachbit.Worker``.
 * Runs ``Worker.run()`` on a background thread and marshals UI updates
   back to the wx main thread via ``wx.CallAfter``.
 * The thread seam is intentional so the worker can later move to a

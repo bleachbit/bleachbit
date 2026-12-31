@@ -5,7 +5,7 @@
 # later.  See the COPYING file in the top-level directory.
 
 """
-Main window for the experimental wxPython GUI (MVP).
+Main window for the experimental wxPython GUI.
 """
 
 import logging
@@ -16,14 +16,14 @@ import threading
 import wx
 import wx.dataview as dv
 
-from bleachbit import APP_NAME, APP_VERSION, Cleaner, FileUtilities
+from bleachbit import APP_NAME, Cleaner, FileUtilities
 from bleachbit.Cleaner import backends
 from bleachbit.Constant import REQUIRES_EXPERT_MODE
 from bleachbit.General import run_external_nowait, sanitize_surrogates
 from bleachbit.Language import get_text as _
 from bleachbit.Log import GtkLoggerHandler
 from bleachbit.Options import options
-from bleachbit.SystemInformation import get_outdated_build_notice
+from bleachbit.SystemInformation import get_outdated_build_notice, get_version
 from bleachbit.Wipe import detect_orphaned_wipe_files
 
 from bleachbit.GUIwx.Accessibility import NoticeBar, set_accessible_name, set_tooltip
@@ -478,10 +478,11 @@ class _CleanerTreeModel(dv.PyDataViewModel):
 
 
 class MainFrame(wx.Frame):
-    """Top-level window for the wx MVP."""
+    """Top-level window for the wx alpha."""
 
     def __init__(self, shred_paths=None, auto_exit=False):
-        title = '%s %s (wx)' % (APP_NAME, APP_VERSION)
+        self._version = f'{get_version()} (wx alpha)'
+        title = f'{APP_NAME} {self._version}'
         super().__init__(None, title=title, size=(900, 650))
         self.SetMinSize((640, 480))
 
@@ -1904,9 +1905,10 @@ class MainFrame(wx.Frame):
         from wx import adv
         info = adv.AboutDialogInfo()
         info.SetName(APP_NAME)
-        info.SetVersion(APP_VERSION + ' (wx MVP)')
+        info.SetVersion(self._version)
         info.SetDescription(
-            _('Program to clean unnecessary files'))
+            _('The wx interface and macOS support are experimental. '
+              'Use Preview to check what will change before cleaning.'))
         adv.AboutBox(info)
 
     def _on_close(self, evt):

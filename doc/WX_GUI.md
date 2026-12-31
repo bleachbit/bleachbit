@@ -1,9 +1,19 @@
-# Experimental wxPython GUI (MVP)
+# Experimental wxPython GUI (alpha)
 
-This is a minimal, experimental wxPython front-end for BleachBit that
-coexists with the existing GTK 3 GUI (`bleachbit/GuiApplication.py`)
-and the CLI (`bleachbit/CLI.py`).  It is *not* a replacement; both
-front-ends share the same backend, configuration, and on-disk state.
+The wxPython interface and macOS support are both experimental.
+The layout and workflows may change. The wx alpha shares its cleaning
+engine and, by default, saved checks and preferences with GTK and the CLI.
+
+## Trying the alpha
+
+Start with a cache you recognize. Choose Preview and inspect the Files
+tab. If a file should stay, select it, choose *Add to keep list*, and
+preview again. Return to Overview to review all checked options, even
+those hidden by a search. Clean permanently removes data.
+
+When reporting a problem, include the version, operating system, steps
+and what you expected to happen. Review paths and filenames before
+sharing any diagnostic text or screenshots.
 
 ## Goals being prototyped
 
@@ -404,7 +414,7 @@ and clean up its temporary files at the next checkpoint (up to a
 couple of seconds later).  The temporary files have an `atexit` hook
 as a safety net even if the process is killed outright.
 
-## Known MVP limitations
+## Known alpha limitations
 
 - The wx front-end does not check for software updates; the Updates
   page only edits the shared settings.
