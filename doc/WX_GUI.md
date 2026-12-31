@@ -155,7 +155,9 @@ the groups that were expanded before the search.
 Files and Log have independent searches. File search matches the path,
 cleaner, option, or action. Large searches run on a background thread.
 A new query, sort, or run cancels the previous search and discards late
-results. *Errors only* affects only the Log. File search and row selection
+results. *Errors only* affects only the Log. A new run clears both
+searches and *Errors only* so current messages are visible. When no
+messages match, the Log explains why it is empty. File search and row selection
 never limit the scope of the main Clean action. *Shred selected files…*
 always opens a separate review, even in expert mode. It requires a
 current, complete preview of ordinary files marked for deletion. The

@@ -759,12 +759,16 @@ class MainFrame(wx.Frame):
         log_tools.Add(self.chk_errors_only, 0,
                       wx.ALIGN_CENTER_VERTICAL | wx.LEFT, gap)
         log_sizer.Add(log_tools, 0, wx.EXPAND | wx.ALL, gap)
+        self.log_hint = wx.StaticText(
+            log_page, label=_('No log messages yet.'))
+        log_sizer.Add(self.log_hint, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, gap)
         self.log = wx.TextCtrl(
             log_page, style=wx.TE_MULTILINE | wx.TE_READONLY
             | wx.TE_DONTWRAP | wx.HSCROLL)
         set_accessible_name(self.log, _('Log'))
+        size = max(10, self.log.GetFont().GetPointSize())
         self.log.SetFont(
-            wx.Font(wx.FontInfo(10).Family(wx.FONTFAMILY_TELETYPE)))
+            wx.Font(wx.FontInfo(size).Family(wx.FONTFAMILY_TELETYPE)))
         log_sizer.Add(self.log, 1, wx.EXPAND)
         log_page.SetSizer(log_sizer)
         self.notebook.AddPage(log_page, _('Log'))
@@ -1164,6 +1168,8 @@ class MainFrame(wx.Frame):
         self.btn_abort.GetParent().Layout()
         if evt.GetSelection() == FILES and self._files_pending:
             self._refresh_results()
+        elif evt.GetSelection() == FILES:
+            self._update_file_count()
         elif evt.GetSelection() == LOG and self._log_dirty:
             self._refresh_log()
         evt.Skip()
@@ -2053,9 +2059,15 @@ class MainFrame(wx.Frame):
             # after a language change), so even the transient ``_gui``
             # cleaner can be erased before the worker reads it.
             return
-        self.log.SetValue('')
+        # A search or Review errors from the last operation should not
+        # hide the new run's diagnostics or totals.
+        self.log_filter.ChangeValue('')
+        self._log_query = ''
+        self.chk_errors_only.SetValue(False)
+        self._errors_only = False
+        self.log.ChangeValue('')
         self._log_entries = []
-        self._log_dirty = False
+        self._log_dirty = True
         self._log_display_count = 0
         self._log_truncated = False
         if really_delete:
@@ -2205,6 +2217,16 @@ class MainFrame(wx.Frame):
             self._log_display_count += 1
         if lines:
             self.log.AppendText(sanitize_surrogates(''.join(lines)))
+        if not self._log_display_count:
+            if self._log_query:
+                hint = _('No matching log messages.')
+            elif self._errors_only:
+                hint = _('No errors to show.')
+            else:
+                hint = _('No log messages yet.')
+            self.log_hint.SetLabel(hint)
+        if self.log_hint.Show(not self._log_display_count):
+            self.log_hint.GetParent().Layout()
 
     def _receive_results(self):
         """Take ownership after the worker has stopped appending rows."""
@@ -2649,7 +2671,10 @@ class MainFrame(wx.Frame):
         elif self._file_search is not None:
             text = _('Searching files\u2026')
         elif not self._outcome:
-            text = _('Run a preview to see files.')
+            text = (_('Run a preview to see files.') if self._selection else
+                    _('Select options in Overview, then run a preview.'))
+        elif not self._rows:
+            text = _('No file actions to show.')
         elif self._filter_text:
             text = _('Showing %(shown)d of %(total)d actions') % {
                 'shown': len(self._visible), 'total': len(self._rows)}

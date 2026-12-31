@@ -589,6 +589,9 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertEqual('[!] permission error', frame.log.GetValue())
             frame.log_filter.SetValue('nothing')
             self.assertEqual('', frame.log.GetValue())
+            self.assertTrue(frame.log_hint.IsShown())
+            self.assertEqual(module._('No matching log messages.'),
+                             frame.log_hint.GetLabel())
             frame._show_files(None)
             self.assertEqual(2, frame.results.GetItemCount())
             frame._focus_tree_search(None)
@@ -600,12 +603,26 @@ class GUIwxTestCase(common.BleachbitTestCase):
             frame._tree_model.set_option_checked(BROWSER1_ID, 'cache', True)
             self.assertTrue(frame.btn_clean.IsEnabled())
             preview()
+            self.assertEqual('', frame.log_filter.GetValue())
+            self.assertFalse(frame.chk_errors_only.GetValue())
+            frame.notebook.SetSelection(module.LOG)
+            self.assertIn(module._('Files to be deleted: %d') % 1,
+                          frame.log.GetValue())
+            self.assertFalse(frame.log_hint.IsShown())
+            frame._show_errors(None)
+            self.assertTrue(frame.log_hint.IsShown())
+            self.assertEqual(module._('No errors to show.'),
+                             frame.log_hint.GetLabel())
+            frame._focus_overview(None)
             frame._on_deselect_all(None)
             self.assertFalse(frame.btn_clean.IsEnabled())
             self.assertIsNone(frame._outcome)
             self.assertFalse(frame.overview.files.IsShown())
             self.assertEqual([], frame._rows)
             self.assertEqual(0, frame.results.GetItemCount())
+            frame._show_files(None)
+            self.assertEqual(module._('Select options in Overview, then run a preview.'),
+                             frame.file_count.GetLabelText())
             for path in paths:
                 self.assertTrue(os.path.isfile(path))
 
