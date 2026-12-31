@@ -661,6 +661,44 @@ class WorkerTestCase(common.BleachbitTestCase):
         self.assertExists(bak)
         self.assertEqual(worker.total_deleted, 1)
 
+    def test_abort_while_listing_files(self):
+        """The wx thread may receive Abort while enumerating a directory."""
+        path = self.write_file('still-listing', b'keep')
+        cleaner = TestCleaner.action_to_cleaner(
+            f'<action command="delete" search="file" path="{path}"/>')
+        worker = Worker(mock.Mock(), True, {'test': ['option1']})
+
+        def commands(_option):
+            worker.abort()
+            yield Command.Delete(path)
+
+        with mock.patch.dict(backends, {'test': cleaner}), \
+                mock.patch.object(cleaner, 'get_commands', commands):
+            list(worker.run())
+        self.assertTrue(worker.is_aborted)
+        self.assertExists(path)
+        self.assertEqual(0, worker.total_deleted)
+
+    def test_abort_during_deletion(self):
+        """A deletion that finished while aborting belongs in the report."""
+        path = self.write_file('already-removed', b'gone')
+        size = FileUtilities.getsize(path)
+        collect = mock.Mock()
+        worker = Worker(mock.Mock(), True, {'test': ['option1']},
+                        result_callback=collect)
+        delete = FileUtilities.delete
+
+        def delete_then_abort(*args, **kwargs):
+            removed = delete(*args, **kwargs)
+            worker.abort()
+            return removed
+
+        with mock.patch.object(FileUtilities, 'delete', delete_then_abort):
+            list(worker.execute(Command.Delete(path), 'test.option1'))
+        self.assertNotExists(path)
+        self.assertEqual((1, size), (worker.total_deleted, worker.total_bytes))
+        collect.assert_called_once()
+
     def test_backends_cleared_mid_run(self):
         """A cleaner refresh during a run does not stop the worker"""
         filename1 = self.mkstemp(prefix='bleachbit-test-worker')

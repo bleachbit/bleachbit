@@ -139,6 +139,10 @@ class Worker:
 
     def execute(self, cmd, operation_option):
         """Execute or preview the command"""
+        # The wx UI can request a stop while get_commands is still
+        # looking for the next file.
+        if self.is_aborted:
+            return
         ret = None
         try:
             for ret in cmd.execute(self.really_delete):
@@ -147,8 +151,12 @@ class Worker:
                     # allow user to abort, and
                     # display progress (if applicable).
                     yield ret
-                if self.is_aborted:
-                    return
+                    if self.is_aborted:
+                        return
+                elif self.is_aborted:
+                    # The command finished. Account for its result even
+                    # if Abort arrived while it was changing the file.
+                    break
         except SystemExit:
             logger.debug('%s raised SystemExit, which we do not honor', cmd)
         except Exception as e:
