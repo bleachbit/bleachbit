@@ -1065,6 +1065,41 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertEqual([], target.mock_calls)
         self.assertEqual([], thread.ui_errors)
 
+    def test_selection_is_locked_during_work(self):
+        """Changing a checkbox cannot stop a running job. Abort can."""
+        frame = self.frame
+        module = self.MainFrameModule
+        self._register_fake_cleaner()
+        with mock.patch.object(module, 'WorkerThread') as worker, \
+                mock.patch.object(frame, '_set_all_checked') as change, \
+                mock.patch.object(frame.tree, 'PopupMenu') as popup:
+            for delete in (False, True):
+                frame.SetStatusText('previous run')
+                frame._start_worker(delete, {BROWSER1_ID: ['cookies']})
+                try:
+                    self.assertEqual('', frame.GetStatusBar().GetStatusText())
+                    self.assertFalse(frame.tree.IsEnabled())
+                    self.assertFalse(frame.tree_search.IsEnabled())
+                    self.assertTrue(frame.btn_abort.IsEnabled())
+                    self.assertIn('Fauxfox - Cookies',
+                                  frame.overview.readable_text())
+                    frame._on_quick_select(None)
+                    frame._on_deselect_all(None)
+                    frame._show_tree_context_menu(None)
+                    popup.assert_not_called()
+                    change.assert_not_called()
+                    frame._on_abort(None)
+                    frame._on_abort(None)
+                    worker.return_value.abort.assert_called_once()
+                    self.assertFalse(frame.btn_abort.IsEnabled())
+                    self.assertIn(module._('Aborting\u2026'),
+                                  frame.overview.readable_text())
+                    worker.reset_mock()
+                finally:
+                    frame._finish_worker()
+                self.assertTrue(frame.tree.IsEnabled())
+                self.assertTrue(frame.tree_search.IsEnabled())
+
     def test_worker_abort_delivers_completion(self):
         """Let the generator send worker_done even after an abort."""
         target = mock.Mock()
@@ -2931,6 +2966,11 @@ class GUIwxTestCase(common.BleachbitTestCase):
             with mock.patch.object(frame, 'Close') as close:
                 frame.worker_done(Worker(), False)
                 close.assert_not_called()
+                for reason in ('is_aborted', 'total_errors'):
+                    interrupted = Worker()
+                    setattr(interrupted, reason, 1)
+                    frame.worker_done(interrupted, True)
+                    close.assert_not_called()
                 frame.worker_done(Worker(), True)
                 close.assert_called_once()
         finally:

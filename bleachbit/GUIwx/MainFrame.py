@@ -825,7 +825,7 @@ class MainFrame(wx.Frame):
         self.btn_abort.Bind(wx.EVT_BUTTON, self._on_abort)
         self.btn_quick.Bind(wx.EVT_BUTTON, self._on_quick_select)
         self.btn_deselect_all.Bind(wx.EVT_BUTTON, self._on_deselect_all)
-        self.gauge = wx.Gauge(panel, range=100)
+        self.gauge = wx.Gauge(panel, range=100, size=(self.FromDIP(120), -1))
         self.gauge.SetName(_('Progress'))
         self.status = wx.StaticText(panel, label='', style=wx.ST_ELLIPSIZE_END)
         self.status.SetName(_('Status'))
@@ -844,6 +844,9 @@ class MainFrame(wx.Frame):
         self._set_busy(False)
 
     def _set_busy(self, busy):
+        # A running worker uses a snapshot. Unchecking an option here
+        # would not stop that worker from deleting its files.
+        self._tree_panel.Enable(not busy)
         for control in (self.btn_abort, self.status, self.gauge):
             control.Show(busy)
         self.btn_preview.Show(not busy)
@@ -1198,6 +1201,8 @@ class MainFrame(wx.Frame):
         self.log.SetFocus()
 
     def _focus_tree_search(self, _evt):
+        if self._worker_thread is not None:
+            return
         if self.notebook.GetSelection() == FILES:
             self.notebook.SetSelection(OVERVIEW)
         self.tree_search.SetFocus()
@@ -1206,6 +1211,8 @@ class MainFrame(wx.Frame):
     def _focus_filter(self, _evt):
         search = {OVERVIEW: self.tree_search, FILES: self.filter_entry,
                   LOG: self.log_filter}[self.notebook.GetSelection()]
+        if not search.IsEnabled():
+            return
         search.SetFocus()
         search.SelectAll()
 
@@ -1408,10 +1415,19 @@ class MainFrame(wx.Frame):
         elif self._worker_thread is not None:
             title = _('Cleaning\u2026') if self._current_really_delete else _(
                 'Previewing\u2026')
-            detail = (_('Data is being removed.') if self._current_really_delete
-                      else _('Nothing is being deleted.'))
+            if not self.btn_abort.IsEnabled():
+                title = _('Aborting\u2026')
+            detail = (_('Abort cannot restore data already removed.')
+                      if self._current_really_delete else _('Nothing is being deleted.'))
+            if '_gui' in self._run_scope:
+                scope = _('Shred')
+            else:
+                scope = _('Options in this run: %d') % sum(
+                    map(len, self._run_scope.values()))
+                names = self._operation_names(self._run_scope)
+                detail += '\n\n' + '\n'.join(names)
             self.overview.display(
-                kicker=selection, title=title, summary=detail)
+                kicker=scope, title=title, summary=detail)
         elif name:
             self.overview.display(
                 kicker=context, title=name, summary=description,
@@ -1557,6 +1573,8 @@ class MainFrame(wx.Frame):
 
     def _on_quick_select(self, _evt):
         """Select known option types without inferring safety from labels."""
+        if self._worker_thread is not None:
+            return
         if self._loader_thread is not None:
             self.show_infobar(_('Loading native cleaners\u2026'))
             return
@@ -1567,7 +1585,9 @@ class MainFrame(wx.Frame):
         self.SetStatusText(_('Review the checked options before cleaning.'))
 
     def _on_deselect_all(self, _evt):
-        if self._worker_thread is None and not self._current_really_delete:
+        if self._worker_thread is not None:
+            return
+        if not self._current_really_delete:
             self._reset_run()
         self._set_all_checked(False)
         self.SetStatusText('')
@@ -1593,6 +1613,8 @@ class MainFrame(wx.Frame):
         self._show_tree_context_menu(evt.GetItem())
 
     def _show_tree_context_menu(self, item, pos=wx.DefaultPosition):
+        if self._worker_thread is not None:
+            return
         menu = wx.Menu()
         obj = None
         if item and item.IsOk():
@@ -1821,9 +1843,11 @@ class MainFrame(wx.Frame):
             consequences=consequences)
 
     def _on_abort(self, _evt):
-        if self._worker_thread is not None:
-            self.SetStatusText(_('Aborting\u2026'))
+        if self._worker_thread is not None and self.btn_abort.IsEnabled():
             self._worker_thread.abort()
+            self.btn_abort.Disable()
+            self.SetStatusText(_('Aborting\u2026'))
+            self._refresh_overview()
 
     def _on_system_information(self, _evt):
         """Show the system information dialog."""
@@ -2126,6 +2150,7 @@ class MainFrame(wx.Frame):
         self._dismiss_protection_notice()
         self._reset_run()
         self.gauge.SetValue(0)
+        self.SetStatusText('')
         self.status.SetLabel('')
         self._current_really_delete = really_delete
         # Worker.run moves delayed options out of its copy of the lists.
@@ -2133,7 +2158,9 @@ class MainFrame(wx.Frame):
         self._run_is_selection = is_selection
         self._run_scope = {cid: list(ids) for cid, ids in operations.items()}
         self._worker_thread = worker_thread
-        had_focus = wx.Window.FindFocus() in (self.btn_preview, self.btn_clean)
+        focus = wx.Window.FindFocus()
+        had_focus = (focus in (self.btn_preview, self.btn_clean)
+                     or (focus and self._tree_panel.IsDescendant(focus)))
         self._set_busy(True)
         if self.notebook.GetSelection() != OVERVIEW:
             self.notebook.SetSelection(OVERVIEW)
@@ -2282,7 +2309,12 @@ class MainFrame(wx.Frame):
         except (TypeError, ValueError):
             return
         frac = max(0.0, min(1.0, frac))
-        self.gauge.SetValue(int(frac * 100))
+        if frac:
+            self.gauge.SetValue(int(frac * 100))
+        else:
+            # A single cleaner may run for minutes without another
+            # progress update. On macOS Pulse starts a native animation.
+            self.gauge.Pulse()
 
     def update_total_size(self, size):
         human = FileUtilities.bytes_to_human(size)
@@ -2323,6 +2355,7 @@ class MainFrame(wx.Frame):
         self._finish_worker()
         self.gauge.SetValue(0)
         self.status.SetLabel(message)
+        self.SetStatusText(_('Operation failed'))
         if self._auto_exit:
             self.Close()
 
@@ -2332,6 +2365,8 @@ class MainFrame(wx.Frame):
         self.gauge.SetValue(100)
         if worker.is_aborted:
             done_msg = _('Aborted.')
+        elif worker.total_errors:
+            done_msg = _('Partial results.')
         else:
             done_msg = _('Done.')
         # Results may be filtered and the final batch has not painted yet.
@@ -2380,9 +2415,8 @@ class MainFrame(wx.Frame):
             wx.CallAfter(self._review_shred, worker)
             return
         self._finish_worker()
-        if really_delete and options.get('exit_done'):
-            # "Exit after cleaning" in Preferences, as in
-            # GuiWindow.GUI.worker_done.
+        if really_delete and options.get('exit_done') and not self._partial:
+            # Keep partial results visible after an abort or error.
             self.Close()
             return
         if self._auto_exit and not worker.is_aborted:

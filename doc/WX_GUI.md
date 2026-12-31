@@ -236,8 +236,8 @@ confirmation explains that more files may be affected.
   On macOS the list keeps System and cleaners targeting protected
   locations such as Downloads or app containers visible without scanning
   them. A preview or clean can still prompt for access to those locations.
-- *Exit after cleaning* (`exit_done`) closes the window when a clean
-  (not a preview) finishes.
+- *Exit after cleaning* (`exit_done`) closes the window after a successful
+  clean. Previews and partial results stay open for review.
 - *Remember window geometry*: the window position, size and maximized
   state are saved to `window_x`, `window_y`, `window_width`,
   `window_height` and `window_maximized` on close, and restored at
@@ -390,10 +390,13 @@ confirmation, including in expert mode.
 
 ## Aborting a long-running operation
 
+The checklist is disabled while work is running. Overview names the
+options in the current run, including for a single-option operation.
 Closing the window cancels a preview without a dialog. During cleaning,
 wx asks whether to abort and exit. **Abort** replaces the action buttons
-while the worker runs and sets `Worker.is_aborted = True`. The worker
-generator checks that flag at every yield point, including the
+while the worker runs. It stops further work at the next checkpoint.
+Data already removed stays deleted. The worker
+checks for cancellation before starting a command and during the
 2-second yield inside `Wipe.wipe_path` used for `system.empty_space`,
 so pressing Abort during a free-space wipe causes the wipe to stop
 and clean up its temporary files at the next checkpoint (up to a
