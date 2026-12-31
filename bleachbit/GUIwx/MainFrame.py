@@ -29,6 +29,7 @@ from bleachbit.Wipe import detect_orphaned_wipe_files
 
 from bleachbit.GUIwx.Accessibility import NoticeBar, set_accessible_name, set_tooltip
 from bleachbit.GUIwx.Dialogs import (SettingsReadErrorDialog,
+                                     add_delete_buttons,
                                      delete_confirmation_dialog,
                                      gtk_mnemonic_to_wx as _gtk_mnemonic_to_wx)
 from bleachbit.GUIwx.LoaderThread import LoaderThread
@@ -129,19 +130,11 @@ class _ShredDialog(wx.Dialog):
         if rows:
             self.paths.Select(0)
             self.selected_path.ChangeValue(display_path(rows[0].path))
-        self.confirm = None
         # A recovery preview is mandatory even when confirmations are off.
-        if options.get('expert_mode') and options.get('delete_confirmation'):
-            self.confirm = wx.CheckBox(self, label=_("Confirm before delete"))
-            self.confirm.SetValue(True)
-            layout.Add(self.confirm, 0, wx.LEFT | wx.RIGHT, 12)
-        buttons = self.CreateButtonSizer(wx.OK | wx.CANCEL)
-        self.FindWindow(wx.ID_OK).SetLabel(_gtk_mnemonic_to_wx(_("_Delete")))
-        cancel = self.FindWindow(wx.ID_CANCEL)
-        cancel.SetDefault()
-        cancel.SetFocus()
-        self.SetEscapeId(wx.ID_CANCEL)
-        layout.Add(buttons, 0, wx.EXPAND | wx.ALL, 12)
+        confirm = (options.get('expert_mode')
+                   and options.get('delete_confirmation'))
+        self.confirm = add_delete_buttons(
+            self, layout, True if confirm else None)
         self.SetSizerAndFit(layout)
 
     def _show_path(self, event):

@@ -3424,6 +3424,37 @@ class GUIwxTestCase(common.BleachbitTestCase):
             # Cancel does not open the browser.
             launch.assert_not_called()
 
+    def test_long_delete_details(self):
+        """Keep exact paths in a bounded, scrollable confirmation."""
+        from bleachbit.GUIwx import Dialogs
+        self.addCleanup(options.set, 'expert_mode', options.get('expert_mode'))
+        self.addCleanup(options.set, 'delete_confirmation',
+                        options.get('delete_confirmation'))
+        options.set('expert_mode', True)
+        options.set('delete_confirmation', True)
+        path = '/Users/test/' + 'long-folder/' * 12 + 'Finance & Operations'
+
+        def cancel(dlg):
+            self.assertEqual(expected, dlg.details.GetValue())
+            self.assertLess(dlg.GetSize().width, dlg.FromDIP(700))
+            self.assertLess(dlg.GetSize().height, dlg.FromDIP(480))
+            self.assertEqual(wx.ID_CANCEL, dlg.GetDefaultItem().GetId())
+            self.assertEqual(wx.ID_CANCEL, dlg.GetEscapeId())
+            self.assertTrue(dlg.confirm.GetValue())
+            dlg.confirm.SetValue(False)
+            return wx.ID_CANCEL
+
+        with mock.patch.object(Dialogs, 'IS_MAC', True), \
+                mock.patch.object(Dialogs._DeleteDetailsDialog,
+                                  'ShowModal', cancel), \
+                mock.patch.object(wx.RichMessageDialog, 'ShowModal',
+                                  side_effect=AssertionError):
+            for expected in (path, '\n'.join([path] * 80)):
+                self.assertFalse(Dialogs.delete_confirmation_dialog(
+                    self.frame, True, scope='System - Custom',
+                    selection=expected))
+                self.assertTrue(options.get('delete_confirmation'))
+
     def test_confirmation_dialogs(self):
         """Confirmations default to Cancel, which Escape also chooses."""
         from bleachbit.GUIwx import Dialogs
@@ -3466,8 +3497,9 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 pass
 
         try:
-            with mock.patch.object(Dialogs.wx, 'RichMessageDialog',
-                                   FakeDialog):
+            with mock.patch.object(Dialogs, 'IS_MAC', False), \
+                    mock.patch.object(Dialogs.wx, 'RichMessageDialog',
+                                      FakeDialog):
                 options.set('expert_mode', False)
                 self.assertTrue(Dialogs.delete_confirmation_dialog(None, True))
                 dlg = created[-1]

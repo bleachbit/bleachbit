@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 import wx
 
 import bleachbit
-from bleachbit import IS_POSIX
+from bleachbit import IS_MAC, IS_POSIX
 from bleachbit.GUIwx.Accessibility import set_accessible_name
 from bleachbit.Language import get_text as _
 from bleachbit.Options import options
@@ -106,6 +106,57 @@ class SettingsReadErrorDialog(wx.Dialog):
         self.SetSizerAndFit(layout)
 
 
+def add_delete_buttons(dialog, layout, confirm):
+    """Add the optional expert setting and default to Cancel."""
+    checkbox = None
+    if confirm is not None:
+        checkbox = wx.CheckBox(dialog, label=_("Confirm before delete"))
+        checkbox.SetValue(confirm)
+        layout.Add(checkbox, 0, wx.LEFT | wx.RIGHT, 12)
+    buttons = dialog.CreateButtonSizer(wx.OK | wx.CANCEL)
+    dialog.FindWindow(wx.ID_OK).SetLabel(gtk_mnemonic_to_wx(_("_Delete")))
+    cancel = dialog.FindWindow(wx.ID_CANCEL)
+    cancel.SetLabel(_cancel_label())
+    cancel.SetDefault()
+    cancel.SetFocus()
+    dialog.SetEscapeId(wx.ID_CANCEL)
+    layout.Add(buttons, 0, wx.EXPAND | wx.ALL, 12)
+    return checkbox
+
+
+class _DeleteDetailsDialog(wx.Dialog):
+    """Keep long selections readable on macOS.
+
+    wxOSX expands rich message details into an unbounded static label.
+    It can move the buttons off screen and eat ampersands in filenames.
+    """
+
+    def __init__(self, parent, title, question, message, details, confirm):
+        super().__init__(parent, title=title,
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        layout = wx.BoxSizer(wx.VERTICAL)
+        heading = wx.StaticText(self, label=question)
+        heading.SetFont(heading.GetFont().Bold())
+        heading.Wrap(self.FromDIP(540))
+        layout.Add(heading, 0, wx.ALL, 12)
+        if message:
+            summary = wx.StaticText(self)
+            summary.SetLabelText(message)
+            summary.Wrap(self.FromDIP(540))
+            layout.Add(summary, 0, wx.LEFT | wx.RIGHT, 12)
+        self.details = wx.TextCtrl(
+            self, value=details,
+            style=wx.TE_READONLY | wx.TE_MULTILINE | wx.TE_CHARWRAP)
+        set_accessible_name(self.details, _('Details'))
+        self.details.SetMinSize(self.FromDIP((540, 150)))
+        layout.Add(self.details, 1, wx.EXPAND | wx.ALL, 12)
+        self.confirm = add_delete_buttons(self, layout, confirm)
+        self.SetSizerAndFit(layout)
+
+    def IsCheckBoxChecked(self):  # noqa: N802 - wx.RichMessageDialog API
+        return self.confirm is not None and self.confirm.GetValue()
+
+
 def delete_confirmation_dialog(parent, mention_preview, *, scope='', selection='',
                                consequences=''):
     """Return whether it is OK to delete files.
@@ -113,52 +164,49 @@ def delete_confirmation_dialog(parent, mention_preview, *, scope='', selection='
     Only an approved deletion can change future confirmations in
     expert mode. Cancel and Escape leave the setting alone.
     """
-    # Keep the question short enough for small screens. The actual scope
-    # and any consequences follow in the native extended message.
-    question_text = _("Permanently delete the selected data?")
-    # OK/Cancel (relabelled) rather than Yes/No, so Escape cancels.
-    # Cancel is the default button, like the GTK dialog.
-    dlg = wx.RichMessageDialog(
-        parent, question_text,
-        # TRANSLATORS: Title of the delete confirmation dialog.
-        _("Delete confirmation"),
-        wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_WARNING)
-    if scope or mention_preview or selection or consequences:
-        message = scope
-        details = []
-        if selection:
-            if len(selection) > 300 or selection.count('\n') > 4:
-                details.append(selection)
-            else:
-                message += '\n' + selection
-        if mention_preview:
-            message = '\n'.join(s for s in (
-                message, _('Files may have changed since the preview.')) if s)
-        if consequences:
-            if len(consequences) > 450 or consequences.count('\n') > 6:
-                details.insert(0, consequences)
-            else:
-                message += '\n\n' + consequences
+    # TRANSLATORS: Title of the delete confirmation dialog.
+    title = _("Delete confirmation")
+    question = _("Permanently delete the selected data?")
+    message = scope
+    details = []
+    if selection:
+        if (len(selection) > 300 or selection.count('\n') > 4 or
+                (IS_MAC and parent and any(
+                    parent.GetTextExtent(line).width > parent.FromDIP(540)
+                    for line in selection.splitlines()))):
+            details.append(selection)
+        else:
+            message += '\n' + selection
+    if mention_preview:
+        message = '\n'.join(s for s in (
+            message, _('Files may have changed since the preview.')) if s)
+    if consequences:
+        if len(consequences) > 450 or consequences.count('\n') > 6:
+            details.insert(0, consequences)
+        else:
+            message += '\n\n' + consequences
+    confirm = (bool(options.get('delete_confirmation'))
+               if options.get('expert_mode') else None)
+    if IS_MAC and details:
+        dlg = _DeleteDetailsDialog(parent, title, question, message,
+                                   '\n\n'.join(details), confirm)
+    else:
+        dlg = wx.RichMessageDialog(
+            parent, question, title,
+            wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_WARNING)
         if details:
-            # Keep Cancel reachable. Always show short warnings directly,
-            # even when the list of checked options is long.
             message += '\n\n' + _('Review Details before deleting.')
             dlg.ShowDetailedText('\n\n'.join(details))
-        dlg.SetExtendedMessage(message)
-    dlg.SetOKCancelLabels(
-        # TRANSLATORS: Label for the Delete button in the file choose dialog
-        # and delete confirmation dialog.
-        gtk_mnemonic_to_wx(_("_Delete")), _cancel_label())
-    expert_mode = options.get('expert_mode')
-    if expert_mode:
-        dlg.ShowCheckBox(
-            # TRANSLATORS: Check button shown in the confirm delete dialog.
-            # If unchecked, then it will not confirm next time.
-            _("Confirm before delete"),
-            bool(options.get('delete_confirmation')))
+        if message:
+            dlg.SetExtendedMessage(message)
+        dlg.SetOKCancelLabels(
+            # TRANSLATORS: Button label in the delete confirmation dialog.
+            gtk_mnemonic_to_wx(_("_Delete")), _cancel_label())
+        if confirm is not None:
+            dlg.ShowCheckBox(_("Confirm before delete"), confirm)
     try:
         ret = dlg.ShowModal()
-        if expert_mode and ret == wx.ID_OK:
+        if confirm is not None and ret == wx.ID_OK:
             options.set('delete_confirmation', dlg.IsCheckBoxChecked())
     finally:
         dlg.Destroy()

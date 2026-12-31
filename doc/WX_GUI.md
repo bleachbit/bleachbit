@@ -291,8 +291,9 @@ Cookie options have a short *May sign you out* note. **Before you clean**
 groups consequences for the checked options, including any hidden by
 search. The final delete confirmation names the requested cleaners and
 options, flags an out-of-date preview and explains the scope of Clean
-from Files. Long selections or warnings are available in Details to keep
-Cancel within reach. Short warnings stay visible.
+from Files. Long selections or warnings appear in Details. On macOS
+the list opens expanded in a scrollable box to keep Cancel within reach.
+Short warnings stay visible.
 
 - Turning on *Expert mode* in Preferences still asks for confirmation.
 - Options with a cleaner warning are marked *Expert only*. Without
