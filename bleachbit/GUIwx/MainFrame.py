@@ -982,7 +982,16 @@ class MainFrame(wx.Frame):
     # ------------------------------------------------------------------
     # Cleaner registration (async)
     # ------------------------------------------------------------------
+    def _is_closing(self):
+        """Close detaches the log handler before wx destroys the frame.
+
+        A CallAfter callback can still run between those two events.
+        """
+        return not self or self.IsBeingDeleted() or self._log_handler is None
+
     def _load_cleaners(self):
+        if self._is_closing():
+            return
         message = _('Loading native cleaners\u2026')
         self._set_cleaner_load_status(message)
         self.SetStatusText(message)
@@ -999,9 +1008,12 @@ class MainFrame(wx.Frame):
         self._loader_thread.start()
 
     def _on_loader_progress(self, msg):
-        self.SetStatusText(msg)
+        if not self._is_closing():
+            self.SetStatusText(msg)
 
     def _on_loader_done(self, hidden=None):
+        if self._is_closing():
+            return
         self._loader_thread = None
         self.gauge.SetValue(0)
         self._hidden_cleaners = set(hidden or ())
@@ -1045,7 +1057,7 @@ class MainFrame(wx.Frame):
 
     def _prompt_orphaned_wipe_files(self, paths):
         """Offer a preview without interrupting another operation or dialog."""
-        if not self or self.IsBeingDeleted() or self._log_handler is None:
+        if self._is_closing():
             return
         if self._worker_thread is not None or self._loader_thread is not None:
             return
@@ -1127,6 +1139,8 @@ class MainFrame(wx.Frame):
                    for option_id, _option_name in cleaner.get_options())
 
     def _on_loader_error(self, _exc):
+        if self._is_closing():
+            return
         self._loader_thread = None
         self.gauge.SetValue(0)
         message = _('Failed to load cleaners.  See log for details.')
@@ -1397,7 +1411,7 @@ class MainFrame(wx.Frame):
     def _flush_selection_status(self):
         """Finish the search control's layout before updating the status bar."""
         text, self._pending_selection_status = self._pending_selection_status, None
-        if self and self._worker_thread is None:
+        if not self._is_closing() and self._worker_thread is None:
             self.SetStatusText(text, 1)
 
     def _refresh_overview(self):
@@ -2028,7 +2042,7 @@ class MainFrame(wx.Frame):
     def _confirm_pending_warnings(self):
         """Finish the native checkbox event before offering inline consent."""
         self._confirming_warnings = False
-        if not self or not self._pending_warnings:
+        if self._is_closing() or not self._pending_warnings:
             return
         # Reselecting an active notebook page on wxGTK can focus the
         # first button just as the inline review hides it.
@@ -2315,7 +2329,8 @@ class MainFrame(wx.Frame):
             wx.CallAfter(self.append_text, msg, tag)
 
     def append_text(self, msg, tag=None):
-        self.append_messages([(msg, tag)])
+        if not self._is_closing():
+            self.append_messages([(msg, tag)])
 
     def append_messages(self, entries):
         """Store diagnostics in order. Only paint them when reading Log."""
@@ -2874,6 +2889,8 @@ class MainFrame(wx.Frame):
             self.shred_paths(paths)
 
     def shred_paths(self, paths, *, force_preview=False, files_only=False):
+        if self._is_closing():
+            return
         if not paths:
             if self._auto_exit:
                 self.Close()
@@ -2893,7 +2910,8 @@ class MainFrame(wx.Frame):
                 self.Close()
             return
         # The modal dialog can dispatch other pending events.
-        if self._worker_thread is not None or self._loader_thread is not None:
+        if (self._is_closing() or self._worker_thread is not None
+                or self._loader_thread is not None):
             return
         # Register a transient cleaner; the GTK UI uses the same hook.
         backends['_gui'] = Cleaner.create_simple_cleaner(
@@ -2905,7 +2923,7 @@ class MainFrame(wx.Frame):
 
     def _review_shred(self, worker):
         """Only a successful preview can lead to a confirmed shred."""
-        if not self or self.IsBeingDeleted():
+        if self._is_closing():
             return
         approved = False
         try:

@@ -1150,6 +1150,32 @@ class GUIwxTestCase(common.BleachbitTestCase):
         self.assertEqual([], target.mock_calls)
         self.assertEqual([], thread.ui_errors)
 
+    def test_close_drops_startup_callbacks(self):
+        """Quit can arrive between loading cleaners and a deferred shred."""
+        module = self.MainFrameModule
+        path = self.write_file('startup', b'test')
+        for loaded in (False, True):
+            frame = module.MainFrame(shred_paths=[path])
+            with self.subTest(loaded=loaded), \
+                    mock.patch.object(module, 'LoaderThread') as loader, \
+                    mock.patch.object(frame, '_save_geometry'), \
+                    mock.patch.object(frame, '_populate_tree') as populate, \
+                    mock.patch.object(frame, '_start_worker') as start, \
+                    mock.patch.dict(module.backends):
+                self.app.ProcessPendingEvents()
+                loader.return_value.start.assert_called_once()
+                if loaded:
+                    frame._on_loader_done([])
+                    populate.reset_mock()
+                else:
+                    wx.CallAfter(frame._on_loader_done, [])
+                wx.CallAfter(frame.append_text, 'late message')
+                self.assertTrue(frame.Close())
+                self.app.ProcessPendingEvents()
+                start.assert_not_called()
+                populate.assert_not_called()
+                self.assertNotIn(('late message', None), frame._log_entries)
+
     def test_selection_is_locked_during_work(self):
         """Changing a checkbox cannot stop a running job. Abort can."""
         frame = self.frame
