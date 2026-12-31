@@ -1934,6 +1934,49 @@ class GUIwxTestCase(common.BleachbitTestCase):
             frame._on_deselect_all(None)
             self.assertEqual({}, frame._selection)
 
+    def test_filtered_tree_notifies_only_visible_rows(self):
+        """wxMSW rejects updates to items missing from the search results."""
+        from bleachbit.Cleaner import Cleaner, backends
+        frame = self.frame
+        model = frame._tree_model
+        browser = Cleaner(BROWSER1_ID, 'Fauxfox')
+        browser.add_option('cache', 'Cache', 'Temporary files')
+        browser.add_option('cookies', 'Cookies', 'Website data')
+        other = Cleaner(BROWSER2_ID, 'Pseudromium')
+        other.add_option('logs', 'Logs', 'Diagnostic files')
+        self.addCleanup(frame._populate_tree)
+        self.addCleanup(frame.tree_search.SetValue, '')
+        browsers = {BROWSER1_ID: browser, BROWSER2_ID: other}
+        with mock.patch.dict(backends, browsers, clear=True):
+            frame._populate_tree()
+            frame.tree_search.SetValue('Cache')
+            parent = model.ObjectToItem(model.cleaner_node(BROWSER1_ID))
+            cache = model.ObjectToItem(model.option_node(BROWSER1_ID, 'cache'))
+            cookies = model.option_node(BROWSER1_ID, 'cookies')
+            hidden = model.cleaner_node(BROWSER2_ID)
+            with mock.patch.object(model, 'ValueChanged') as value, \
+                    mock.patch.object(model, 'ItemChanged') as item:
+                model.set_option_checked(BROWSER1_ID, 'cookies', True)
+                model.set_option_checked(BROWSER2_ID, 'logs', True)
+                model.set_display(BROWSER1_ID, 'cookies', 'Cookies   1 KB')
+                model.set_display(BROWSER2_ID, -1, 'Pseudromium   2 KB')
+                self.assertEqual('Cookies   1 KB', cookies.display)
+                self.assertEqual('Pseudromium   2 KB', hidden.display)
+                self.assertEqual(
+                    {BROWSER1_ID: ['cookies'], BROWSER2_ID: ['logs']},
+                    frame._selection)
+                frame._uncheck_option(BROWSER2_ID, 'logs')
+                frame._on_quick_select(None)
+                frame._on_deselect_all(None)
+                self.assertEqual({}, frame._selection)
+                self.assertEqual(
+                    [mock.call(cache, 0)] * 2, value.call_args_list)
+                self.assertEqual(
+                    [mock.call(parent)] * 2, item.call_args_list)
+            frame.tree_search.SetValue('')
+            self.assertEqual(cookies.label, cookies.display)
+            self.assertEqual(hidden.name, hidden.display)
+
     def test_filtered_group_menu_preserves_hidden_checks(self):
         """The menu cannot silently include other options, even on uncheck."""
         from bleachbit.Cleaner import Cleaner, backends

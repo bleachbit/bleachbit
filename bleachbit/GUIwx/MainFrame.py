@@ -293,27 +293,27 @@ class _CleanerTreeModel(dv.PyDataViewModel):
         self.Cleared()
 
     # -- filter helpers ----------------------------------------------
-    def _cleaner_matches(self, cn):
+    def _matches_filter(self, node):
         if not self._filter:
             return True
+        cn = self._cleaner_by_id[node.cleaner_id]
         if self._filter in cn.name.lower():
             return True
+        if isinstance(node, _OptionNode):
+            return self._filter in node.label.lower()
         return any(self._filter in o.label.lower()
                    for o in self._options.get(cn.cleaner_id, ()))
 
     def visible_cleaners(self):
         if not self._filter:
             return self._cleaners
-        return [c for c in self._cleaners if self._cleaner_matches(c)]
+        return [c for c in self._cleaners if self._matches_filter(c)]
 
     def visible_options(self, cleaner_id):
         opts = self._options.get(cleaner_id, [])
         if not self._filter:
             return opts
-        cn = self._cleaner_by_id.get(cleaner_id)
-        if cn and self._filter in cn.name.lower():
-            return opts
-        return [o for o in opts if self._filter in o.label.lower()]
+        return [o for o in opts if self._matches_filter(o)]
 
     def all_options(self, cleaner_id):
         return self._options.get(cleaner_id, [])
@@ -438,14 +438,21 @@ class _CleanerTreeModel(dv.PyDataViewModel):
             self.on_change(obj.cleaner_id if uncheck else None)
         return True
 
+    def notify_option_changed(self, node):
+        """Repaint a visible checkbox and report whether its parent changed."""
+        # wxMSW asserts if we notify it about a row excluded by GetChildren.
+        # Clearing the search will read the new state from Options.
+        if not self._matches_filter(node):
+            return False
+        self.ValueChanged(self.ObjectToItem(node), 0)
+        return True
+
     def set_option_checked(self, cleaner_id, option_id, checked):
         """Persist an option's check state and repaint its rows."""
         options.set_tree(cleaner_id, option_id, checked)
         node = self.option_node(cleaner_id, option_id)
-        if node is not None:
-            self.ValueChanged(self.ObjectToItem(node), 0)
-        cn = self._cleaner_by_id.get(cleaner_id)
-        if cn is not None:
+        if node is not None and self.notify_option_changed(node):
+            cn = self._cleaner_by_id[cleaner_id]
             self.ItemChanged(self.ObjectToItem(cn))
         if self.on_change:
             self.on_change()
@@ -459,28 +466,26 @@ class _CleanerTreeModel(dv.PyDataViewModel):
         return False
 
     # -- label updates (size suffix) ---------------------------------
+    def _set_display(self, node, display):
+        if node is None or node.display == display:
+            return
+        node.display = display
+        if self._matches_filter(node):
+            self.ItemChanged(self.ObjectToItem(node))
+
     def clear_sizes(self):
         """Drop old estimates without collapsing the tree or moving focus."""
         for cleaner in self._cleaners:
-            if cleaner.display != cleaner.name:
-                cleaner.display = cleaner.name
-                self.ItemChanged(self.ObjectToItem(cleaner))
+            self._set_display(cleaner, cleaner.name)
             for node in self.all_options(cleaner.cleaner_id):
-                if node.display != node.label:
-                    node.display = node.label
-                    self.ItemChanged(self.ObjectToItem(node))
+                self._set_display(node, node.label)
 
     def set_display(self, cleaner_id, option_id, display):
         if option_id is None or option_id == -1:
-            cn = self._cleaner_by_id.get(cleaner_id)
-            if cn is not None:
-                cn.display = display
-                self.ItemChanged(self.ObjectToItem(cn))
-            return
-        o = self.option_node(cleaner_id, option_id)
-        if o is not None:
-            o.display = display
-            self.ItemChanged(self.ObjectToItem(o))
+            node = self.cleaner_node(cleaner_id)
+        else:
+            node = self.option_node(cleaner_id, option_id)
+        self._set_display(node, display)
 
 
 class MainFrame(wx.Frame):
@@ -1614,8 +1619,8 @@ class MainFrame(wx.Frame):
         """
         self._dismiss_protection_notice()
         self._pending_warnings.clear()
-        touched = set()
         for cn in self._tree_model.cleaner_nodes():
+            touched = False
             nodes = (self._tree_model.visible_options(cn.cleaner_id) if checked
                      else self._tree_model.all_options(cn.cleaner_id))
             for o in nodes:
@@ -1625,12 +1630,9 @@ class MainFrame(wx.Frame):
                     if wanted and not self._allow_enable(o.cleaner_id, o.option_id):
                         continue
                     options.set_tree(o.cleaner_id, o.option_id, wanted)
-                    self._tree_model.ValueChanged(
-                        self._tree_model.ObjectToItem(o), 0)
-                    touched.add(o.cleaner_id)
-        for cleaner_id in touched:
-            cn = self._tree_model.cleaner_node(cleaner_id)
-            if cn is not None:
+                    if self._tree_model.notify_option_changed(o):
+                        touched = True
+            if touched:
                 self._tree_model.ItemChanged(
                     self._tree_model.ObjectToItem(cn))
 
@@ -2662,16 +2664,7 @@ class MainFrame(wx.Frame):
         o = self._tree_model.option_node(cleaner_id, option_id)
         if o is None:
             return
-        # Persist + notify the model so the row repaints and the
-        # cleaner's check/bold state recomputes.
-        options.set_tree(cleaner_id, option_id, False)
-        self._tree_model.ValueChanged(
-            self._tree_model.ObjectToItem(o), 0)
-        cn = self._tree_model.cleaner_node(cleaner_id)
-        if cn is not None:
-            self._tree_model.ItemChanged(
-                self._tree_model.ObjectToItem(cn))
-        self._selection_changed()
+        self._tree_model.set_option_checked(cleaner_id, option_id, False)
         cleaner = backends.get(cleaner_id)
         cname = cleaner.get_name() if cleaner else cleaner_id
         self.SetStatusText(
