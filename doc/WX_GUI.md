@@ -36,6 +36,21 @@ Or via pip:
 pip install wxPython
 ```
 
+### Running from source on macOS
+
+After installing the dependencies, run `make run-wx` from the checkout.
+This opens `build/macos/BleachBit Source.app`. It uses `.venv/bin/python`
+if present, otherwise `python3`. To choose another interpreter, run
+`make run-wx PYTHON=/path/to/python`.
+
+The development app has its own ID, `org.bleachbit.BleachBit.wx.dev`.
+Quit with Command-Q and reopen it in Finder to try source changes.
+Run `make run-wx` again if you move the checkout or change interpreters.
+The app depends on this checkout. Use the packaged build for distribution.
+
+The launcher keeps preferences in `build/macos/dev-settings` by default.
+**Clean still affects real files.** Use Preview to review the scope.
+
 ## File layout
 
 ```

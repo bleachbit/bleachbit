@@ -21,6 +21,9 @@ INSTALL_SCRIPT = $(INSTALL) -m 755
 # the missing parents with the umask
 INSTALL_DIR = umask 022 && $(INSTALL) -d -m 755
 
+# Prefer the checkout's virtual environment for the source GUI only.
+WX_PYTHON := $(or $(PYTHON),$(wildcard .venv/bin/python),python3)
+
 # if not specified, do not check coverage
 PYTHON ?= python3
 # Quoted form for calling Python. Windows CI passes a backslash path that bash
@@ -83,6 +86,14 @@ endif
 
 build:
 	echo Nothing to build
+
+.PHONY: run-wx
+run-wx:
+ifeq ($(UNAME_S),Darwin)
+	@./macos/run-wx.sh "$(WX_PYTHON)"
+else
+	"$(WX_PYTHON)" bleachbit-wx.py
+endif
 
 install-deps:
 	@./scripts/install-deps.sh $(INSTALL_DEPS_ARGS)
