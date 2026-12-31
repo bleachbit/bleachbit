@@ -1839,6 +1839,29 @@ class GUIwxTestCase(common.BleachbitTestCase):
             for key, value in saved.items():
                 options.set(key, value)
 
+    def test_preference_paths_identify_the_selected_target(self):
+        """Read the entire path before removing a keep or custom entry."""
+        prefs = self.PreferencesModule
+        base = os.path.join(self.tempdir, 'long-folder-' * 10)
+        paths = [('file', os.path.join(base, name)) for name in ('a', 'b')]
+        with mock.patch.object(options, 'get_whitelist_paths', return_value=paths), \
+                mock.patch.object(options, 'get_custom_paths', return_value=paths), \
+                prefs.PreferencesDialog(self.frame) as dialog:
+            for page in ('keep-list', 'custom'):
+                panel = dialog.get_page(page)
+                self.assertFalse(panel._remove.IsEnabled())
+                self.assertEqual('b', panel._list.GetItemText(1, 1))
+                self.assertEqual(base, panel._list.GetItemText(1, 2))
+                panel._list.Select(1)
+                self.app.ProcessPendingEvents()
+                self.assertTrue(panel._remove.IsEnabled())
+                self.assertEqual(paths[1][1], panel._full_path.GetValue())
+                self.assertFalse(panel._full_path.IsEditable())
+                panel._on_remove(None)
+                self.assertEqual(paths[:1], panel._pathnames)
+                self.assertEqual('', panel._full_path.GetValue())
+                self.assertFalse(panel._remove.IsEnabled())
+
     def test_custom_list_protected_path(self):
         """Protected paths need expert mode and a confirmation."""
         prefs = self.PreferencesModule
@@ -1905,7 +1928,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
                 dialog._notebook.GetSelection())
             panel = dialog.get_page('drives')
             self.assertEqual(['/tmp/b'], panel._list.GetItems())
+            self.assertFalse(panel._remove.IsEnabled())
             panel.add_drive('/tmp/a')
+            panel.add_drive('/tmp/a')
+            self.assertTrue(panel._remove.IsEnabled())
             self.assertEqual(['/tmp/b'], options.get_list('shred_drives'))
             self.assertEqual(['/tmp/b', '/tmp/a'],
                              panel._list.GetItems())

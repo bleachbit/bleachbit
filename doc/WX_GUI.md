@@ -193,7 +193,9 @@ confirmation explains that more files may be affected.
   - **Cookies**: the cookie keep list (see *Cookies to keep* below).
   - **Keep list** and **Custom** edit `Options.whitelist_paths` and
     `Options.custom_paths`.  Adding a path already in either list, or
-    adding or removing a path, shows a notice.  Adding a protected path
+    adding or removing a path, shows a notice. Select an entry to read
+    or copy its full path. *System → Custom* includes folder contents.
+    Adding a protected path
     (`bleachbit.ProtectedPath`) to Custom needs expert mode and a
     confirmation, which can be remembered, as in GTK.
   - **Drives** edits the `shred_drives` list: one writable folder per

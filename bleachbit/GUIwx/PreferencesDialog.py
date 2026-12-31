@@ -732,7 +732,9 @@ class _LocationsPanel(wx.Panel):
         elif page_type == LOCATIONS_CUSTOM:
             # TRANSLATORS: Notice label at the top of the custom (delete)
             # page in the preferences dialog.
-            notice_text = _('These locations can be selected for deletion.')
+            notice_text = _('System → Custom deletes the files and folders '
+                            'listed here, including folder contents. '
+                            'Use Preview to review them first.')
             colors = ((248, 226, 200), (72, 48, 20))
             self._pathnames = list(options.get_custom_paths())
             self._save = options.set_custom_paths
@@ -752,11 +754,16 @@ class _LocationsPanel(wx.Panel):
         set_accessible_description(self._list, notice_text)
         # TRANSLATORS: Column header in the preferences dialog showing whether
         # the item is a file or folder.
-        self._list.InsertColumn(0, _('Type'), width=80)
-        # TRANSLATORS: In the tree view "Path" is used generically to refer to a
-        # file, a folder, or a pattern describing either
-        self._list.InsertColumn(1, _('Path'), width=420)
-        self._reload_list()
+        self._list.InsertColumn(0, _('Type'), width=self.FromDIP(80))
+        self._list.InsertColumn(1, _('Name'), width=self.FromDIP(180))
+        self._list.InsertColumn(2, _('Folder'), width=self.FromDIP(320))
+        self._list.Bind(wx.EVT_SIZE, self._on_list_size)
+        self._list.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_selection)
+        self._list.Bind(wx.EVT_LIST_ITEM_DESELECTED, self._on_selection)
+        self._full_path = wx.TextCtrl(
+            self, size=(-1, self.FromDIP(60)),
+            style=wx.TE_READONLY | wx.TE_MULTILINE | wx.TE_CHARWRAP)
+        set_accessible_name(self._full_path, _('Selected path'))
 
         btn_add_file = wx.Button(
             self,
@@ -766,21 +773,23 @@ class _LocationsPanel(wx.Panel):
             self,
             # TRANSLATORS: Button label in the preferences for adding a folder.
             label=_p('button', 'Add folder'))
-        btn_remove = wx.Button(self, label=_p('button', 'Remove'))
+        self._remove = wx.Button(self, label=_p('button', 'Remove'))
         btn_add_file.Bind(wx.EVT_BUTTON, self._on_add_file)
         btn_add_folder.Bind(wx.EVT_BUTTON, self._on_add_folder)
-        btn_remove.Bind(wx.EVT_BUTTON, self._on_remove)
+        self._remove.Bind(wx.EVT_BUTTON, self._on_remove)
 
         btn_sizer = wx.BoxSizer(wx.HORIZONTAL)
         btn_sizer.Add(btn_add_file, 0, wx.RIGHT, 6)
         btn_sizer.Add(btn_add_folder, 0, wx.RIGHT, 6)
-        btn_sizer.Add(btn_remove, 0)
+        btn_sizer.Add(self._remove, 0)
 
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(notice_panel, 0, wx.EXPAND | wx.ALL, 6)
         sizer.Add(self._list, 1, wx.EXPAND | wx.ALL, 6)
+        sizer.Add(self._full_path, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
         sizer.Add(btn_sizer, 0, wx.ALL, 6)
         self.SetSizer(sizer)
+        self._reload_list()
 
     def _notify(self, message, flags=wx.ICON_INFORMATION):
         self._owner.show_infobar(message, flags)
@@ -794,11 +803,34 @@ class _LocationsPanel(wx.Panel):
 
     def _reload_list(self):
         self._list.DeleteAllItems()
+        self._full_path.ChangeValue('')
+        self._full_path.Hide()
+        self._remove.Disable()
         for path_type, path in self._pathnames:
             # TRANSLATORS: Noun used as a column header in the preferences dialog.
             type_str = _('File') if path_type == 'file' else _('Folder')
             idx = self._list.InsertItem(self._list.GetItemCount(), type_str)
-            self._list.SetItem(idx, 1, display_path(path))
+            folder, name = os.path.split(os.path.normpath(path))
+            self._list.SetItem(idx, 1, display_path(name or path))
+            self._list.SetItem(idx, 2, display_path(folder) if name else '')
+        self.Layout()
+
+    def _on_list_size(self, evt):
+        width = self._list.GetClientSize().width
+        width -= self._list.GetColumnWidth(0) + self._list.GetColumnWidth(1)
+        self._list.SetColumnWidth(
+            2, max(self.FromDIP(120), width - self.FromDIP(4)))
+        evt.Skip()
+
+    def _on_selection(self, evt):
+        index = self._list.GetFirstSelected()
+        selected = 0 <= index < len(self._pathnames)
+        self._remove.Enable(selected)
+        self._full_path.ChangeValue(
+            display_path(self._pathnames[index][1]) if selected else '')
+        if self._full_path.Show(selected):
+            self.Layout()
+        evt.Skip()
 
     def contains_path(self, pathname):
         return any(path == pathname for _kind, path in self._pathnames)
@@ -860,6 +892,9 @@ class _LocationsPanel(wx.Panel):
             return
         self._pathnames.append((path_type, pathname))
         self._reload_list()
+        index = len(self._pathnames) - 1
+        self._list.Select(index)
+        self._list.EnsureVisible(index)
         # TRANSLATORS: %s is a file or folder path that was just added
         self._notify(_('Added: %s') % display_path(pathname))
 
@@ -928,12 +963,14 @@ class _DrivesPanel(wx.Panel):
         btn_add = wx.Button(self, label=_p('button', 'Add'))
         # TRANSLATORS: In the preferences dialog, this button removes a path
         # from the list of paths
-        btn_remove = wx.Button(self, label=_p('button', 'Remove'))
+        self._remove = wx.Button(self, label=_p('button', 'Remove'))
+        self._remove.Disable()
+        self._list.Bind(wx.EVT_LISTBOX, self._on_selection)
         btn_add.Bind(wx.EVT_BUTTON, self._on_add)
-        btn_remove.Bind(wx.EVT_BUTTON, self._on_remove)
+        self._remove.Bind(wx.EVT_BUTTON, self._on_remove)
         btn_sizer = wx.BoxSizer(wx.HORIZONTAL)
         btn_sizer.Add(btn_add, 0, wx.RIGHT, 6)
-        btn_sizer.Add(btn_remove, 0)
+        btn_sizer.Add(self._remove, 0)
         sizer.Add(btn_sizer, 0, wx.ALL, 6)
         self.SetSizer(sizer)
 
@@ -941,8 +978,14 @@ class _DrivesPanel(wx.Panel):
         """Add a folder to the pending list."""
         if not pathname:
             return
-        self._pathnames.append(pathname)
-        self._list.Append(pathname)
+        if pathname not in self._pathnames:
+            self._pathnames.append(pathname)
+            self._list.Append(pathname)
+        self._list.SetSelection(self._pathnames.index(pathname))
+        self._on_selection(None)
+
+    def _on_selection(self, _evt):
+        self._remove.Enable(self._list.GetSelection() != wx.NOT_FOUND)
 
     def _on_add(self, _evt):
         with wx.DirDialog(
@@ -959,6 +1002,7 @@ class _DrivesPanel(wx.Panel):
             return
         del self._pathnames[idx]
         self._list.Delete(idx)
+        self._on_selection(None)
 
     def commit(self):
         if self._pathnames == self._original:
