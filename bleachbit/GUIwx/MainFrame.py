@@ -52,9 +52,10 @@ _LOG_DISPLAY_LINE_CAP = 5000
 _BACKGROUND_SEARCH_ROWS = 25000
 
 
-# Put paths first so narrow windows can still identify the file.
-COL_PATH, COL_SIZE, COL_ACTION, COL_CLEANER, COL_OPTION = range(5)
-_ROW_FIELDS = ('path', 'size_human', 'action', 'cleaner_name', 'option_name')
+# Long paths often share the entire visible prefix. Keep the name in view.
+COL_NAME, COL_FOLDER, COL_SIZE, COL_ACTION, COL_CLEANER, COL_OPTION = range(6)
+_ROW_FIELDS = ('filename', 'folder', 'size_human', 'action',
+               'cleaner_name', 'option_name')
 OVERVIEW, FILES, LOG = range(3)
 
 
@@ -77,8 +78,8 @@ class _VirtualResultsList(wx.ListCtrl):
             return ''
         row = rows[item]
         field = self._fields[column]
-        if field == 'path':
-            return display_path(row.path)
+        if field in ('filename', 'folder'):
+            return display_path(getattr(row, field))
         if field in ('cleaner_name', 'option_name'):
             return getattr(row.source, field)
         return getattr(row, field)
@@ -99,11 +100,13 @@ class _ShredDialog(wx.Dialog):
         summary = _("Files to be deleted: %d") % count
         layout.Add(wx.StaticText(self, label=summary),
                    0, wx.LEFT | wx.RIGHT, 12)
+        self._rows = rows
         self.paths = _VirtualResultsList(
-            self, lambda: rows, fields=('path', 'action'), single=True)
+            self, lambda: rows, fields=('filename', 'folder', 'action'), single=True)
         set_accessible_name(self.paths, summary)
-        self.paths.InsertColumn(0, _('Path'), width=self.FromDIP(440))
-        self.paths.InsertColumn(1, _('Action'), width=self.FromDIP(100))
+        self.paths.InsertColumn(0, _('Name'), width=self.FromDIP(185))
+        self.paths.InsertColumn(1, _('Folder'), width=self.FromDIP(255))
+        self.paths.InsertColumn(2, _('Action'), width=self.FromDIP(100))
         # Leave room for the full path and both buttons on short displays.
         small = parent.GetClientSize().height < self.FromDIP(540)
         self.paths.SetMinSize(self.FromDIP((560, 130 if small else 180)))
@@ -124,7 +127,7 @@ class _ShredDialog(wx.Dialog):
         self.paths.Bind(wx.EVT_LIST_ITEM_SELECTED, self._show_path)
         if rows:
             self.paths.Select(0)
-            self.selected_path.ChangeValue(self.paths.GetItemText(0))
+            self.selected_path.ChangeValue(display_path(rows[0].path))
         self.confirm = None
         # A recovery preview is mandatory even when confirmations are off.
         if options.get('expert_mode') and options.get('delete_confirmation'):
@@ -142,7 +145,7 @@ class _ShredDialog(wx.Dialog):
 
     def _show_path(self, event):
         self.selected_path.ChangeValue(
-            self.paths.GetItemText(event.GetIndex()))
+            display_path(self._rows[event.GetIndex()].path))
         event.Skip()
 
 
@@ -682,7 +685,9 @@ class MainFrame(wx.Frame):
             self._on_filter_changed)
         self.results = _VirtualResultsList(results_page, self.visible_rows)
         set_accessible_name(self.results, _('Files and actions'))
-        self.results.InsertColumn(COL_PATH, _('Path'), width=self.FromDIP(285))
+        self.results.InsertColumn(COL_NAME, _('Name'), width=self.FromDIP(175))
+        self.results.InsertColumn(
+            COL_FOLDER, _('Folder'), width=self.FromDIP(220))
         self.results.InsertColumn(
             COL_SIZE, _('Size'), format=wx.LIST_FORMAT_RIGHT, width=self.FromDIP(85))
         self.results.InsertColumn(COL_ACTION, _(
@@ -694,6 +699,10 @@ class MainFrame(wx.Frame):
         self.results.Bind(wx.EVT_SIZE, self._on_files_size)
         self.results.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_file_selection)
         self.results.Bind(wx.EVT_LIST_ITEM_DESELECTED, self._on_file_selection)
+        # A virtual list can change a range (Shift+Down or Select All)
+        # without sending individual selection events on macOS.
+        self._selected_count = 0
+        self.results.Bind(wx.EVT_UPDATE_UI, self._on_file_selection)
         self.results.Bind(
             wx.EVT_LIST_ITEM_RIGHT_CLICK, self._on_result_context_menu)
         self.results.Bind(
@@ -708,9 +717,16 @@ class MainFrame(wx.Frame):
                           wx.RIGHT | wx.BOTTOM, gap)
         results_sizer.Add(self.results, 1, wx.EXPAND)
         file_actions = wx.BoxSizer(wx.HORIZONTAL)
-        self.selected_path = wx.TextCtrl(results_page, style=wx.TE_READONLY)
+        self.path_hint = wx.StaticText(
+            results_page, label=_('Select a file to see its full path'))
+        file_actions.Add(self.path_hint, 1, wx.ALIGN_CENTER_VERTICAL | wx.ALL,
+                         self.FromDIP(4))
+        self.selected_path = wx.TextCtrl(
+            results_page, size=(-1, self.FromDIP(52)),
+            style=wx.TE_READONLY | wx.TE_MULTILINE | wx.TE_CHARWRAP)
         set_accessible_name(self.selected_path, _('Selected path'))
-        self.selected_path.SetHint(_('Select a file to see its full path'))
+        self.selected_path.Hide()
+        file_actions.SetMinSize((-1, self.FromDIP(60)))
         file_actions.Add(self.selected_path, 1, wx.ALIGN_CENTER_VERTICAL | wx.ALL,
                          self.FromDIP(4))
         self.btn_copy = wx.Button(results_page, label=_('Copy path'))
@@ -719,7 +735,8 @@ class MainFrame(wx.Frame):
         self.btn_keep.Bind(wx.EVT_BUTTON, self._on_keep_selected)
         for button in (self.btn_copy, self.btn_keep):
             button.Disable()
-            file_actions.Add(button, 0, wx.ALL, self.FromDIP(4))
+            file_actions.Add(button, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL,
+                             self.FromDIP(4))
         results_sizer.Add(file_actions, 0, wx.EXPAND | wx.ALL, self.FromDIP(4))
         results_page.SetSizer(results_sizer)
         self.notebook.AddPage(results_page, _('Files'))
@@ -2313,21 +2330,37 @@ class MainFrame(wx.Frame):
         return [r.path for r in self._selected_rows() if r.path]
 
     def _on_files_size(self, evt):
-        """Give spare width to paths, keeping the other columns readable."""
+        """Give spare width to folders, keeping the other columns readable."""
         evt.Skip()
         other = sum(self.results.GetColumnWidth(i) for i in
-                    (COL_SIZE, COL_ACTION, COL_CLEANER, COL_OPTION))
+                    (COL_NAME, COL_SIZE, COL_ACTION, COL_CLEANER, COL_OPTION))
         width = self.results.GetClientSize().width - other - self.FromDIP(4)
-        self.results.SetColumnWidth(COL_PATH, max(self.FromDIP(235), width))
+        self.results.SetColumnWidth(COL_FOLDER, max(self.FromDIP(150), width))
 
     def _on_file_selection(self, evt):
+        evt.Skip()
+        count = self.results.GetSelectedItemCount()
+        if isinstance(evt, wx.UpdateUIEvent) and count == self._selected_count:
+            return
         index = self.results.GetFirstSelected()
         path = self._visible[index].path if 0 <= index < len(
             self._visible) else ''
-        self.selected_path.ChangeValue(display_path(path))
+        self._show_file_selection(count, path)
+
+    def _show_file_selection(self, count, path):
+        # The layout differs only for no selection, one row or many.
+        relayout = min(count, 2) != min(self._selected_count, 2)
+        self._selected_count = count
+        self.selected_path.ChangeValue(
+            _('Selected rows: %d') % count if count > 1 else display_path(path))
         self.btn_copy.Enable(bool(path))
         self.btn_keep.Enable(bool(path) and os.path.isabs(path))
-        evt.Skip()
+        if relayout:
+            self.path_hint.Show(not count)
+            self.selected_path.Show(bool(count))
+            self.btn_copy.SetLabel(
+                _('Copy paths') if count > 1 else _('Copy path'))
+            self.selected_path.GetParent().Layout()
 
     def _on_copy_selected(self, _evt):
         paths = self._selected_paths()
@@ -2502,7 +2535,8 @@ class MainFrame(wx.Frame):
         keys = {
             COL_CLEANER: lambda r: r.source.cleaner_name.lower(),
             COL_OPTION: lambda r: r.source.option_name.lower(),
-            COL_PATH: lambda r: r.path.lower(),
+            COL_NAME: lambda r: r.filename.lower(),
+            COL_FOLDER: lambda r: r.folder.lower(),
             COL_SIZE: lambda r: r.size if r.size is not None else -1,
             COL_ACTION: lambda r: r.action.lower(),
         }
@@ -2558,9 +2592,7 @@ class MainFrame(wx.Frame):
         # multi-selections, before applying a new sort or filter.
         if self.results.GetSelectedItemCount():
             self.results.SetItemCount(0)
-        self.btn_copy.Disable()
-        self.btn_keep.Disable()
-        self.selected_path.ChangeValue('')
+        self._show_file_selection(0, '')
         self._files_pending = False
         if not self._filter_text:
             self._set_visible_rows(self._rows)

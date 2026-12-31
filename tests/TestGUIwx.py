@@ -303,10 +303,44 @@ class GUIwxTestCase(common.BleachbitTestCase):
         frame._on_result_col_click(event)
         self.assertEqual([20, 10, 5], [r.size for r in frame._rows])
         assert_no_file_target()
-        event.GetColumn.return_value = self.MainFrameModule.COL_PATH
+        event.GetColumn.return_value = self.MainFrameModule.COL_NAME
         frame._on_result_col_click(event)
-        self.assertEqual(sorted(r.path for r in frame._rows),
-                         [r.path for r in frame._rows])
+        self.assertEqual(['b', 'cache', 'chromium'],
+                         [r.filename for r in frame._rows])
+        event.GetColumn.return_value = self.MainFrameModule.COL_FOLDER
+        frame._on_result_col_click(event)
+        self.assertEqual(sorted(r.folder for r in frame._rows),
+                         [r.folder for r in frame._rows])
+
+    def test_files_with_common_prefix(self):
+        """Names stay distinct and the original paths are used for actions."""
+        from bleachbit.GUIwx.Results import Results
+        frame = self.frame
+        folder = os.path.join(self.tempdir, 'a' * 140)
+        paths = [os.path.join(folder, name) for name in ('a.png', 'b.png')]
+        data = Results()
+        for path in paths:
+            data.append('system.cache', 'Delete', 4, path)
+        self.addCleanup(frame._clear_results)
+        with mock.patch.object(frame, '_filter_text', ''):
+            frame._rows = data.rows
+            frame._refresh_results()
+            self.assertEqual('a.png', frame.results.GetItemText(0))
+            self.assertEqual('b.png', frame.results.GetItemText(1))
+            self.assertEqual(folder, frame.results.GetItemText(1, 1))
+            frame.results.Select(1)
+            frame._on_file_selection(mock.Mock())
+            self.assertTrue(frame.selected_path.IsMultiLine())
+            self.assertEqual(paths[1], frame.selected_path.GetValue())
+            frame.results.Select(0)
+            # A range change on a virtual list may produce no per-row
+            # event. Reproduce the old single selection until UI update.
+            frame._show_file_selection(1, paths[1])
+            update = wx.UpdateUIEvent(frame.results.GetId())
+            frame.results.GetEventHandler().ProcessEvent(update)
+            self.assertEqual(self.MainFrameModule._('Selected rows: %d') % 2,
+                             frame.selected_path.GetValue())
+            self.assertEqual(paths, frame._selected_paths())
 
     @common.skipUnlessLinux
     def test_file_list_displays_nonprintable_paths(self):
@@ -324,7 +358,10 @@ class GUIwxTestCase(common.BleachbitTestCase):
         frame._rows = data.rows
         frame._filter_text = ''
         frame._refresh_results()
-        shown = frame.results.GetItemText(0)
+        self.assertEqual(repr(raw), frame.results.GetItemText(0))
+        frame.results.Select(0)
+        frame._on_file_selection(mock.Mock())
+        shown = frame.selected_path.GetValue()
         self.assertEqual(repr(path), shown)
         self.assertTrue(shown.isprintable())
         frame._filter_text = shown.lower()
@@ -521,7 +558,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
             self.assertEqual(2, frame.results.GetItemCount())
             frame.filter_entry.SetValue('LAST.TMP')
             self.assertEqual(1, frame.results.GetItemCount())
-            self.assertEqual(paths[1], frame.results.GetItemText(0))
+            self.assertEqual(
+                os.path.basename(paths[1]), frame.results.GetItemText(0))
             self.assertEqual(before, frame.overview.readable_text())
             frame.results.Select(0)
             frame._on_keep_selected(None)
@@ -1193,7 +1231,8 @@ class GUIwxTestCase(common.BleachbitTestCase):
 
         def review(dlg):
             shown.append((dlg.GetEscapeId(), dlg.GetDefaultItem().GetId(),
-                          {dlg.paths.GetItemText(i)
+                          {os.path.join(dlg.paths.GetItemText(i, 1),
+                                        dlg.paths.GetItemText(i))
                            for i in range(dlg.paths.GetItemCount())}))
             return answer
 

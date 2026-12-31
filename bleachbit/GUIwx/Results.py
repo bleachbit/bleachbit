@@ -6,6 +6,7 @@
 
 """In-memory file details for a single wx preview or cleanup."""
 
+import os
 import threading
 import time
 from typing import NamedTuple, Optional
@@ -34,6 +35,15 @@ class ResultRow(NamedTuple):
     @property
     def size_human(self):
         return bytes_to_human(self.size) if self.size is not None else '?'
+
+    @property
+    def filename(self):
+        """Show the last component even for a folder ending in a slash."""
+        return os.path.basename(self.path.rstrip(os.sep)) or self.path
+
+    @property
+    def folder(self):
+        return os.path.dirname(self.path.rstrip(os.sep))
 
 
 def display_path(path):
