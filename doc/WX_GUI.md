@@ -26,7 +26,61 @@ Review filenames, command-line arguments and screenshots before sharing.
 - Multi-threaded worker (later: multi-process, and elevated headless
   worker so the GUI does not need to run elevated)
 
-## Running
+## Testing on Apple Silicon
+
+Open the [macOS wx builds](https://download.bleachbit.org/ci/#branch=wx-gui-mvp&frontend=wx&type=dmg)
+and choose **Download** for the newest build. **Details** shows the
+filename ending in `-macos-arm64.dmg` and its SHA-256 checksum. The app
+includes Python and wxPython. No Homebrew installation is required.
+
+If the public download is unavailable, open the latest successful
+[macOS workflow run](https://github.com/bleachbit/bleachbit/actions/workflows/test_macos.yaml?query=branch%3Awx-gui-mvp).
+The GitHub artifact requires signing in and expires after three days.
+
+1. Open the DMG and drag BleachBit to Applications. Eject the disk image.
+2. Open BleachBit from Applications. These experimental builds have an
+   ad hoc signature and are not notarized. If macOS cannot verify the
+   developer, only proceed if you trust the build. See
+   [Apple's instructions for Open Anyway](https://support.apple.com/en-us/102445).
+3. Start with **Preview**. The app shares settings and cleaner selections
+   with other BleachBit installations. Include the DMG filename and commit
+   when reporting problems.
+
+### Building the DMG locally
+
+From the repository root on an Apple Silicon Mac with Python 3.13, the
+Xcode Command Line Tools and GNU gettext on PATH, run
+
+```sh
+python3.13 -m venv build/package
+source build/package/bin/activate
+python3 -m pip install --only-binary=:all: -r macos/requirements.txt
+make -C po local PYTHON="$(command -v python3)"
+macos/build.sh
+```
+
+The script writes `dist/BleachBit.app` and
+`dist/BleachBit-wx-<version>-macos-arm64.dmg`. It mounts the image
+read-only, verifies the signature and resources, lists cleaners and briefly
+opens the GUI with a temporary profile. The last check needs access to a
+graphical session, including when building over SSH. The script does not
+publish anything.
+
+CI builds after the macOS tests pass on eligible pushes or manual runs
+of `wx-gui-mvp` in `bleachbit/bleachbit`. A separate Linux job uploads
+the DMG to R2 using the same secrets as the Windows builds. It compares
+the public download byte for byte with the original before sharing the
+link. Pull requests and forks skip packaging and deployment.
+
+By default the job uses `macos-latest`. Maintainers can set the repository
+Actions variables `MACOS_PUSH_ACTOR` (GitHub login) and `MACOS_PUSH_RUNNER`
+(a custom runner label) for that maintainer's pushes to `wx-gui-mvp`.
+Pull requests and manual runs still use GitHub-hosted Macs. If the local
+Mac is offline, start a manual run or unset `MACOS_PUSH_RUNNER` before
+the next push. Runner routing alone cannot protect a public repository's
+self-hosted runner. Restrict access independently of the checked-out code.
+
+## Running from source
 
 ```
 python3 bleachbit-wx.py
