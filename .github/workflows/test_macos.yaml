@@ -53,7 +53,7 @@ jobs:
     env:
       BUILD_DMG: >-
         ${{ github.repository == 'bleachbit/bleachbit' &&
-            github.ref == 'refs/heads/wx-gui-mvp' &&
+            (github.ref == 'refs/heads/wx-gui-mvp' || github.ref == 'refs/heads/wx-summary') &&
             (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     outputs:
       version: ${{ steps.package.outputs.version }}
@@ -66,7 +66,7 @@ jobs:
         os:
           - >-
             ${{ github.repository == 'bleachbit/bleachbit' &&
-                github.ref == 'refs/heads/wx-gui-mvp' &&
+                (github.ref == 'refs/heads/wx-gui-mvp' || github.ref == 'refs/heads/wx-summary') &&
                 github.event_name == 'push' &&
                 github.actor == vars.MACOS_PUSH_ACTOR &&
                 vars.MACOS_PUSH_RUNNER || 'macos-latest' }}
@@ -149,7 +149,7 @@ jobs:
     needs: test
     if: >-
       github.repository == 'bleachbit/bleachbit' &&
-      github.ref == 'refs/heads/wx-gui-mvp' &&
+      (github.ref == 'refs/heads/wx-gui-mvp' || github.ref == 'refs/heads/wx-summary') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       needs.test.outputs.version != ''
     runs-on: ubuntu-latest

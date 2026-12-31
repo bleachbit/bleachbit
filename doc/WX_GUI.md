@@ -28,16 +28,17 @@ Review filenames, command-line arguments and screenshots before sharing.
 
 ## Testing on Apple Silicon
 
-Open the [macOS wx builds](https://download.bleachbit.org/ci/#branch=wx-gui-mvp&frontend=wx&type=dmg)
-and choose **Download** for the newest build. **Details** shows the
+Open the [macOS wx alpha builds](https://download.bleachbit.org/ci/#branch=wx-summary&frontend=wx&type=dmg)
+and choose **macOS DMG (ARM64)** for the newest build. **Details** shows the
 filename ending in `-macos-arm64.dmg` and its SHA-256 checksum. The app
 includes Python and wxPython. No Homebrew installation is required.
 
 If the public download is unavailable, open the latest successful
-[macOS workflow run](https://github.com/bleachbit/bleachbit/actions/workflows/test_macos.yaml?query=branch%3Awx-gui-mvp).
+[macOS workflow run](https://github.com/bleachbit/bleachbit/actions/workflows/test_macos.yaml?query=branch%3Awx-summary).
 The GitHub artifact requires signing in and expires after three days.
 
-1. Open the DMG and drag BleachBit to Applications. Eject the disk image.
+1. Double-click the downloaded DMG and drag BleachBit to Applications.
+   In Finder, click the eject icon next to BleachBit in the sidebar.
 2. Open BleachBit from Applications. These experimental builds have an
    ad hoc signature and are not notarized. If macOS cannot verify the
    developer, only proceed if you trust the build. See
@@ -66,15 +67,15 @@ opens the GUI with a temporary profile. The last check needs access to a
 graphical session, including when building over SSH. The script does not
 publish anything.
 
-CI builds after the macOS tests pass on eligible pushes or manual runs
-of `wx-gui-mvp` in `bleachbit/bleachbit`. A separate Linux job uploads
-the DMG to R2 using the same secrets as the Windows builds. It compares
+CI builds the DMG after the macOS tests pass on eligible pushes or manual
+runs of `wx-summary` or `wx-gui-mvp` in `bleachbit/bleachbit`. A Linux job
+uploads the DMG to R2 using the same secrets as the Windows builds. It compares
 the public download byte for byte with the original before sharing the
 link. Pull requests and forks skip packaging and deployment.
 
 By default the job uses `macos-latest`. Maintainers can set the repository
 Actions variables `MACOS_PUSH_ACTOR` (GitHub login) and `MACOS_PUSH_RUNNER`
-(a custom runner label) for that maintainer's pushes to `wx-gui-mvp`.
+(a custom runner label) for that maintainer's pushes to either branch.
 Pull requests and manual runs still use GitHub-hosted Macs. If the local
 Mac is offline, start a manual run or unset `MACOS_PUSH_RUNNER` before
 the next push. Runner routing alone cannot protect a public repository's
