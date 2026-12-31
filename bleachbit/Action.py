@@ -671,15 +671,12 @@ class Cookie(FileActionProvider):
                 return 0
 
             def preview_func(p=path):
-                # return estimated file size reduction
-                try:
-                    result = CookieMod.delete_cookies(
-                        p, keep_list, really_delete=False)
-                    return result.get('file_size_reduction', 0)
-                except Exception as e:
-                    logger.warning(
-                        'Cookie cleaning preview failed on %s: %s', p, e)
-                    return 0
+                result = CookieMod.delete_cookies(
+                    p, keep_list, really_delete=False)
+                if result['skipped']:
+                    raise RuntimeError(
+                        _('Could not preview cookies in %s.') % p)
+                return result['file_size_reduction']
 
             yield Command.Function(
                 path,

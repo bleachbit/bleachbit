@@ -247,14 +247,11 @@ class Function:
             'size': None}
 
         if not really_delete and self.preview_func is not None:
-            # Preview mode: call preview function to get list of items that would be deleted
-            try:
-                preview_items = self.preview_func()
-                if isinstance(preview_items, int):
-                    ret['size'] = preview_items
-            except Exception as e:
-                logger.warning('Preview function failed: %s', e)
-                ret['size'] = 0
+            # Let the worker count a failed preview as an error. Zero
+            # bytes is a valid estimate for a successful database edit.
+            estimate = self.preview_func()
+            if isinstance(estimate, int):
+                ret['size'] = estimate
         elif really_delete:
             if self.path is None:
                 # Function takes no path.  It returns the size.

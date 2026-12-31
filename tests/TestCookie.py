@@ -706,6 +706,29 @@ class CookieTestCase(common.BleachbitTestCase):
             conn.close()
         self.assertEqual(count, 3)
 
+    def test_locked_cookie_preview_counts_an_error(self):
+        """A busy database must not look like a successful 0 B preview."""
+        from bleachbit.Worker import Worker
+        path = self._create_chrome_cookies_db()
+        with mock.patch('bleachbit.Action.load_keep_list',
+                        return_value={'example.com'}):
+            cmd, = self._make_cookie_action(path).get_commands()
+        collect = mock.Mock()
+        worker = Worker(mock.Mock(), False, {'browser': ['cookies']},
+                        result_callback=collect)
+        before = self._get_file_hash(path)
+        with contextlib.closing(sqlite3.connect(path)) as holder:
+            holder.execute('BEGIN EXCLUSIVE')
+            list(worker.execute(cmd, 'browser.cookies'))
+        self.assertEqual(1, worker.total_errors)
+        self.assertEqual(0, worker.total_special)
+        collect.assert_not_called()
+        self.assertEqual(before, self._get_file_hash(path))
+        # A fresh preview after the browser closes is still usable.
+        list(worker.execute(cmd, 'browser.cookies'))
+        collect.assert_called_once()
+        self.assertEqual(1, worker.total_special)
+
     def test_cookie_action_raises_on_failure(self):
         """A failed cookie clean reaches the Worker as an error"""
         keep_path = os.path.join(
@@ -717,8 +740,13 @@ class CookieTestCase(common.BleachbitTestCase):
 
         cmds = list(self._make_cookie_action(path).get_commands())
         self.assertEqual(len(cmds), 1)
-        with self.assertRaises(ValueError):
-            list(cmds[0].execute(really_delete=True))
+        for really_delete in (False, True):
+            with self.assertRaises(ValueError):
+                list(cmds[0].execute(really_delete=really_delete))
+        with mock.patch.object(Cookie, 'delete_cookies',
+                               return_value={'skipped': True}):
+            with self.assertRaises(RuntimeError):
+                list(cmds[0].execute(really_delete=False))
         self.assertExists(path)
 
     def test_list_unique_cookies_backends_change(self):
