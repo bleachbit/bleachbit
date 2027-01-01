@@ -415,6 +415,10 @@ class Winapp:
         # the middle part contains the file
         regexes = []
         for expanded in winapp_expand_vars(parts[1]):
+            if IS_WINDOWS and expanded:
+                # Spelled like the paths found, without doubled backslashes
+                sep = '\\' if expanded.endswith(('\\', '/')) else ''
+                expanded = os.path.normpath(expanded + '\\').rstrip('\\') + sep
             if files:
                 # match one or more file types, directly in this tree or in any
                 # sub folder
@@ -617,7 +621,8 @@ class Winapp:
         """Parse a RegKey# option"""
         elements = self.parser.get(
             ini_section, ini_option).strip().split('|')
-        path = elements[0]
+        # A trailing backslash would keep the subkeys from matching below
+        path = elements[0].rstrip('\\')
 
         # Check if this registry key is excluded (exact match or starts with exclusion)
         normalized_path = path.upper().replace('\\', '\\\\')

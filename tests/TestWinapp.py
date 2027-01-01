@@ -8,6 +8,7 @@
 Test cases for module Winapp
 """
 
+import itertools
 import ntpath
 import os
 import re
@@ -629,15 +630,18 @@ class WinappTestCase(common.BleachbitTestCase):
             (test_key_parent, True, True, True),
             (test_key_child0, True, True, False),
             (test_key_child1, True, False, True),
+            # A trailing backslash makes no difference
+            (test_key_child0 + '\\', True, True, False),
         )
 
-        for exclude_key, parent_should_remain, child0_should_remain, child1_should_remain in tests:
-            with self.subTest(exclude_key=exclude_key):
+        for slash, (exclude_key, parent_should_remain, child0_should_remain,
+                    child1_should_remain) in itertools.product(('', '\\'), tests):
+            with self.subTest(exclude_key=exclude_key, slash=slash):
                 try:
                     _create_registry_keys(
                         test_key_parent, test_key_child0,
                         test_key_child1, test_key_not_exc)
-                    cleaner_ini = f'''RegKey1=HKCU\\{test_key_parent}
+                    cleaner_ini = f'''RegKey1=HKCU\\{test_key_parent}{slash}
 RegKey2=HKCU\\{test_key_child0}
 RegKey3=HKCU\\{test_key_child1}
 RegKey4=HKCU\\{test_key_not_exc}
@@ -696,6 +700,28 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
                     'winapp2-excludekey')
                 self.assertTrue(actions['Delete'][0].nwholeregex)
 
+    @common.skipUnlessWindows
+    def test_excludekey_doubled_backslash(self):
+        """An ExcludeKey matches when its variable ends in a backslash"""
+        dirname = self.mkdtemp()
+        keep = self.write_file(os.path.join(dirname, 'foo.keep'))
+        delete = self.write_file(os.path.join(dirname, 'foo.log'))
+        parent, name = os.path.split(dirname)
+        with common.set_temporary_env('BLEACHBIT_TEST_DIR', parent + '\\'):
+            for exclude in (f'FILE|%BLEACHBIT_TEST_DIR%\\{name}\\|foo.keep',
+                            f'FILE|%BLEACHBIT_TEST_DIR%\\{name}|foo.keep',
+                            f'FILE|{dirname}\\\\foo.keep'):
+                with self.subTest(exclude=exclude):
+                    actions = self._build_actions(
+                        f'FileKey1={dirname}|foo.*\nExcludeKey1={exclude}\n',
+                        'winapp2-doubled')
+                    self.assertEqual(
+                        [delete], list(actions['Delete'][0].get_paths()))
+                    self.assertExists(keep)
+        # A bare drive stays one
+        regex = Winapp(self.ini_fn).excludekey_to_nwholeregex('PATH|C:|*.log')
+        self.assertRegex(r'C:\foo.log', regex)
+
     def test_excludekey_unresolved_var(self):
         """An unset or empty variable in an ExcludeKey skips the section"""
         cases = (
@@ -733,6 +759,15 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
                          [a.keyname for a in actions['Winreg']])
         self.assertEqual(['HKCU\\Software\\BleachBit\\Foo\\Keep'],
                          actions['Winreg'][0].excludekeys)
+
+    def test_regkey_trailing_backslash(self):
+        """A RegKey ending in a backslash still honors its ExcludeKey"""
+        actions = self._build_actions(
+            'RegKey1=HKCU\\Software\\BleachBit\\Foo\\\n'
+            'ExcludeKey1=REG|HKCU\\Software\\BleachBit\\Foo\\Keep\n',
+            'winapp2-regkey')
+        self.assertEqual('HKCU\\Software\\BleachBit\\Foo',
+                         actions['Winreg'][0].keyname)
 
     def test_action_keeps_xml_special_characters(self):
         """XML-special characters in keys reach the providers unchanged"""

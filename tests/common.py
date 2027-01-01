@@ -418,7 +418,8 @@ class BleachbitTestCase(unittest.TestCase):
             return
         self.assertGreaterEqual(len(lang_id), 2)
         pattern = (
-            r'^[a-z]{2,3}([_-]([A-Z][A-Za-z]{1,3}|[0-9]{3}))?'
+            r'^[a-z]{2,3}([_-]([A-Z][A-Za-z]{1,3}|[0-9]{3}'
+            r'|[A-Z][a-z]{3}[_-]([A-Z]{2}|[0-9]{3})))?'
             r'(\.[a-zA-Z][a-zA-Z0-9-]+)?(@\w+)?$')
         self.assertTrue(re.match(pattern, lang_id),
                         f'Invalid language code format: {lang_id}')

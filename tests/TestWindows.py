@@ -2614,10 +2614,53 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             Windows.browse_folder(parent, 'title')
             Windows.browse_file(parent, 'title')
             Windows.browse_files(parent, 'title')
-        self.assertEqual(get_handle.call_args_list, [mock.call(parent)] * 3)
+            Windows.browse_file(parent, 'title', dereference=True)
+        self.assertEqual(get_handle.call_args_list, [mock.call(parent)] * 4)
         self.assertEqual(mock_shell.SHBrowseForFolder.call_args.args[0], hwnd)
         calls = mock_win32gui.GetOpenFileNameW.call_args_list
-        self.assertEqual([call.args[0] for call in calls], [hwnd, hwnd])
+        self.assertEqual([call.args[0] for call in calls], [hwnd] * 3)
+        flags = [call.kwargs['Flags'] for call in calls]
+        self.assertTrue(all(
+            flag & Windows.win32con.OFN_DONTADDTORECENT for flag in flags))
+        # A shortcut gives the file it points to only with dereference
+        self.assertEqual(
+            [bool(flag & Windows.win32con.OFN_NODEREFERENCELINKS)
+             for flag in flags], [True, True, False])
+
+    def test_browse_file_restores_cwd(self):
+        """The file dialogs leave the working directory as it was"""
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        picked = self.mkdtemp()
+
+        def pick(*_args, **_kwargs):
+            os.chdir(picked)
+            return (os.path.join(picked, 'x'), None, 0)
+
+        with mock.patch('bleachbit.Windows.win32gui.GetOpenFileNameW',
+                        side_effect=pick):
+            for browse in (Windows.browse_file, Windows.browse_files):
+                browse(None, 'title')
+                self.assertEqual(cwd, os.getcwd())
+
+    def test_browse_file_deleted_cwd(self):
+        """The picked file is returned when the working directory is gone"""
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        picked = self.write_file(os.path.join(self.mkdtemp(), 'x'))
+
+        def pick(*_args, **_kwargs):
+            old = os.getcwd()
+            os.chdir(os.path.dirname(picked))
+            os.rmdir(old)
+            return (picked, None, 0)
+
+        with mock.patch('bleachbit.Windows.win32gui.GetOpenFileNameW',
+                        side_effect=pick):
+            for browse, expected in ((Windows.browse_file, picked),
+                                     (Windows.browse_files, [picked])):
+                os.chdir(self.mkdtemp())
+                self.assertEqual(expected, browse(None, 'title'))
 
     def test_get_window_handle_none(self):
         """_get_window_handle() returns None when there is no handle to get"""
@@ -2860,7 +2903,7 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         """Unit test for setup_environment"""
         setup_environment()
         envs = ['commonappdata', 'documents', 'music', 'pictures', 'video',
-                'localappdata', 'localappdatalow']
+                'localappdata', 'localappdatalow', 'locallowappdata']
         for env in envs:
             self.assertExists(os.environ[env])
 

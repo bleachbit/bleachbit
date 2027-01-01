@@ -23,7 +23,8 @@ from bleachbit.Language import _UNSET, \
     normalize_locale_code, \
     pget_text, \
     setup_translation, \
-    get_supported_language_code_name_dict
+    get_supported_language_code_name_dict, \
+    _get_windows_locale
 from bleachbit.Options import options
 from tests import common
 
@@ -81,6 +82,37 @@ class LanguageTestCase(common.BleachbitTestCase):
         """Test get_active_language_code()"""
         lang_id = get_active_language_code()
         self.assertIsLanguageCode(lang_id)
+
+    def _get_fake_windows_locale(self, lcid, name):
+        """Return _get_windows_locale() for the given answers from Windows"""
+        def get_name(buffer, _size):
+            buffer.value = name
+            return len(name)
+
+        kernel32 = mock.Mock()
+        kernel32.GetUserDefaultLCID.return_value = lcid
+        kernel32.GetUserDefaultLocaleName.side_effect = get_name
+        with mock.patch('ctypes.WinDLL', return_value=kernel32, create=True):
+            return _get_windows_locale()
+
+    def test_get_windows_locale(self):
+        """A region without its own LCID is found by its name"""
+        for lcid, name, expected in ((0x0409, 'en-US', 'en_US'),
+                                     (0x1000, 'de-IT', 'de-IT'),
+                                     (0x1000, '', '')):
+            self.assertEqual(
+                expected, self._get_fake_windows_locale(lcid, name))
+
+    @common.skipUnlessWindows
+    def test_get_active_language_code_unknown_lcid(self):
+        """The locale name from Windows gives a language code"""
+        with mock.patch('bleachbit.Language.locale.windows_locale', {}):
+            self.assertNotEqual('C', get_active_language_code())
+        for name in ('de-IT', 'es-419', 'hi-Latn-IN'):
+            with mock.patch('bleachbit.Language._get_windows_locale',
+                            return_value=name):
+                self.assertEqual(name.replace('-', '_'),
+                                 get_active_language_code())
 
     def test_no_translation_at_import(self):
         """No string is translated at import time, so it follows a language change"""
