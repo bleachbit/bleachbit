@@ -477,6 +477,37 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             self.assertEqual(
                 [locale_dir], list(Unix.locales.localization_paths(['en'])))
 
+    @common.skipIfWindows
+    def test_untrusted_cleaner_for_another_system(self):
+        """An untrusted cleaner with no option for this system stays loaded"""
+        fn = self.write_file(os.path.join(self.mkdtemp(), 'other.xml'), text=(
+            '<cleaner id="test_untrusted_other"><label>x</label>'
+            '<option id="windows_only" os="windows"><label>O</label>'
+            '<description>D</description>'
+            '<action command="delete" search="file" path="C:/none"/>'
+            '</option></cleaner>'))
+        for trusted in (True, False):
+            with self.subTest(trusted=trusted):
+                cleaner = CleanerML(fn, trusted=trusted).get_cleaner()
+                self.assertTrue(cleaner.is_usable())
+                self.assertEqual({'windows_only'}, cleaner.inactive_options)
+
+    def test_option_named_like_dummy_action(self):
+        """An option with the id of the dummy action runs its own actions"""
+        base = self.mkdtemp()
+        target = self.write_file(os.path.join(base, 'file'))
+        fn = self.write_file(os.path.join(base, 'loc.xml'), text=(
+            '<cleaner id="test_option_localization"><label>x</label>'
+            '<option id="localization"><label>O</label>'
+            '<description>D</description>'
+            f'<action command="delete" search="file" path="{target}"/>'
+            '</option></cleaner>'))
+        for trusted in (True, False):
+            with self.subTest(trusted=trusted):
+                cleaner = CleanerML(fn, trusted=trusted).get_cleaner()
+                self.assertEqual([target], [
+                    cmd.path for cmd in cleaner.get_commands('localization')])
+
     def test_untrusted_winreg_action_allowed(self):
         """A winreg action is kept even for an untrusted cleaner"""
         xml_str = (

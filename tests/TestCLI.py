@@ -160,6 +160,26 @@ class CLITestCase(common.BleachbitTestCase):
             ['adobe_reader.cache'], False, False, ['adobe_reader.' + inactive])
         self.assertEqual(o, {'adobe_reader': ['cache']})
 
+    @common.skipIfWindows
+    def test_args_to_operations_except_inactive_personal(self):
+        """The same for a personal cleaner with no option for this system"""
+        personal = self.mkdtemp()
+        os.chmod(personal, 0o700)
+        fn = self.write_file(os.path.join(personal, 'other.xml'), text=(
+            '<cleaner id="test_cli_other"><label>x</label>'
+            '<option id="windows_only" os="windows"><label>O</label>'
+            '<description>D</description>'
+            '<action command="delete" search="file" path="C:/none"/>'
+            '</option></cleaner>'))
+        os.chmod(fn, 0o600)
+        self.addCleanup(
+            bleachbit.Cleaner.backends.pop, 'test_cli_other', None)
+        with patch.object(bleachbit, 'personal_cleaners_dir', personal):
+            o = args_to_operations(
+                ['adobe_reader.cache'], False, False,
+                ['test_cli_other.windows_only'])
+        self.assertEqual(o, {'adobe_reader': ['cache']})
+
     def test_parse_cmd_line_except(self):
         """Unit test for parse_cmd_line() --except handling"""
         tests = (

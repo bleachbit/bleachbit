@@ -154,7 +154,8 @@ class ActionProvider(metaclass=PluginMount):
         return ()
 
     def get_commands(self):
-        """Yield each command (which can be previewed or executed)"""
+        """Return an iterable of commands (empty by default)"""
+        return ()
 
 
 #
