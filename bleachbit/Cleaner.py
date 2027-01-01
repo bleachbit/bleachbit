@@ -422,7 +422,7 @@ class System(Cleaner):
                         os.path.dirname(c_path), follow=True)
                 if 'file' == c_type:
                     if os.path.lexists(c_path):
-                        yield Command.Delete(c_path, top=parent_top)
+                        yield Command.Delete(c_path, top=parent_top, named=True)
                 elif 'folder' == c_type:
                     # A link at the configured path is deleted as itself,
                     # not walked, regardless of who runs the cleaner.
@@ -443,7 +443,7 @@ class System(Cleaner):
                         for path in children_in_directory(c_path, True):
                             yield Command.Delete(path, top=top)
                     if os.path.lexists(c_path):
-                        yield Command.Delete(c_path, top=parent_top)
+                        yield Command.Delete(c_path, top=parent_top, named=True)
                 else:
                     raise RuntimeError(
                         f'custom folder has invalid type {c_type}')
@@ -930,7 +930,7 @@ class CustomFileAction(Action.ActionProvider):
             elif top is not None:
                 for child in children_in_directory(path, True):
                     yield Command.Shred(child, top=top)
-            yield Command.Shred(path, top=parent_top)
+            yield Command.Shred(path, top=parent_top, named=True)
 
 
 def create_simple_cleaner(paths):

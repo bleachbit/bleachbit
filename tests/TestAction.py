@@ -797,11 +797,13 @@ class ActionTestCase(common.BleachbitTestCase):
         action_str = f'<action command="delete" search="walk.files" path="{path}" />'
         results = 0
         for cmd in _action_str_to_commands(action_str):
-            result = next(cmd.execute(False))
-            common.validate_result(self, result)
-            path = result['path']
-            self.assertFalse(os.path.isdir(path), f'{path} is a directory')
-            results += 1
+            # No result for a file that vanished since the walk
+            for result in cmd.execute(False):
+                common.validate_result(self, result)
+                path = result['path']
+                self.assertFalse(
+                    os.path.isdir(path), f'{path} is a directory')
+                results += 1
         self.assertGreater(results, 0)
 
     @common.skipIfWindows

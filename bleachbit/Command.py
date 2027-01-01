@@ -57,16 +57,49 @@ def ret_keep_list(path):
         'size': 0}
 
 
+def _is_missing(error):
+    """Return whether a FileNotFoundError says that the file does not exist
+
+    On Windows the same error stands for a share or a drive that cannot
+    be reached, where the file may still be.
+    """
+    # ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND
+    return getattr(error, 'winerror', None) in (None, 2, 3)
+
+
+def _is_gone(path):
+    """Return whether a file that a cleaner found no longer exists
+
+    Ask before changing anything. Afterwards the path can be missing because
+    of BleachBit, as when shredding renames the file.
+    """
+    try:
+        os.lstat(FileUtilities.extended_path(path))
+    except FileNotFoundError as e:
+        if not _is_missing(e):
+            return False
+        logger.debug('Skipped, no longer exists: %s', path)
+        return True
+    except OSError:
+        # Cannot tell, so let the command report the error
+        pass
+    return False
+
+
 class Delete:
 
     """Delete a single file or directory.  Obey the user
     preference regarding shredding."""
 
-    def __init__(self, path, shred=False, top=None):
-        """Create a Delete instance to delete 'path'"""
+    def __init__(self, path, shred=False, top=None, named=False):
+        """Create a Delete instance to delete 'path'
+
+        named: the user gave this path, so it is an error when missing
+        """
         self.path = path
         self.shred = shred
         self.top = top
+        self.named = named
 
     def __str__(self):
         return f'Command to {"shred" if self.shred else "delete"} {self.path}'
@@ -81,9 +114,12 @@ class Delete:
         if size is None:
             try:
                 size = FileUtilities.getsize(self.path)
-            except FileNotFoundError:
-                # A missing file has a winerror too. Let the worker count it.
-                raise
+            except FileNotFoundError as e:
+                if self.named or not _is_missing(e):
+                    # A missing file has a winerror too. Let the worker count it.
+                    raise
+                logger.debug('Skipped, no longer exists: %s', self.path)
+                return
             except PermissionError:
                 size = None
             except Exception as e:
@@ -95,6 +131,8 @@ class Delete:
                     size = None
                 else:
                     raise
+        elif really_delete and not self.named and _is_gone(self.path):
+            return
         ret = {
             # TRANSLATORS: Label in the log indicating a path will be deleted
             # (for previews) or was actually deleted (clean mode).
@@ -300,6 +338,8 @@ class Function:
                 if os.path.isdir(self.path):
                     raise RuntimeError(
                         f'Attempting to run file function {self.func.__name__} on directory {self.path}')
+                if _is_gone(self.path):
+                    return
                 # Function takes a path.  We check the size.
                 oldsize = FileUtilities.getsize(self.path)
                 if self.top is not None:
@@ -354,6 +394,8 @@ class ConfigFile:
             'path': self.path,
             'size': None}
         if really_delete:
+            if _is_gone(self.path):
+                return
             oldsize = FileUtilities.getsize(self.path)
             if self.top is not None:
                 # _clean() opens the path by name
@@ -409,9 +451,9 @@ class Shred(Delete):
 
     """Shred a single file"""
 
-    def __init__(self, path, top=None):
+    def __init__(self, path, top=None, named=False):
         """Create an instance to shred 'path'"""
-        Delete.__init__(self, path, shred=True, top=top)
+        Delete.__init__(self, path, shred=True, top=top, named=named)
 
     def __str__(self):
         return f'Command to shred {self.path}'
@@ -429,6 +471,8 @@ class Truncate(Delete):
 
         if FileUtilities.whitelisted(self.path):
             yield ret_keep_list(self.path)
+            return
+        if _is_gone(self.path):
             return
 
         ret = {

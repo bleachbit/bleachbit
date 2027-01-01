@@ -280,8 +280,13 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             common.touch_file(os.path.join(dirname, 'file.txt'))
 
         cleaner = create_simple_cleaner([root])
+        named = []
         for cmd in cleaner.get_commands('files'):
+            if cmd.named:
+                named.append(cmd.path)
             list(cmd.execute(True))
+        # Not what was found below it
+        self.assertEqual([root], named)
 
         for dirname in dirnames:
             self.assertNotExists(dirname)
@@ -484,11 +489,11 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             ret = []
             for cmd in backends['system'].get_commands(option_id):
                 try:
-                    result = next(cmd.execute(False))
+                    # No result for a file that vanished since the scan
+                    ret.extend(result['path']
+                               for result in cmd.execute(False))
                 except FileNotFoundError as e:
                     logger.debug('TOCTOU: file vanished: %s', e.filename)
-                    continue
-                ret.append(result['path'])
             return ret
         trash_paths = get_files('trash')
         tmp_paths = get_files('tmp')
@@ -746,6 +751,7 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             results = list(cmd.execute(really_delete=False))
             self.assertEqual(len(results), 1)
             self.assertEqual(results[0]['path'], test_pathname)
+            self.assertTrue(cmd.named)
 
         # Prepare an empty folder.
         test_dirname = os.path.join(self.tempdir, 'subdir')
@@ -762,6 +768,10 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
         # Children are deleted relative to the folder, the folder as itself
         child = os.path.join(test_dirname, 'child')
         common.touch_file(child)
+        # The user named only the folder
+        self.assertEqual([test_dirname], [
+            cmd.path for cmd in backends['system'].get_commands('custom')
+            if cmd.named])
         tops = {cmd.path: cmd.top
                 for cmd in backends['system'].get_commands('custom')}
         # On Windows the folder itself is judged from its parent
