@@ -542,8 +542,9 @@ class Winapp:
         if recurse:
             search = 'walk.files'
             path = dirname
-            if filename == '*.*':
-                if removeself:
+            if filename in ('*', '*.*'):
+                # With an ExcludeKey the folders are a separate step below
+                if removeself and not excludekeys:
                     search = 'walk.all'
             else:
                 attrs['regex'] = f'^{fnmatch_translate(filename)}$'
@@ -573,11 +574,15 @@ class Winapp:
         if dotfiles_path:
             yield Delete(_ActionNode({**attrs, 'path': dotfiles_path}))
         if removeself:
+            attrs_dir = {'command': 'delete', 'path': dirname, 'type': 'd'}
+            if excludekeys:
+                attrs_dir['nwholeregex'] = attrs['nwholeregex']
+                if filename in ('*', '*.*'):
+                    yield Delete(_ActionNode({**attrs_dir, 'search': 'walk.all'}))
             search = 'file'
             if dirname.find('*') > -1:
                 search = 'glob'
-            yield Delete(_ActionNode({'command': 'delete', 'search': search,
-                                      'path': dirname, 'type': 'd'}))
+            yield Delete(_ActionNode({**attrs_dir, 'search': search}))
 
     def handle_filekey(self, lid, ini_section, ini_option, excludekeys, option_id):
         """Parse a FileKey# option.

@@ -586,6 +586,53 @@ class WinappTestCase(common.BleachbitTestCase):
         self.assertExists(rf'{dirname}\deleteme.log')
         shutil.rmtree(dirname, True)
 
+    @common.skipUnlessWindows
+    def test_excludekey_empty_folder(self):
+        """REMOVESELF keeps an empty folder that an ExcludeKey names"""
+        every = {'keep', 'keep2', 'other', 'other\\sub', 'loose.txt'}
+        tests = (
+            # ExcludeKey, what is left
+            ('PATH|{d}\\keep\\', {'keep'}),
+            ('PATH|{d}\\keep\\|*', {'keep'}),
+            ('PATH|{d}\\keep|*', {'keep'}),
+            ('PATH|{d}\\keep\\|*.*', {'keep'}),
+            ('PATH|{d}\\keep\\|*.log;*', {'keep'}),
+            ('PATH|{d}\\keep\\|*.log', set()),
+            ('PATH|{d}\\ke*\\|*', {'keep', 'keep2'}),
+            ('PATH|{d}\\other\\sub\\|*', {'other', 'other\\sub'}),
+            # only the folders, not a file next to them
+            ('PATH|{d}\\*\\|*', every - {'loose.txt'}),
+            ('PATH|{d}\\|*', every),
+        )
+        self.ini_fn = self.mkstemp(suffix='.ini', prefix='winapp2')
+        for exclude, expected in tests:
+            for pattern in ('*.*', '*'):
+                with self.subTest(exclude=exclude, pattern=pattern):
+                    d = os.path.join(self.mkdtemp(), 'top')
+                    for name in ('keep', 'keep2', 'other\\sub'):
+                        self.mkdir(os.path.join(d, name))
+                    common.touch_file(os.path.join(d, 'loose.txt'))
+                    self.run_all(self.ini2cleaner(
+                        f'FileKey1={d}|{pattern}|REMOVESELF\n'
+                        'ExcludeKey1=' + exclude.format(d=d)), True)
+                    left = {os.path.relpath(os.path.join(root, name), d)
+                            for root, dirs, files in os.walk(d)
+                            for name in dirs + files}
+                    self.assertEqual(expected, left)
+                    self.assertCondExists(bool(expected), d)
+
+    @common.skipUnlessWindows
+    def test_excludekey_keeps_top_folder(self):
+        """The last REMOVESELF step leaves an excluded empty folder alone"""
+        self.ini_fn = self.mkstemp(suffix='.ini', prefix='winapp2')
+        d = self.mkdtemp()
+        for name in ('save1', 'save2'):
+            self.mkdir(os.path.join(d, name))
+        self.run_all(self.ini2cleaner(
+            f'FileKey1={d}\\save*|*|REMOVESELF\n'
+            f'ExcludeKey1=PATH|{d}\\save1\\|*'), True)
+        self.assertEqual(['save1'], os.listdir(d))
+
     def test_filekey_star_dot_star_every_file(self):
         """FileKey *.* without RECURSE matches every file, as on Windows"""
         dirname = self.mkdtemp(prefix='bleachbit-test-winapp-stardotstar')
@@ -1088,6 +1135,60 @@ ExcludeKey1=REG|HKCU\\{exclude_key}'''
             self.assertExists(fn2, filekey)
             if top_log_expected:
                 self.assertNotExists(top_log_expected, filekey)
+
+    @common.skipUnlessWindows
+    def test_removeself_subfolders(self):
+        """REMOVESELF removes the subfolders too, but nothing kept"""
+        import _winapi  # pylint: disable=import-outside-toplevel
+        self.ini_fn = self.mkstemp(suffix='.ini', prefix='winapp2')
+        for pattern in ('*.*', '*', '*.log;*'):
+            with self.subTest(pattern=pattern):
+                dirname = self.mkdtemp()
+                top = self.mkdir(os.path.join(dirname, 'top'))
+                self.mkdir(os.path.join(top, 'empty', 'deep'))
+                common.touch_file(os.path.join(top, 'sub', 'deep', 'a.log'))
+                common.touch_file(os.path.join(top, 'sub', '.hidden'))
+                # The link goes, what it points to stays
+                target = os.path.join(dirname, 'target', 'b.log')
+                common.touch_file(target)
+                _winapi.CreateJunction(
+                    os.path.dirname(target), os.path.join(top, 'link'))
+                kept = os.path.join(top, 'keep', 'c.log')
+                common.touch_file(kept)
+                filekey = f'FileKey1={top}|{pattern}|REMOVESELF'
+
+                cleaner = self.ini2cleaner(
+                    f'{filekey}\nExcludeKey1=FILE|{top}\\keep\\|c.log')
+                self.run_all(cleaner, False)
+                self.assertExists(os.path.join(top, 'empty', 'deep'))
+                self.run_all(cleaner, True)
+                self.assertEqual(['keep'], os.listdir(top))
+                self.assertExists(kept)
+
+                cleaner = self.ini2cleaner(filekey)
+                with mock.patch('bleachbit.Options.options.get_whitelist_paths',
+                                return_value=[('folder', os.path.dirname(kept))]):
+                    for option_id, _name in cleaner.get_options():
+                        for cmd in cleaner.get_commands(option_id):
+                            list(cmd.execute(True))
+                self.assertExists(kept)
+                self.run_all(cleaner, True)
+                self.assertNotExists(top)
+                self.assertExists(target)
+
+    @common.skipUnlessWindows
+    def test_recurse_keeps_subfolders(self):
+        """RECURSE without REMOVESELF deletes only files"""
+        self.ini_fn = self.mkstemp(suffix='.ini', prefix='winapp2')
+        for pattern in ('*.*', '*'):
+            with self.subTest(pattern=pattern):
+                dirname = self.mkdtemp()
+                fn = os.path.join(dirname, 'sub', 'a.log')
+                common.touch_file(fn)
+                self.run_all(self.ini2cleaner(
+                    f'FileKey1={dirname}|{pattern}|RECURSE'), True)
+                self.assertNotExists(fn)
+                self.assertExists(os.path.dirname(fn))
 
     def test_section2option(self):
         """Test for section2option()"""
