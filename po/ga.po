@@ -6,19 +6,19 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bleachbit\n"
-"Report-Msgid-Bugs-To: \n"
+"Report-Msgid-Bugs-To: andrew@bleachbit.org\n"
 "POT-Creation-Date: 2026-12-17 22:48-0700\n"
-"PO-Revision-Date: 2026-12-12 06:51+0000\n"
+"PO-Revision-Date: 2027-01-01 18:40+0000\n"
 "Last-Translator: Aindriú Mac Giolla Eoin "
 "<aindriu80@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Irish <https://hosted.weblate.org/projects/bleachbit/main/ga/"
-">\n"
+"Language-Team: Irish <https://hosted.weblate.org/projects/bleachbit/main/ga/>"
+"\n"
 "Language: ga\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=5; plural=n==1 ? 0 : n==2 ? 1 : (n>2 && n<7) ? 2 :"
-"(n>6 && n<11) ? 3 : 4;\n"
+"Plural-Forms: nplurals=5; plural=n==1 ? 0 : n==2 ? 1 : (n>2 && n<7) ? 2 :(n>"
+"6 && n<11) ? 3 : 4;\n"
 "X-Generator: Weblate 2027.1.0.dev0\n"
 
 #. Cleaner description: the category of application.
@@ -503,13 +503,15 @@ msgstr "Cúntóir AI"
 #. ChatGPT Classic cleaning option. Local means stored on this Mac.
 #: ../cleaners/chatgpt_classic.xml
 msgid "Local conversation cache"
-msgstr ""
+msgstr "Taisce comhrá áitiúil"
 
 #. Drafts are unsent messages. Custom GPTs are customized versions of ChatGPT.
 #: ../cleaners/chatgpt_classic.xml
 msgid ""
 "Delete local copies of conversations, drafts, custom GPTs, and pinned items"
 msgstr ""
+"Scrios cóipeanna áitiúla de chomhráite, dréachtaí, GPTanna saincheaptha, "
+"agus míreanna bioraithe"
 
 #. Warning when selecting the ChatGPT Classic option. Cleaning leaves conversations saved in the online account intact.
 #: ../cleaners/chatgpt_classic.xml
@@ -518,6 +520,9 @@ msgid ""
 "You will need an internet connection to reload conversations from your "
 "account."
 msgstr ""
+"Caillfear dréachtaí, GPTanna saincheaptha, agus míreanna bioraithe nach "
+"bhfuil sábháilte ach ar an Mac seo. Beidh nasc idirlín ag teastáil uait chun "
+"comhráite ó do chuntas a luchtú arís."
 
 #: ../cleaners/beagle.xml ../cleaners/recoll.xml
 msgid "Search tool"
@@ -1902,6 +1907,9 @@ msgid ""
 "The file is in use. Sandboxed programs can write to its folder, so it was "
 "not marked for deletion at reboot."
 msgstr ""
+"Tá an comhad in úsáid. Is féidir le cláir atá i dtimpeallacht scoite "
+"(sandbox) scríobh chuig an bhfillteán ina bhfuil sé; dá bhrí sin, níor "
+"marcáladh é lena scriosadh nuair a atosaítear an córas."
 
 #. TRANSLATORS: Log entry below a skipped file.
 #. The user profile is the current user's home
@@ -1913,6 +1921,8 @@ msgid ""
 "The file is in use. It is outside your user profile, so it was not marked "
 "for deletion at reboot."
 msgstr ""
+"Tá an comhad in úsáid. Tá sé lasmuigh de do phróifíl úsáideora, mar sin níor "
+"marcáladh é lena scriosadh nuair a atosaítear an córas."
 
 #. TRANSLATORS: Warning message shown in the progress log.
 #: ../bleachbit/Command.py
@@ -2462,11 +2472,11 @@ msgstr "Díroghnaigh Gach Rud"
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept (%(visible)d visible)"
 msgid_plural "%(selected)d of %(total)d cookies kept (%(visible)d visible)"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
-msgstr[3] ""
-msgstr[4] ""
+msgstr[0] "%(selected)d as %(total)d fianán coinnithe (%(visible)d le feiceáil)"
+msgstr[1] "%(selected)d as %(total)d fianán coinnithe (%(visible)d le feiceáil)"
+msgstr[2] "%(selected)d as %(total)d fianán coinnithe (%(visible)d le feiceáil)"
+msgstr[3] "%(selected)d as %(total)d fianán coinnithe (%(visible)d le feiceáil)"
+msgstr[4] "%(selected)d as %(total)d fianán coinnithe (%(visible)d le feiceáil)"
 
 #. TRANSLATORS: %(selected)d is the count of selected cookies,
 #. %(total)d is the total count
@@ -2474,11 +2484,11 @@ msgstr[4] ""
 #, python-format
 msgid "%(selected)d of %(total)d cookie kept"
 msgid_plural "%(selected)d of %(total)d cookies kept"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
-msgstr[3] ""
-msgstr[4] ""
+msgstr[0] "Coinníodh %(selected)d as %(total)d fianán"
+msgstr[1] "Coinníodh %(selected)d as %(total)d fianán"
+msgstr[2] "Coinníodh %(selected)d as %(total)d fianán"
+msgstr[3] "Coinníodh %(selected)d as %(total)d fianán"
+msgstr[4] "Coinníodh %(selected)d as %(total)d fianán"
 
 #. TRANSLATORS: Status message shown while the cookie list is loading
 #. in the cookie manager dialog window.
