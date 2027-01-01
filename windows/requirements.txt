@@ -3,10 +3,10 @@
 # Windows specific dependencies
 certifi==2026.11.20
 charset_normalizer==3.5.3
-idna==3.21
+idna==3.22
 plyer==2.1.0
 py2exe==0.14.3.0
 pywin32==312
 truststore==0.10.5
-urllib3==2.8.0
+urllib3==2.8.1
 # python-gtk3-install.ps1 has special installation method for PyGObject.
