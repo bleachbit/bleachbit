@@ -335,7 +335,7 @@ check-revision:
 APPIMAGE_BUILD_DIR ?= appimage-build
 APPIMAGE_APPDIR := $(abspath $(APPIMAGE_BUILD_DIR))
 APPIMAGE_OUTPUT_DIR ?= .
-APPIMAGE_OUTPUT ?= $(APPIMAGE_OUTPUT_DIR)/BleachBit-$(shell $(PYTHON_CMD) -c "import sys; sys.path.insert(0,'.'); from bleachbit import APP_VERSION; print(APP_VERSION)" 2>/dev/null || echo "latest")-x86_64.AppImage
+APPIMAGE_OUTPUT ?= $(APPIMAGE_OUTPUT_DIR)/BleachBit-$(shell $(PYTHON_CMD) -c "import sys; sys.path.insert(0,'.'); from bleachbit import APP_VERSION; print(APP_VERSION)" 2>/dev/null || echo "latest")$(if $(GITHUB_RUN_NUMBER),.$(GITHUB_RUN_NUMBER))-x86_64.AppImage
 # Host GVfs modules can require newer GLib symbols than the build system
 # provides. Keep the GLib family together with the host GIO's mount libraries.
 APPIMAGE_HOST_LIBS := libglib-2.0.so* libgobject-2.0.so* libgio-2.0.so* \

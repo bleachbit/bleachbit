@@ -191,7 +191,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: windows/deploy-ci.ps1
+          sparse-checkout: scripts/deploy-ci.ps1
           sparse-checkout-cone-mode: false
 
       - name: Download build artifacts
@@ -215,4 +215,4 @@ jobs:
           AWS_DEFAULT_REGION: auto
           AWS_ENDPOINT_URL: ${{ secrets.AWS_ENDPOINT_URL }}
           AWS_BUCKET_NAME: ${{ secrets.AWS_BUCKET_NAME }}
-        run: .\windows\deploy-ci.ps1
+        run: .\scripts\deploy-ci.ps1 -Platform Windows

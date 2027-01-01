@@ -38,7 +38,17 @@ RUN sed -i 's/# \(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen \
 ARG HOME_IN_CONTAINER=/home/user
 ARG USER_ID=1000
 ARG GROUP_ID=1000
-RUN mkdir -p "$HOME_IN_CONTAINER" && chown "$USER_ID:$GROUP_ID" "$HOME_IN_CONTAINER"
+# D-Bus needs a passwd entry for the host UID used by docker run --user.
+# Ubuntu already has an account for UID 1000, but CI can use another UID.
+RUN set -e; \
+    if ! getent group "$GROUP_ID" >/dev/null; then \
+        groupadd --gid "$GROUP_ID" builder; \
+    fi; \
+    if ! getent passwd "$USER_ID" >/dev/null; then \
+        useradd --uid "$USER_ID" --gid "$GROUP_ID" --home-dir "$HOME_IN_CONTAINER" --no-create-home --no-log-init builder; \
+    fi; \
+    mkdir -p "$HOME_IN_CONTAINER"; \
+    chown "$USER_ID:$GROUP_ID" "$HOME_IN_CONTAINER"
 
 WORKDIR /work
 

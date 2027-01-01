@@ -80,6 +80,7 @@ case "$DISTRO" in
     appimage)
         IMAGE=bleachbit-build:appimage
         DOCKERFILE="$DOCKER_DIR/Dockerfile.appimage"
+        RUN_ENV+=(--env GITHUB_RUN_NUMBER)
         RUN_ENV+=(--env APPIMAGE_EXTRACT_AND_RUN=1)
         RUN_ENV+=(--env NO_STRIP=1)
         RUN_ENV+=(--env REQUIRE_APPIMAGE_GUI_TEST=1)

@@ -1,9 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2008-2026 Andrew Ziem.
 
-# For CI, upload the Windows build artifacts in the current directory to
+# For CI, upload the build artifacts in the current directory to
 # the S3 bucket behind download.bleachbit.org/ci and list them in the job
 # summary. Needs VERSION, AWS_BUCKET_NAME and the AWS credentials.
+
+param(
+    [Parameter(Mandatory)]
+    [ValidateSet('Windows', 'AppImage')]
+    [string]$Platform
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -22,8 +28,15 @@ $branch = ''
 $tag = ''
 if ($env:GITHUB_REF_TYPE -eq 'tag') { $tag = $ref } else { $branch = $ref }
 $dest = "s3://$env:AWS_BUCKET_NAME/"
-"## Windows CI builds`n" >> $env:GITHUB_STEP_SUMMARY
-Get-ChildItem BleachBit-*-setup.exe, BleachBit-*-setup-English.exe, BleachBit-*-portable.zip -File |
+"## $Platform CI builds`n" >> $env:GITHUB_STEP_SUMMARY
+$patterns = if ($Platform -eq 'AppImage') {
+    "BleachBit-$ver-x86_64.AppImage"
+} else {
+    'BleachBit-*-setup.exe', 'BleachBit-*-setup-English.exe', 'BleachBit-*-portable.zip'
+}
+$files = Get-ChildItem -Path $patterns -File
+if (!$files) { throw "No $Platform build artifacts found" }
+$files |
   ForEach-Object {
     $file = $_.FullName
     $name = $_.Name
@@ -33,6 +46,7 @@ Get-ChildItem BleachBit-*-setup.exe, BleachBit-*-setup-English.exe, BleachBit-*-
     $artifactType = if ($name -like '*-setup-English.exe') { 'installer-english' } `
                     elseif ($name -like '*-setup.exe') { 'installer' } `
                     elseif ($name -like '*-portable.zip') { 'portable' } `
+                    elseif ($name -like '*.AppImage') { 'appimage' } `
                     else { 'unknown' }
     $meta = "ref=$ref,run=$run,run_id=$runId,attempt=$attempt,event=$event,actor=$actor,version=$ver,version3=$ver3,commit=$sha,branch=$branch,tag=$tag,sha256=$sha256,sha1=$sha1,md5=$md5,size=$($_.Length),artifact_type=$artifactType,frontend=gtk"
     $url = "https://download.bleachbit.org/ci/$name"

@@ -1,0 +1,95 @@
+name: AppImage build
+
+on:
+  push:
+    branches:
+      - '**'
+      - '!dependabot/**' # avoid duplicate runs; the pull_request event handles dependabot PRs
+    tags:
+      - 'v*'
+    paths-ignore: &paths-ignore
+      - '.coderabbit.yaml'
+      - '.gitignore'
+      - '.gitattributes'
+      - 'bleachbit.spec'
+      - 'COPYING'
+      - 'debian/**'
+      - 'doc/**'
+      - 'MANIFEST.in'
+      - 'README.md'
+      - 'windows/**'
+  pull_request:
+    branches:
+      - '**'
+    paths-ignore: *paths-ignore
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Cancel superseded runs on PRs and feature branches, but let master and
+  # tags finish: their artifacts get deployed.
+  cancel-in-progress: ${{ github.ref_name != 'master' && github.ref_type != 'tag' }}
+
+jobs:
+  appimage-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test AppImage
+        id: build
+        shell: bash
+        run: |
+          make appimage
+          images=(docker-artifacts/appimage/BleachBit-*."$GITHUB_RUN_NUMBER"-x86_64.AppImage)
+          [[ ${#images[@]} == 1 && -s ${images[0]} ]]
+          version=${images[0]##*/BleachBit-}
+          echo "version=${version%-x86_64.AppImage}" >> "$GITHUB_OUTPUT"
+          sha256sum "${images[0]}"
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage-build-${{ steps.build.outputs.version }}
+          if-no-files-found: error
+          compression-level: 0
+          path: docker-artifacts/appimage/BleachBit-${{ steps.build.outputs.version }}-x86_64.AppImage
+
+  appimage-deploy:
+    needs: appimage-build
+    if: needs.appimage-build.result == 'success' && github.repository == 'bleachbit/bleachbit' && github.event_name != 'pull_request' && !startsWith(github.ref_name, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ needs.appimage-build.outputs.version }}
+
+    steps:
+      # Only the deploy script, from the same commit as this workflow
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/deploy-ci.ps1
+          sparse-checkout-cone-mode: false
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage-build-${{ needs.appimage-build.outputs.version }}
+
+      - name: Deploy AppImage build
+        shell: pwsh
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_ENDPOINT_URL: ${{ secrets.AWS_ENDPOINT_URL }}
+          AWS_BUCKET_NAME: ${{ secrets.AWS_BUCKET_NAME }}
+        run: ./scripts/deploy-ci.ps1 -Platform AppImage
