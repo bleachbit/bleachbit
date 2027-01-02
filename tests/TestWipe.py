@@ -156,7 +156,12 @@ class WipeTestCase(common.BleachbitTestCase):
         blockdev = mock.Mock(st_mode=stat.S_IFBLK | 0o660)
         with mock.patch('bleachbit.FileUtilities.getsize', return_value=0), \
                 mock.patch('bleachbit.Wipe.os.fstat', return_value=blockdev):
-            wipe_write(filename).close()
+            # Only for swap, not when shredding what looked like a file
+            with self.assertRaises(OSError):
+                wipe_write(filename)
+            with open(filename, 'rb') as f:
+                self.assertEqual(f.read(), b'\xaa' * size)
+            wipe_write(filename, whole=True).close()
         with open(filename, 'rb') as f:
             self.assertEqual(f.read(), b'\x00' * size)
 
@@ -177,6 +182,25 @@ class WipeTestCase(common.BleachbitTestCase):
         link = os.path.join(self.tempdir, 'wipe_hard_link')
         os.link(target, link)
         with self.assertRaises(OSError):
+            wipe_write(link)
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(), b'keepme' * 100)
+
+    @common.skipIfWindows
+    def test_wipe_write_hard_link_removed_after_open(self):
+        """A hard link removed right after the open is refused as well"""
+        target = self.write_file('wipe_race_target', b'keepme' * 100)
+        link = os.path.join(self.mkdtemp(), 'wipe_race_link')
+        os.link(target, link)
+        real_fstat = os.fstat
+
+        def unlink_then_fstat(fd):
+            if os.path.lexists(link):
+                os.unlink(link)
+            return real_fstat(fd)
+        with mock.patch('bleachbit.Wipe.os.fstat',
+                        side_effect=unlink_then_fstat), \
+                self.assertRaises(OSError):
             wipe_write(link)
         with open(target, 'rb') as f:
             self.assertEqual(f.read(), b'keepme' * 100)
@@ -248,6 +272,19 @@ class WipeTestCase(common.BleachbitTestCase):
             f.seek(4 * 1024 * 1024)
             self.assertEqual(f.read(), b'\x00' * 600)
         self.assertEqual(os.path.getsize(filename), 4 * 1024 * 1024 + 600)
+
+    def test_wipe_write_whole(self):
+        """wipe_write() can overwrite what the file system calls a hole"""
+        original = b'SECRET' * 100
+        for whole in (False, True):
+            with self.subTest(whole=whole), \
+                    mock.patch('bleachbit.Wipe._data_extents', return_value=[]):
+                filename = os.path.join(self.mkdtemp(), 'swapfile')
+                self.write_file(filename, original)
+                wipe_write(filename, whole=whole).close()
+                with open(filename, 'rb') as f:
+                    self.assertEqual(
+                        f.read(), b'\0' * len(original) if whole else original)
 
     @common.skipUnlessWindows
     def test_wipe_write_read_only_windows(self):

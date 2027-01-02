@@ -565,6 +565,42 @@ def wipe_swap_linux(devices, proc_swaps):
         raise RuntimeError(' '.join(errors))
 
 
+def _read_swap_header(node):
+    """Return the start of a swap area, with its version, UUID and label"""
+    # pylint: disable-next=protected-access
+    fd = FileUtilities._open_nofollow_fd(node, os.O_RDONLY)
+    with os.fdopen(fd, 'rb') as f:
+        return f.read(4096)
+
+
+def _swap_header_damaged(node, header):
+    """Whether a wipe zeroed the saved header, or only the start of it"""
+    try:
+        now = _read_swap_header(node)
+    except OSError as e:
+        logger.error('Error checking the header of swap %s: %s', node, e)
+        return False
+    zeros = len(now) - len(now.lstrip(b'\0'))
+    # Anything else at this path does not match the rest of the header
+    return now != header and now[zeros:] == header[zeros:]
+
+
+def _make_swap(node, uuid, label):
+    """Write a swap header with the given UUID and label"""
+    # TRANSLATORS: The variable is a device like /dev/sda2
+    logger.debug(_("Reinitializing the swap device %s."), node)
+    args = [General.resolve_exe('mkswap'), node]
+    if uuid:
+        args.append("-U")
+        args.append(uuid)
+    if label:
+        args.append("-L")
+        args.append(label)
+    (rc, _stdout, stderr) = General.run_external(args)
+    if 0 != rc:
+        raise RuntimeError(stderr.replace("\n", ""))
+
+
 def _wipe_swap_device(device, proc_swaps):
     """Shred one swap device or file and reinitialize it"""
     # TRANSLATORS: The variable is a device like /dev/sda2
@@ -579,21 +615,21 @@ def _wipe_swap_device(device, proc_swaps):
     _check_swap_file(node)
     uuid = get_swap_uuid(node)
     label = get_swap_label(node)
+    header = _read_swap_header(node)
     # overwrite with zeros without truncating the device
-    wipe_write(node).close()
-    # reinitialize
-    # TRANSLATORS: The variable is a device like /dev/sda2
-    logger.debug(_("Reinitializing the swap device %s."), node)
-    args = [General.resolve_exe('mkswap'), node]
-    if uuid:
-        args.append("-U")
-        args.append(uuid)
-    if label:
-        args.append("-L")
-        args.append(label)
-    (rc, _stdout, stderr) = General.run_external(args)
-    if 0 != rc:
-        raise RuntimeError(stderr.replace("\n", ""))
+    # The kernel bypasses the file system, so a file made with fallocate
+    # still looks like a hole after being swapped to
+    try:
+        wipe_write(node, whole=True).close()
+    except BaseException:
+        # Also after Ctrl+C: only this process still knows the UUID and label
+        if _swap_header_damaged(node, header):
+            try:
+                _make_swap(node, uuid, label)
+            except (OSError, RuntimeError) as e:
+                logger.error('Error reinitializing swap %s: %s', node, e)
+        raise
+    _make_swap(node, uuid, label)
 
 
 def wipe_memory():
