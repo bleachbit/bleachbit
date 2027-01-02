@@ -58,6 +58,24 @@ class RecognizeCleanerMLTestCase(common.BleachbitTestCase):
             if os.path.exists(cleaner_file):
                 os.remove(cleaner_file)
 
+    def test_deleted_cleaner_not_remembered(self):
+        """A cleaner the user deleted is not trusted if it exists again"""
+        cleaner_dir = self.mkdtemp()
+        cleaner_file = self.write_file(
+            os.path.join(cleaner_dir, 'test_deleted.xml'),
+            b'<cleaner id="test"><label>Test</label></cleaner>')
+        with mock.patch.object(bleachbit, 'personal_cleaners_dir',
+                               cleaner_dir), \
+                mock.patch.object(bleachbit, 'local_cleaners_dir', None), \
+                mock.patch.object(bleachbit, 'system_cleaners_dir', None), \
+                mock.patch(
+                    'bleachbit.RecognizeCleanerML.cleaner_change_dialog',
+                    return_value=[os.path.abspath(cleaner_file)]) as dialog:
+            RecognizeCleanerML(parent_window=None)
+        dialog.assert_called_once()
+        self.assertFalse(options.has_option(
+            path_to_option(cleaner_file), 'hashpath'))
+
     @unittest.skipUnless(is_gtk_available(), 'requires GTK+ module and a display environment')
     def test_cleaner_change_dialog_remove_error(self):
         """The dialog closes whether or not deleting a file works"""
@@ -88,3 +106,16 @@ class RecognizeCleanerMLTestCase(common.BleachbitTestCase):
                     with self.assertRaises(PermissionError):
                         cleaner_change_dialog(changes, None)
             dialog.destroy.assert_called_once()
+
+            # A path refused as root is not remembered as trusted either
+            with mock.patch('bleachbit.GtkShim.Gtk', fake_gtk, create=True), \
+                    mock.patch('bleachbit.GtkShim.GObject', mock.MagicMock(), create=True), \
+                    mock.patch('bleachbit.GuiUtil.load_icon_or_fallback'), \
+                    mock.patch('bleachbit.GuiBasic.delete_confirmation_dialog',
+                               return_value=True), \
+                    mock.patch('bleachbit.RecognizeCleanerML._check_config_path',
+                               side_effect=PermissionError), \
+                    mock.patch('bleachbit.RecognizeCleanerML.os.remove') as remove, \
+                    self.assertRaises(PermissionError):
+                cleaner_change_dialog(changes, None)
+            remove.assert_not_called()

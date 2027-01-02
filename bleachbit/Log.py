@@ -31,6 +31,24 @@ import sys
 
 
 _LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800
+# Without tab and newline
+_CONTROL_CHARS_RE = re.compile(r'[\x00-\x08\x0b-\x1f\x7f-\x9f]')
+
+
+def escape_control_chars(text):
+    """Return text with its control characters shown as \\xNN
+
+    A file name can hold escape sequences, which a terminal would obey.
+    """
+    return _CONTROL_CHARS_RE.sub(
+        lambda match: f'\\x{ord(match.group()):02x}', text)
+
+
+class _ConsoleFormatter(logging.Formatter):
+    """Format a record for the terminal"""
+
+    def format(self, record):
+        return escape_control_chars(super().format(record))
 
 
 def is_debugging_enabled_via_cli():
@@ -269,7 +287,7 @@ def init_log():
     else:
         logger.setLevel(logging.INFO)
     logger_sh = logging.StreamHandler()
-    console_formatter = logging.Formatter('%(message)s')
+    console_formatter = _ConsoleFormatter('%(message)s')
     logger_sh.setFormatter(console_formatter)
     logger.addHandler(logger_sh)
 

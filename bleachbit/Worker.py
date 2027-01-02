@@ -206,7 +206,8 @@ class Worker:
             else:
                 size = "?B"
 
-            path = ret['path'] or ''
+            # A line break in a file name would read as another line
+            path = (ret['path'] or '').replace('\n', '\\x0a')
 
             line = "%s %s %s\n" % (ret['label'], size, path)
             self.total_deleted += ret['n_deleted']

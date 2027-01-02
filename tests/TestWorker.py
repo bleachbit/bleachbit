@@ -565,6 +565,20 @@ class WorkerTestCase(common.BleachbitTestCase):
         self.assertEqual(append_text.call_args, mock.call('why\n'))
         self.assertEqual(worker.total_errors, 0)
 
+    def test_path_with_line_break(self):
+        """A line break in a file name does not start a line of its own"""
+        class Deleted:
+            def execute(self, _really_delete):
+                yield {'label': 'Delete', 'n_deleted': 1, 'n_special': 0,
+                       'path': '/tmp/a\nDelete 0B /etc/passwd', 'size': 0}
+
+        ui = CLI.CliCallback(quiet=True)
+        worker = Worker(ui, True, {'test': ['option1']})
+        with mock.patch.object(ui, 'append_text') as append_text:
+            list(worker.execute(Deleted(), 'option1'))
+        append_text.assert_called_once_with(
+            'Delete 0B /tmp/a\\x0aDelete 0B /etc/passwd\n')
+
     def test_RuntimeError(self):
         """Test Worker using Action.RuntimeErrorAction. It is normal to see a traceback.
 

@@ -442,6 +442,14 @@ class CLITestCase(common.BleachbitTestCase):
             cb.append_text("hello\n")
         self.assertEqual("hello\n", mock_stdout.getvalue())
 
+    def test_append_text_control_characters(self):
+        """A file name cannot send escape sequences to the terminal"""
+        cb = CliCallback(quiet=False)
+        with patch('sys.stdout', new_callable=io.StringIO) as mock_stdout:
+            cb.append_text("Delete 0B /tmp/a\x1b[2J\rb\x9bc\x7f\td\n")
+        self.assertEqual("Delete 0B /tmp/a\\x1b[2J\\x0db\\x9bc\\x7f\td\n",
+                         mock_stdout.getvalue())
+
     def _assert_append_text_closes_output(self, exception):
         """Verify append_text ignores interrupted stdout."""
         class ClosedStdout:
@@ -646,6 +654,20 @@ class CLITestCase(common.BleachbitTestCase):
                         process_cmd_line()
                     self.assertEqual(cm.exception.code, 0)
             self.assertIn('test sysinfo', mock_stdout.getvalue())
+
+    def test_process_cmd_line_sysinfo_encoding(self):
+        """--sysinfo prints a name the output encoding does not have"""
+        raw = io.BytesIO()
+        with patch('bleachbit.CLI.SystemInformation.get_system_information',
+                   return_value='user = \u6211'), \
+                patch('bleachbit.CLI.stdout_encoding', 'cp1252'), \
+                patch('sys.stdout', io.TextIOWrapper(raw, encoding='cp1252')), \
+                patch('sys.argv', ['bleachbit', '--sysinfo']):
+            with self.assertRaises(SystemExit) as cm:
+                process_cmd_line()
+            self.assertEqual(cm.exception.code, 0)
+            sys.stdout.flush()
+            self.assertIn(b'user = ?', raw.getvalue())
 
     def test_process_cmd_line_shred(self):
         """Unit test for process_cmd_line() with --shred"""

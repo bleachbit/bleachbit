@@ -109,10 +109,14 @@ class ChaffTestCase(common.BleachbitTestCase):
         mock_download.reset_mock()
         mock_download.side_effect = None
         mock_download.return_value = False
-        ret = download_models(models_dir=tmp_dir)
+        on_error = mock.Mock()
+        ret = download_models(models_dir=tmp_dir, on_error=on_error)
         self.assertFalse(
             ret, "download_models() should return False when any download fails")
         self.assertEqual(mock_download.call_count, 2)
+        # Only the last mirror reports its error
+        self.assertEqual([None, on_error], [
+            call.kwargs['on_error'] for call in mock_download.call_args_list])
 
         rmtree(tmp_dir)
 

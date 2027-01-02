@@ -28,7 +28,10 @@ NEW = 3
 
 
 def cleaner_change_dialog(changes, parent):
-    """Present a dialog regarding the change of cleaner definitions"""
+    """Present a dialog regarding the change of cleaner definitions
+
+    Return the paths the user deleted.
+    """
 
     def toggled(_cell, path, model):
         """Callback for clicking the checkbox"""
@@ -91,6 +94,7 @@ def cleaner_change_dialog(changes, parent):
     dialog.show_all()
     # A delete that fails propagates, so the caller skips the local
     # cleaners; close the dialog either way.
+    delete = []
     try:
         while True:
             if Gtk.ResponseType.ACCEPT != dialog.run():
@@ -110,12 +114,9 @@ def cleaner_change_dialog(changes, parent):
                 continue
             for path in delete:
                 logger.info("deleting unrecognized CleanerML '%s'", path)
-                try:
-                    # As root the directory may be a user's
-                    _check_config_path(path)
-                except OSError as e:
-                    logger.error("not deleting '%s': %s", path, e)
-                    continue
+                # As root the directory may be a user's. A refusal must not
+                # end up trusting the file.
+                _check_config_path(path)
                 try:
                     os.remove(path)
                 except FileNotFoundError:
@@ -125,6 +126,7 @@ def cleaner_change_dialog(changes, parent):
             break
     finally:
         dialog.destroy()
+    return delete
 
 
 def hashdigest(string):
@@ -173,9 +175,12 @@ class RecognizeCleanerML:
             if status in (NEW, CHANGED):
                 changes.append([pathname, status, myhash])
         if changes:
-            cleaner_change_dialog(changes, self.parent_window)
+            deleted = cleaner_change_dialog(changes, self.parent_window) or ()
             for change in changes:
                 pathname = change[0]
+                if pathname in deleted:
+                    # Not a file put back under this name since
+                    continue
                 myhash = change[2]
                 logger.info("remembering CleanerML file '%s'", pathname)
                 if os.path.exists(pathname):

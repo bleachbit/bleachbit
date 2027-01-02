@@ -486,17 +486,18 @@ class Options:
         """Sort sections and their keys so the file is easy to read
 
         ConfigParser writes in insertion order, so reorder its sections
-        in place instead of building a copy, which would flatten any
-        [DEFAULT] section.
+        instead of building a copy, which would flatten any [DEFAULT]
+        section. This runs on the timer thread during a scan, so swap them
+        in at once: a missing section would read as an empty keep list.
         """
         # ConfigParser has no public API for reordering sections.
         # pylint: disable-next=protected-access
         sections = self.config._sections
-        for section_name in sorted(sections, key=_section_sort_key):
-            section = sections.pop(section_name)
-            for option in sorted(section, key=_option_sort_key):
-                section[option] = section.pop(option)
-            sections[section_name] = section
+        # pylint: disable-next=protected-access
+        self.config._sections = {
+            name: {option: sections[name][option]
+                   for option in sorted(sections[name], key=_option_sort_key)}
+            for name in sorted(sections, key=_section_sort_key)}
 
     def __apply_defaults(self):
         """Store the default value of every preference not already set
