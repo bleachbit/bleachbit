@@ -11,6 +11,7 @@ Integration specific to macOS
 import ctypes
 import ctypes.util
 import errno
+import glob
 import logging
 import os
 import platform
@@ -22,7 +23,7 @@ from pathlib import Path
 from bleachbit import APP_NAME, FileUtilities, IS_MAC
 from bleachbit.General import (_path_is_root_safe, resolve_exe,
                                sanitize_root_env)
-from bleachbit.Language import normalize_locale_code
+from bleachbit.Language import get_text as _, normalize_locale_code
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +245,141 @@ def notify_macos(msg):
                        check=False, env=sanitize_root_env(dict(os.environ)))
     except (OSError, subprocess.SubprocessError) as e:
         logger.debug('osascript notification failed: %s', e)
+
+
+def empty_trash_with_finder():
+    """Empty the trash through Finder, without Full Disk Access
+
+    macOS asks once for permission to control Finder. Finder empties the
+    trash of every mounted volume, as its own menu does.
+    """
+    script = ('tell application "Finder"\n'
+              'with timeout of 900 seconds\n'
+              'if (count of items of trash) > 0 then empty trash\n'
+              'end timeout\n'
+              'end tell')
+    result = subprocess.run(
+        [resolve_exe('osascript', '/usr/bin/osascript'), '-e', script],
+        capture_output=True, text=True, timeout=960, check=False,
+        env=sanitize_root_env(dict(os.environ)))
+    if result.returncode != 0:
+        logger.info('Finder did not empty the trash: %s',
+                    result.stderr.strip())
+        raise PermissionError(errno.EPERM, 'Finder did not empty the trash',
+                              os.path.expanduser('~/.Trash'))
+    return 0
+
+
+# Finder does not count the hidden files in a folder or look inside a
+# package, such as an application. So the size is known only when the trash
+# has nothing but plain files. The answer is in kilobytes because
+# AppleScript writes large numbers with an exponent and a local comma.
+_MEASURE_TRASH = '''
+set byteTotal to 0
+set fileTotal to 0
+set allKnown to 1
+tell application "Finder"
+with timeout of 30 seconds
+set theClasses to class of every item of trash
+set theSizes to size of every item of trash
+if class of theClasses is not list then set theClasses to {theClasses}
+if class of theSizes is not list then set theSizes to {theSizes}
+set entryTotal to count of theClasses
+repeat with i from 1 to entryTotal
+set oneSize to item i of theSizes
+if (item i of theClasses) is document file and oneSize is not missing value then
+set fileTotal to fileTotal + 1
+set byteTotal to byteTotal + oneSize
+else
+set allKnown to 0
+end if
+end repeat
+end timeout
+end tell
+return (entryTotal as text) & " " & (fileTotal as text) & " " & ((byteTotal div 1024) as text) & " " & (allKnown as text)
+'''
+
+
+def measure_trash_with_finder():
+    """Ask Finder what is in the trash, without Full Disk Access
+
+    Returns (entries, files, bytes, whether all of it was measured), or
+    None when Finder does not answer.
+    """
+    try:
+        result = subprocess.run(
+            [resolve_exe('osascript', '/usr/bin/osascript'), '-e',
+             _MEASURE_TRASH],
+            capture_output=True, text=True, timeout=120, check=False,
+            env=sanitize_root_env(dict(os.environ)))
+        entries, files, kilobytes, known = (
+            int(part) for part in result.stdout.split())
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        logger.info('Finder did not measure the trash: %s', e)
+        return None
+    return entries, files, kilobytes * 1024, bool(known)
+
+
+def finder_trash_paths():
+    """Return the trash folders that Finder empties: one for each volume"""
+    paths = [os.path.expanduser('~/.Trash')]
+    for volume in sorted(glob.glob('/Volumes/*')):
+        # The name of the startup volume is a link to /
+        if os.path.islink(volume):
+            continue
+        path = os.path.join(volume, '.Trashes', str(os.getuid()))
+        try:
+            os.lstat(path)
+        except OSError as e:
+            # A refusal does not tell whether the folder exists.
+            if e.errno not in (errno.EPERM, errno.EACCES):
+                continue
+        paths.append(path)
+    return paths
+
+
+class EmptyTrash:
+    """Command to empty the trash through Finder, with its size"""
+
+    def __init__(self):
+        self.paths = finder_trash_paths()
+        # Show every folder because Finder cannot empty only one.
+        self.path = ', '.join(self.paths)
+
+    def __str__(self):
+        return 'Command to empty the trash through Finder'
+
+    def execute(self, really_delete):
+        """Make changes and return results"""
+        # Import here to avoid a circular import.
+        from bleachbit import Command
+        from bleachbit.Options import options
+        kept = [path for _type, path in options.get_whitelist_paths()]
+        # Finder empties everything, so it cannot spare one file.
+        if any(FileUtilities.whitelisted(trash) or
+               any(path.startswith(trash + os.sep) for path in kept)
+               for trash in self.paths):
+            yield Command.ret_keep_list(self.path)
+            return
+        measured = measure_trash_with_finder()
+        if measured and not measured[0]:
+            return
+        if really_delete:
+            empty_trash_with_finder()
+            left = measure_trash_with_finder()
+            if left and left[0]:
+                raise PermissionError(
+                    errno.EPERM, 'Finder did not empty all of the trash',
+                    self.path)
+        # TRANSLATORS: Trash is a noun.
+        label = _('Trash')
+        if measured is None or not measured[3]:
+            # An unknown size is better than one that is too small.
+            yield {'label': label, 'n_deleted': 0, 'n_special': 1,
+                   'path': self.path, 'size': None}
+            return
+        yield {'label': label, 'n_deleted': measured[1], 'n_special': 0,
+               'path': self.path, 'size': measured[2]}
 
 
 # Paths that macOS guards with TCC (Transparency, Consent and Control)

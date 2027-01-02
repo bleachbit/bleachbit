@@ -467,6 +467,15 @@ def _is_own_dir(path, uid):
     return stat.S_ISDIR(st.st_mode) and st.st_uid == uid
 
 
+def _is_blocked_by_privacy(dirname):
+    """Return whether macOS privacy controls refuse to list the directory"""
+    try:
+        with os.scandir(dirname):
+            return False
+    except OSError as e:
+        return errno.EPERM == e.errno
+
+
 def get_trash_paths():
     """Iterate over all trash on POSIX systems"""
     # Import here to avoid a circular import.
@@ -479,6 +488,10 @@ def get_trash_paths():
     top = bleachbit.FileUtilities.pin_home_top(dirname)
     if top is None:
         logger.info('not walking a link: %s', dirname)
+    elif IS_MAC and _is_blocked_by_privacy(dirname):
+        # Without Full Disk Access the walk finds nothing, so ask Finder.
+        from bleachbit.Mac import EmptyTrash
+        yield EmptyTrash()
     else:
         for filename, _st in children_below(dirname, list_directories=True,
                                             top=top):
