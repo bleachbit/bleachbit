@@ -1119,6 +1119,40 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                             [('.example.org',)], conn.execute(
                                 'SELECT host_key FROM cookies').fetchall())
 
+    def test_discord_cache_keeps_local_storage(self):
+        """Discord Cache deletes cache files and does not claim to clear GIFs"""
+        option = self._bundled_option('discord', 'cache')
+        self.assertEqual(
+            'Delete the web cache, which reduces time to display revisited pages',
+            option.findtext('description'))
+        self.assertFalse(any(
+            'Local Storage' in action.get('path', '')
+            for action in option.findall('action')))
+
+        home = self.mkdtemp()
+        if IS_WINDOWS:
+            base = os.path.join(home, 'AppData', 'Roaming', 'discord')
+            env = {'USERPROFILE': home}
+            platform = 'win32'
+        else:
+            base = os.path.join(home, '.config', 'discord')
+            env = {'HOME': home}
+            platform = 'linux'
+        cache_file = os.path.join(base, 'Cache', 'page.bin')
+        local_storage = os.path.join(
+            base, 'Local Storage', 'leveldb', 'data.ldb')
+        common.touch_file(cache_file)
+        common.touch_file(local_storage)
+        with mock.patch.dict(os.environ, env):
+            cleaner = self._load_real_cleaner_as('discord.xml', platform)
+            deleted = [os.path.normpath(cmd.path)
+                       for cmd in cleaner.get_commands('cache')]
+            for cmd in cleaner.get_commands('cache'):
+                list(cmd.execute(True))
+        self.assertIn(os.path.normpath(cache_file), deleted)
+        self.assertFalse(os.path.exists(cache_file))
+        self.assertTrue(os.path.exists(local_storage))
+
     def test_seamonkey_options_by_platform(self):
         """The SeaMonkey cleaner has the macOS paths only on macOS"""
         caches = '~/Library/Caches/SeaMonkey/Profiles/*/'
