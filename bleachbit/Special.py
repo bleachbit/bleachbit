@@ -28,6 +28,7 @@ import errno
 import json
 import logging
 import os
+import stat
 from urllib.parse import quote, urlparse, urlunparse
 
 
@@ -253,6 +254,10 @@ def delete_chrome_autofill(path):
     cmds += __shred_sqlite_char_columns(
         'local_addresses_type_tokens', cols, path=path)
 
+    # Later versions. Version 133 merged the local and account addresses.
+    for table in ('addresses', 'address_type_tokens', 'autocomplete'):
+        cmds += __shred_sqlite_char_columns(table, path=path)
+
     cols = (
         'company_name', 'street_address', 'address_1', 'address_2', 'address_3', 'address_4',
         'postal_code', 'country_code', 'language_code', 'recipient_name', 'phone_number')
@@ -369,6 +374,12 @@ def delete_chrome_history(path):
                 'downloads', ('full_path', 'url'), path=path)
         cmds += __shred_sqlite_char_columns('segments', ('name',), path=path)
         cmds += __shred_sqlite_char_columns('segment_usage', path=path)
+    # Search terms, URLs and labels stored per visit. No column names, since
+    # they differ between versions.
+    for table in ('content_annotations', 'context_annotations', 'clusters',
+                  'clusters_and_visits', 'cluster_keywords',
+                  'cluster_visit_duplicates', 'visited_links', 'visit_source'):
+        cmds += __shred_sqlite_char_columns(table, path=path)
     FileUtilities.execute_sqlite3(path, cmds)
 
 
@@ -498,6 +509,10 @@ def delete_mozilla_url_history(path):
     cmds += __shred_sqlite_char_columns('moz_inputhistory',
                                         ('input',), path=path)
 
+    # Viewing times and search terms, which point to moz_places rows
+    for table in ('moz_places_metadata', 'moz_places_metadata_search_queries'):
+        cmds += __shred_sqlite_char_columns(table, path=path)
+
     # delete the whole moz_hosts table
     # Reference: https://bugzilla.mozilla.org/show_bug.cgi?id=932036
     # Reference:
@@ -531,6 +546,10 @@ def delete_mozilla_favicons(path):
     places_path = os.path.join(os.path.dirname(path), 'places.sqlite')
     # A link at the sibling is refused like one at the path itself
     FileUtilities.check_below(os.path.dirname(path), places_path)
+    if not os.path.exists(places_path):
+        # attach would create an empty one
+        raise FileNotFoundError(
+            errno.ENOENT, os.strerror(errno.ENOENT), places_path)
     cmds += f"attach database '{_escape_sqlite_str_literal(places_path)}' as places;"
 
     bookmarked_urls_query = ("select url from {db}moz_places where id in "
@@ -603,10 +622,13 @@ def delete_mozilla_favicons(path):
 def get_chrome_bookmark_ids(history_path):
     """Given the path of a history file, return the ids in the
     urls table that are bookmarks"""
-    bookmark_path = os.path.join(os.path.dirname(history_path), 'Bookmarks')
-    if not os.path.exists(bookmark_path):
-        return []
-    urls = get_chrome_bookmark_urls(bookmark_path)
+    urls = set()
+    # The second file holds the bookmarks saved in the Google account
+    for name in ('Bookmarks', 'AccountBookmarks'):
+        bookmark_path = os.path.join(os.path.dirname(history_path), name)
+        if os.path.exists(bookmark_path):
+            urls.update(get_chrome_bookmark_urls(bookmark_path))
+    urls = list(urls)
     ids = []
     # Look up ids in batches. SQLite caps host parameters (default 999), so
     # chunk the URLs instead of opening a connection per bookmark.
@@ -621,11 +643,29 @@ def get_chrome_bookmark_ids(history_path):
     return ids
 
 
+# A real bookmarks file is a few MiB
+_BOOKMARKS_MAX_BYTES = 256 * 1024 * 1024
+
+
 def get_chrome_bookmark_urls(path):
     """Return a list of bookmarked URLs in Google Chrome/Chromium"""
+    # A plain open() waits for good on a pipe put in place of the file
+    # pylint: disable-next=protected-access
+    fd = FileUtilities._open_nofollow_fd(path, os.O_RDONLY)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or \
+                info.st_size > _BOOKMARKS_MAX_BYTES:
+            raise OSError(errno.EINVAL, 'not a bookmarks file', path)
+        f = os.fdopen(fd, 'r', encoding='utf-8')
+    except BaseException:
+        os.close(fd)
+        raise
     # read file to parser
-    with open(path, 'r', encoding='utf-8') as f:
+    try:
         js = json.load(f)
+    finally:
+        f.close()
 
     # empty list
     urls = []

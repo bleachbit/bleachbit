@@ -165,6 +165,12 @@ INSERT INTO "local_addresses_type_tokens" VALUES('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAA
 INSERT INTO "local_addresses_type_tokens" VALUES('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA', 60, 'bleachbit company', 0);
 CREATE TABLE server_addresses (id VARCHAR,company_name VARCHAR,street_address VARCHAR,address_1 VARCHAR,address_2 VARCHAR,address_3 VARCHAR,address_4 VARCHAR,postal_code VARCHAR,sorting_code VARCHAR,country_code VARCHAR,language_code VARCHAR, recipient_name VARCHAR, phone_number VARCHAR);
 INSERT INTO "server_addresses" VALUES('a','','123 anywhere','ST','City','',NULL,'0000','','US','','andrew ziem','+1 000-000-0000');
+CREATE TABLE addresses(guid VARCHAR PRIMARY KEY, use_count INTEGER NOT NULL DEFAULT 0, use_date INTEGER NOT NULL DEFAULT 0, date_modified INTEGER NOT NULL DEFAULT 0, language_code VARCHAR, label VARCHAR, initial_creator_id INTEGER DEFAULT 0, record_type INTEGER);
+INSERT INTO "addresses" VALUES('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA', 1, 1667776445, 1667776456, '', '', 70073, 0);
+CREATE TABLE address_type_tokens(guid VARCHAR, type INTEGER, value VARCHAR, verification_status INTEGER DEFAULT 0, observations BLOB, PRIMARY KEY (guid, type));
+INSERT INTO "address_type_tokens" VALUES('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA', 77, '1234 anywhere st', 3, NULL);
+CREATE TABLE autocomplete(name VARCHAR, label VARCHAR, value VARCHAR);
+INSERT INTO "autocomplete" VALUES('email', 'Email', 'a@a.a');
 """
 
 # databases/Databases.db from Chromium 12
@@ -337,6 +343,29 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
         FileUtilities.execute_sqlite3(
             os.path.join(dir_firefox_default, 'favicons.sqlite'), firefox78_favicons_sql)
 
+    def test_delete_mozilla_url_history_metadata(self):
+        """The viewing times and their search terms are deleted"""
+        tables = ('moz_places_metadata', 'moz_places_metadata_search_queries')
+        filename = os.path.join(self.mkdtemp(), 'places.sqlite')
+        FileUtilities.execute_sqlite3(filename, FIREFOX78_PLACES_SQL + (
+            'CREATE TABLE moz_places_metadata(id INTEGER PRIMARY KEY, '
+            'place_id INTEGER NOT NULL, search_query_id INTEGER);'
+            'INSERT INTO moz_places_metadata VALUES(1, 1, 1);'
+            'CREATE TABLE moz_places_metadata_search_queries('
+            'id INTEGER PRIMARY KEY, terms TEXT NOT NULL UNIQUE);'
+            "INSERT INTO moz_places_metadata_search_queries VALUES(1, 'example');"))
+        Special.delete_mozilla_url_history(filename)
+        self.assertTablesAreEmpty(filename, tables)
+
+    def test_delete_mozilla_favicons_without_places(self):
+        """delete_mozilla_favicons() does not create places.sqlite"""
+        profile = self.mkdtemp()
+        favicons = os.path.join(profile, 'favicons.sqlite')
+        FileUtilities.execute_sqlite3(favicons, firefox78_favicons_sql)
+        with self.assertRaises(FileNotFoundError):
+            Special.delete_mozilla_favicons(favicons)
+        self.assertEqual(['favicons.sqlite'], os.listdir(profile))
+
     @common.skipIfWindows
     def test_delete_mozilla_favicons_sibling_link(self):
         """delete_mozilla_favicons() refuses a link at places.sqlite"""
@@ -398,7 +427,8 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
             testcase.assertTablesAreEmpty(
                 filename,
                 ['autofill', 'local_addresses',
-                    'local_addresses_type_tokens', 'server_addresses']
+                    'local_addresses_type_tokens', 'server_addresses',
+                    'addresses', 'address_type_tokens', 'autocomplete']
             )
 
         self.sqlite_clean_helper(
@@ -436,6 +466,32 @@ class SpecialTestCase(common.BleachbitTestCase, SpecialAssertions):
 
         self.sqlite_clean_helper(None, "google-chrome/Default/History",
                                  Special.delete_chrome_history, check_chrome_history)
+
+    def test_delete_chrome_history_annotations(self):
+        """The per-visit tables of newer versions are emptied too"""
+        rows = {
+            'content_annotations': "1, 'example search'",
+            'context_annotations': '1, 0',
+            'clusters': "1, 'example label'",
+            'clusters_and_visits': "1, 'https://example.com/'",
+            'cluster_keywords': "1, 'example keyword'",
+            'cluster_visit_duplicates': '1, 2',
+            'visited_links': "1, 'https://example.com/'",
+            'visit_source': '1, 0'}
+        sql = CHROME_HISTORY_SQL + ''.join(
+            f'CREATE TABLE {table}(id INTEGER, value);'
+            f'INSERT INTO {table} VALUES({values});'
+            for table, values in rows.items())
+        for shred in (False, True):
+            with self.subTest(shred=shred), mock.patch.dict(options.overrides):
+                options.set_override('shred', shred)
+                filename = os.path.join(self.mkdtemp(), 'History')
+                FileUtilities.execute_sqlite3(filename, sql)
+                Special.delete_chrome_history(filename)
+                self.assertTablesAreEmpty(filename, list(rows))
+                if shred:
+                    with open(filename, 'rb') as f:
+                        self.assertNotIn(b'example', f.read())
 
     def test_delete_chrome_keywords(self):
         """Unit test for delete_chrome_keywords"""
@@ -745,6 +801,20 @@ CREATE TABLE moz_pages_w_icons (id INTEGER PRIMARY KEY, page_url TEXT NOT NULL, 
         self.assertEqual(
             [], Special.get_chrome_bookmark_ids('does_not_exist'))
 
+    def test_get_chrome_bookmark_ids_account(self):
+        """Bookmarks saved in the Google account count as bookmarks"""
+        for names in (('Bookmarks',), ('AccountBookmarks',),
+                      ('Bookmarks', 'AccountBookmarks')):
+            with self.subTest(names=names):
+                profile = self.mkdtemp()
+                history = os.path.join(profile, 'History')
+                FileUtilities.execute_sqlite3(history, CHROME_HISTORY_SQL)
+                for name in names:
+                    with open(os.path.join(profile, name), 'wb') as f:
+                        f.write(CHROME_BOOKMARKS)
+                self.assertEqual(
+                    [2], Special.get_chrome_bookmark_ids(history))
+
     def test_get_chrome_bookmark_urls(self):
         """Unit test for get_chrome_bookmark_urls()"""
         path = self.write_file('bleachbit-test-sqlite', CHROME_BOOKMARKS)
@@ -755,6 +825,24 @@ CREATE TABLE moz_pages_w_icons (id INTEGER PRIMARY KEY, page_url TEXT NOT NULL, 
             set(urls), {'https://www.bleachbit.org/', 'http://www.slashdot.org/'})
 
         os.unlink(path)
+
+    @common.skipIfWindows
+    def test_get_chrome_bookmark_urls_not_a_file(self):
+        """A link or a pipe in place of the bookmarks file is refused"""
+        profile = self.mkdtemp()
+        target = self.write_file(
+            os.path.join(profile, 'target'), CHROME_BOOKMARKS)
+        link = os.path.join(profile, 'AccountBookmarks')
+        os.symlink(target, link)
+        with self.assertRaises(OSError):
+            Special.get_chrome_bookmark_urls(link)
+        fifo = os.path.join(profile, 'Bookmarks')
+        os.mkfifo(fifo)
+        with self.assertRaises(OSError):
+            Special.get_chrome_bookmark_urls(fifo)
+        with mock.patch('bleachbit.Special._BOOKMARKS_MAX_BYTES', 10), \
+                self.assertRaises(OSError):
+            Special.get_chrome_bookmark_urls(target)
 
     def test_get_sqlite_int(self):
         """Unit test for get_sqlite_int()"""
