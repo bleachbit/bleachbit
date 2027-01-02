@@ -43,6 +43,7 @@ from bleachbit.Unix import (
     get_distribution_name_version_platform_freedesktop,
     get_distribution_name_version,
     get_globs_size,
+    get_mount_points,
     get_purgeable_locales,
     get_trash_paths,
     is_broken_xdg_desktop,
@@ -688,6 +689,13 @@ PrefersNonDefaultGPU=false""")
             good_file: good,
         })
 
+    def test_get_mount_points_names(self):
+        """Only the system folders are skipped, not names that start alike"""
+        parts = [mock.Mock(mountpoint=path, opts='rw') for path in (
+            '/', '/boot', '/boot/efi', '/dev/shm', '/devel', '/run/media/x', '/system')]
+        with mock.patch('psutil.disk_partitions', return_value=parts):
+            self.assertEqual(['/', '/devel', '/system'], get_mount_points())
+
     @common.skipIfWindows
     def test_get_trash_paths_snap_link(self):
         """get_trash_paths() follows the user's own link at ~/snap, root not"""
@@ -816,6 +824,40 @@ PrefersNonDefaultGPU=false""")
         mock_exe_exists.assert_called_with(
             '/home/user/Applications/Converter NOW')
 
+    @common.skipIfWindows
+    def test_desktop_exe_outside_path(self):
+        """A program is found even if cron's short PATH lacks its folder"""
+        home = self.mkdtemp()
+        self.mkdir(os.path.join(home, '.local', 'bin'))
+        self.write_file(os.path.join(home, '.local', 'bin', 'bb-test-app'))
+        fake_config = FakeConfig({"Desktop Entry": {"Exec": "bb-test-app %u"}})
+        with mock.patch.dict(os.environ, {'PATH': '/usr/bin:/bin'}), \
+                mock.patch('os.path.expanduser',
+                           side_effect=lambda p: p.replace('~', home, 1)):
+            self.assertFalse(_is_broken_xdg_desktop_application(
+                fake_config, "foo.desktop"))
+            os.remove(os.path.join(home, '.local', 'bin', 'bb-test-app'))
+            self.assertTrue(_is_broken_xdg_desktop_application(
+                fake_config, "foo.desktop"))
+
+    def test_desktop_dbus_activatable(self):
+        """Exec is optional for a launcher started over D-Bus"""
+        for value, broken in (('true', False), ('false', True)):
+            fake_config = FakeConfig(
+                {"Desktop Entry": {"DBusActivatable": value}})
+            self.assertEqual(broken, _is_broken_xdg_desktop_application(
+                fake_config, "foo.desktop"), value)
+
+    @mock.patch('bleachbit.FileUtilities.exe_exists', return_value=True)
+    def test_is_broken_xdg_desktop_repeated(self, _mock_exe_exists):
+        """A repeated key or group does not make a launcher broken"""
+        entry = '[Desktop Entry]\nType=Application\nName=Test\nExec=foo\n'
+        for text in (entry + 'Name=Other\n', entry + entry,
+                     entry + 'Comment: not in the specification\n'):
+            path = os.path.join(self.mkdtemp(), 'repeated.desktop')
+            self.write_file(path, text=text)
+            self.assertFalse(is_broken_xdg_desktop(path), text)
+
     def test_desktop_empty_exec(self):
         """Whitespace-only Exec is treated as broken."""
         fake_config = FakeConfig({"Desktop Entry": {"Exec": "   "}})
@@ -843,8 +885,9 @@ PrefersNonDefaultGPU=false""")
                 fake_config, "foo.desktop")
             self.assertFalse(result, exec_val)
 
+    @mock.patch('os.path.exists', return_value=False)
     @mock.patch('bleachbit.FileUtilities.exe_exists')
-    def test_desktop_missing_wine(self, mock_exe_exists):
+    def test_desktop_missing_wine(self, mock_exe_exists, _mock_path_exists):
         """Unit test for .desktop file without Wine installed"""
         mock_exe_exists.side_effect = [
             True, False]  # First True for 'env', then False for 'wine'
@@ -877,6 +920,19 @@ PrefersNonDefaultGPU=false""")
         self.assertTrue(result)
         mock_path_exists.assert_called_once_with(
             os.path.join('/some/path', 'drive_c/does_not_exist.exe'))
+
+    @mock.patch('os.path.exists')
+    @mock.patch('bleachbit.FileUtilities.exe_exists')
+    def test_desktop_wine_escaped_space(self, mock_exe_exists, mock_path_exists):
+        """A Windows path with an escaped space is looked up whole"""
+        fake_config = FakeConfig({"Desktop Entry": {
+                                 "Exec": r"env WINEPREFIX=/some/path wine C:\\\\Program\\ Files\\\\Foo\\\\foo.exe"}})
+        mock_exe_exists.return_value = True  # for env and wine
+        mock_path_exists.return_value = True  # for foo.exe
+        self.assertFalse(_is_broken_xdg_desktop_application(
+            fake_config, "foo.desktop"))
+        mock_path_exists.assert_called_once_with(
+            os.path.join('/some/path', 'drive_c/Program Files/Foo/foo.exe'))
 
     @mock.patch('os.path.exists')
     @mock.patch('bleachbit.FileUtilities.exe_exists')
@@ -1136,6 +1192,8 @@ PrefersNonDefaultGPU=false""")
             '/var/log/dmesg',
             '/var/log/journal/abc/user-1968200001.journal',
             '/var/log/mariadb-10.11/error.log',
+            '/var/log/mysql/mysql-bin.000003',
+            '/var/log/mysql/mysql-relay-bin.000002',
             '/var/log/packages/foo.0',
             '/var/log/php8.1-fpm.log',
             '/var/log/removed_packages/foo.0',
@@ -1470,24 +1528,19 @@ PrefersNonDefaultGPU=false""")
         mock_exe_exists.return_value = True
         mock_run.return_value = (
             0,
-            "==> finished: 3 packages removed (42.31 M freed)\n",
+            "==> finished: 3 packages removed (disk space saved: 42.31 MiB)\n",
             ''
         )
 
         bytes_freed = pacman_cache()
-        self.assertEqual(bytes_freed, 42310000)
+        self.assertEqual(bytes_freed, 44365250)
 
         mock_run.assert_called_once_with(
             [General.resolve_exe('paccache'), '-rk0'])
 
-        # real paccache reports binary units (MiB), not decimal (M)
         mock_run.return_value = (
-            0,
-            "==> finished: 3 packages removed (42.31 MiB freed)\n",
-            ''
-        )
-        bytes_freed = pacman_cache()
-        self.assertEqual(bytes_freed, 44365250)
+            0, "==> finished: 1 packages removed (disk space saved: 512 B)\n", '')
+        self.assertEqual(pacman_cache(), 512)
 
     def test_snapd_is_active_no_snap(self):
         """Unit test for snapd_is_active() when snap is not installed"""
@@ -1803,6 +1856,14 @@ class LocalizationsTestCase(common.BleachbitTestCase):
                       for path in self._get_recognized_paths(vfs)}
         self.assertIn('/usr/share/X11/locale/zh_TW', recognized)
         self.assertNotIn('/usr/share/X11/locale/en_US.UTF-8', recognized)
+
+    def test_localization_keeps_i18n_sources(self):
+        """locale-gen builds en_IN from hi_IN, so keep every source"""
+        vfs = DotVFS(['/usr/share/i18n/locales/hi_IN',
+                      '/usr/share/foo/locales/hi_IN'])
+        recognized = {posixpath.normpath(path)
+                      for path in self._get_recognized_paths(vfs)}
+        self.assertEqual({'/usr/share/foo/locales/hi_IN'}, recognized)
 
     def test_localization_paths_unreadable_dir(self):
         """A directory that cannot be listed is skipped, not fatal

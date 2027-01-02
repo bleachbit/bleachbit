@@ -186,16 +186,35 @@ class Locales:
                     yield path
 
 
+# A desktop session has these in its PATH, but cron and sudo may not
+_LAUNCHER_EXE_DIRS = ('/usr/local/bin', '/usr/bin', '/bin', '/usr/games',
+                      '/usr/local/games', '/snap/bin', '~/.local/bin')
+
+
+def _launcher_exe_exists(exe):
+    """Whether a desktop session would find the executable"""
+    if FileUtilities.exe_exists(exe):
+        return True
+    return not os.path.isabs(exe) and any(
+        os.path.exists(os.path.join(os.path.expanduser(dirname), exe))
+        for dirname in _LAUNCHER_EXE_DIRS)
+
+
 def _is_broken_xdg_desktop_application(config, desktop_pathname):
     """Returns whether application .desktop file is critically broken
 
     This function tests only .desktop files with Type=Application.
     """
     if not config.has_option('Desktop Entry', 'Exec'):
+        # Started over D-Bus, so Exec is optional
+        if config.has_option('Desktop Entry', 'DBusActivatable') and \
+                config.get('Desktop Entry', 'DBusActivatable').strip().lower() == 'true':
+            return False
         logger.info(
             "is_broken_xdg_menu: missing required option 'Exec' in '%s'", desktop_pathname)
         return True
-    exec_val = config.get('Desktop Entry', 'Exec')
+    # A backslash is escaped once as a string and again as an argument
+    exec_val = config.get('Desktop Entry', 'Exec').replace('\\\\', '\\')
     try:
         exec_parts = shlex.split(exec_val)
     except ValueError as e:
@@ -213,7 +232,7 @@ def _is_broken_xdg_desktop_application(config, desktop_pathname):
     if not os.path.isabs(exe) and not os.environ.get('PATH'):
         raise RuntimeError(
             f"Cannot find executable '{exe}' because PATH environment variable is not set")
-    if not FileUtilities.exe_exists(exe):
+    if not _launcher_exe_exists(exe):
         logger.info(
             "is_broken_xdg_menu: executable '%s' does not exist in '%s'", exe, desktop_pathname)
         return True
@@ -235,7 +254,7 @@ def _is_broken_xdg_desktop_application(config, desktop_pathname):
         if not execs:
             # env with only assignments, no command; keep the launcher
             return False
-        if not FileUtilities.exe_exists(execs[0]):
+        if not _launcher_exe_exists(execs[0]):
             logger.info(
                 "is_broken_xdg_menu: executable '%s' does not exist in '%s'", execs[0], desktop_pathname)
             return True
@@ -423,7 +442,7 @@ def get_mount_points():
     try:
         for partition in psutil.disk_partitions():
             mountpoint = partition.mountpoint
-            if re.match(r'^/(proc|sys|dev|run|boot)', mountpoint):
+            if re.match(r'^/(proc|sys|dev|run|boot)(/|$)', mountpoint):
                 continue
             if 'ro' in partition.opts.split(','):
                 continue
@@ -566,7 +585,8 @@ def is_unregistered_mime(mimetype):
 def is_broken_xdg_desktop(pathname):
     """Returns whether the given XDG .desktop file is critically broken.
     Reference: https://specifications.freedesktop.org/desktop-entry/latest/"""
-    config = configparser.RawConfigParser()
+    # A key or group may repeat: launchers use the last value
+    config = configparser.RawConfigParser(strict=False)
     # read() would hide whether the file failed to open or to read, so open
     # it here, with the same locale encoding read() uses.
     opened = False
@@ -644,7 +664,9 @@ def rotated_logs():
     https://github.com/bleachbit/bleachbit/issues/1744
     """
     keep_lists = [re.compile(r'/var/log/(removed_)?(packages|scripts)'),
-                  re.compile(r'\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}')]
+                  re.compile(r'\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}'),
+                  # MySQL and MariaDB binary logs, such as mysql-bin.000003
+                  re.compile(r'\.\d{6}$')]
     # Anchored so live logs like Xorg.0.log and php8.1-fpm.log are kept
     positive_re = re.compile(
         r'(\.(\d+|bz2|gz|lz4|xz|zst|old)|-\d{8}(\d{2})?)$')
@@ -1072,12 +1094,12 @@ def pacman_cache():
     (rc, stdout, stderr) = General.run_external(cmd)
     if rc > 0:
         raise RuntimeError(f'paccache raised error {rc}: {stderr}')
-    # parse line like this: "==> finished: 3 packages removed (42.31 MiB freed)"
+    # parse line like this: "==> finished: 3 packages removed (disk space saved: 42.31 MiB)"
     cregex = re.compile(
-        r"==> finished: ([\d.]+) packages removed \(([\d.]+\s+(?:[KMGT]iB|[BkMG])) freed\)")
+        r"==> finished: \d+ packages removed \(disk space saved: ([\d.]+\s+(?:[KMGT]iB|B))\)")
     match = cregex.search(stdout)
     if match:
-        return parse_size(match.group(2))
+        return parse_size(match.group(1))
     return 0
 
 
