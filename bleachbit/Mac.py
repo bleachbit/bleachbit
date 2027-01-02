@@ -11,6 +11,7 @@ Integration specific to macOS
 import ctypes
 import ctypes.util
 import errno
+import glob
 import logging
 import os
 import platform
@@ -269,46 +270,30 @@ def empty_trash_with_finder():
     return 0
 
 
-# Finder does not know the size of a folder in advance, so this asks for
-# the size of each file below it. The answer is in kilobytes because
+# Finder does not count the hidden files in a folder or look inside a
+# package, such as an application. So the size is known only when the trash
+# has nothing but plain files. The answer is in kilobytes because
 # AppleScript writes large numbers with an exponent and a local comma.
 _MEASURE_TRASH = '''
-set startMoment to current date
 set byteTotal to 0
 set fileTotal to 0
 set allKnown to 1
 tell application "Finder"
 with timeout of 30 seconds
-set theEntries to every item of trash
-if class of theEntries is not list then set theEntries to {theEntries}
-repeat with anEntry in theEntries
-if ((current date) - startMoment) > 30 then
-set allKnown to 0
-exit repeat
-end if
-set theSizes to {}
-try
-set oneSize to size of anEntry
-if oneSize is missing value then
-set theSizes to size of every file of entire contents of anEntry
+set theClasses to class of every item of trash
+set theSizes to size of every item of trash
+if class of theClasses is not list then set theClasses to {theClasses}
 if class of theSizes is not list then set theSizes to {theSizes}
-else
-set theSizes to {oneSize}
-end if
-on error
-set allKnown to 0
-end try
-repeat with aSize in theSizes
-set oneSize to contents of aSize
+set entryTotal to count of theClasses
+repeat with i from 1 to entryTotal
+set oneSize to item i of theSizes
+if (item i of theClasses) is document file and oneSize is not missing value then
 set fileTotal to fileTotal + 1
-if oneSize is missing value then
-set allKnown to 0
-else
 set byteTotal to byteTotal + oneSize
+else
+set allKnown to 0
 end if
 end repeat
-end repeat
-set entryTotal to count of theEntries
 end timeout
 end tell
 return (entryTotal as text) & " " & (fileTotal as text) & " " & ((byteTotal div 1024) as text) & " " & (allKnown as text)
@@ -335,10 +320,31 @@ def measure_trash_with_finder():
     return entries, files, kilobytes * 1024, bool(known)
 
 
+def finder_trash_paths():
+    """Return the trash folders that Finder empties: one for each volume"""
+    paths = [os.path.expanduser('~/.Trash')]
+    for volume in sorted(glob.glob('/Volumes/*')):
+        # The name of the startup volume is a link to /
+        if os.path.islink(volume):
+            continue
+        path = os.path.join(volume, '.Trashes', str(os.getuid()))
+        try:
+            os.lstat(path)
+        except OSError as e:
+            # A refusal does not tell whether the folder exists.
+            if e.errno not in (errno.EPERM, errno.EACCES):
+                continue
+        paths.append(path)
+    return paths
+
+
 class EmptyTrash:
     """Command to empty the trash through Finder, with its size"""
 
-    path = '~/.Trash'
+    def __init__(self):
+        self.paths = finder_trash_paths()
+        # Show every folder because Finder cannot empty only one.
+        self.path = ', '.join(self.paths)
 
     def __str__(self):
         return 'Command to empty the trash through Finder'
@@ -348,11 +354,11 @@ class EmptyTrash:
         # Import here to avoid a circular import.
         from bleachbit import Command
         from bleachbit.Options import options
-        trash = os.path.expanduser(self.path)
+        kept = [path for _type, path in options.get_whitelist_paths()]
         # Finder empties everything, so it cannot spare one file.
-        if FileUtilities.whitelisted(trash) or any(
-                path.startswith(trash + os.sep)
-                for _type, path in options.get_whitelist_paths()):
+        if any(FileUtilities.whitelisted(trash) or
+               any(path.startswith(trash + os.sep) for path in kept)
+               for trash in self.paths):
             yield Command.ret_keep_list(self.path)
             return
         measured = measure_trash_with_finder()
@@ -360,11 +366,15 @@ class EmptyTrash:
             return
         if really_delete:
             empty_trash_with_finder()
+            left = measure_trash_with_finder()
+            if left and left[0]:
+                raise PermissionError(
+                    errno.EPERM, 'Finder did not empty all of the trash',
+                    self.path)
         # TRANSLATORS: Trash is a noun.
         label = _('Trash')
         if measured is None or not measured[3]:
-            # Finder does not look inside packages such as applications. An
-            # unknown size is better than one that is too small.
+            # An unknown size is better than one that is too small.
             yield {'label': label, 'n_deleted': 0, 'n_special': 1,
                    'path': self.path, 'size': None}
             return

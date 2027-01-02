@@ -679,7 +679,7 @@ class MacTestCase(common.BleachbitTestCase):
         # answer of Finder, (n_deleted, n_special, size)
         for answer, expected in (
                 ('2 3 9765 1\n', (3, 0, 9765 * 1024)),
-                # incomplete, such as with an application in the trash
+                # incomplete, such as with a folder in the trash
                 ('2 3 9765 0\n', (0, 1, None)),
                 ('', (0, 1, None)),
                 ('0 0 0 1\n', None)):
@@ -688,15 +688,16 @@ class MacTestCase(common.BleachbitTestCase):
                                       return_value=[]), \
                     mock.patch.object(
                         Mac, 'resolve_exe', return_value='osascript'), \
-                    mock.patch.object(Mac.subprocess, 'run',
-                                      return_value=mock.Mock(
-                                          returncode=0, stdout=answer,
-                                          stderr='')) as run:
+                    mock.patch.object(Mac.subprocess, 'run') as run:
+                # The preview measures. Cleaning measures, empties and
+                # measures again.
+                run.side_effect = [
+                    mock.Mock(returncode=0, stdout=out, stderr='')
+                    for out in (answer, answer, '', '0 0 0 1\n')]
                 preview = list(Mac.EmptyTrash().execute(False))
-                # The preview only measures
                 self.assertEqual(1, run.call_count)
                 done = list(Mac.EmptyTrash().execute(True))
-                self.assertEqual(3 if expected else 2, run.call_count)
+                self.assertEqual(4 if expected else 2, run.call_count)
                 self.assertEqual(preview, done)
                 self.assertEqual(
                     [expected] if expected else [],
@@ -714,16 +715,59 @@ class MacTestCase(common.BleachbitTestCase):
             with self.assertRaises(PermissionError):
                 list(Mac.EmptyTrash().execute(True))
 
+    def test_empty_trash_with_finder_incomplete(self):
+        """It is an error when something stays in the trash"""
+        from bleachbit import Mac
+        with mock.patch.object(Mac, 'resolve_exe', return_value='osascript'), \
+                mock.patch.object(Mac.subprocess, 'run',
+                                  return_value=mock.Mock(
+                                      returncode=0, stdout='1 1 4 1\n',
+                                      stderr='')):
+            with self.assertRaises(PermissionError):
+                list(Mac.EmptyTrash().execute(True))
+
     def test_empty_trash_with_finder_keep_list(self):
-        """Finder is not asked when the keep list has a file in the trash"""
+        """Finder is not asked when the keep list has a file in any trash"""
         from bleachbit import Mac
         from bleachbit.Options import options
-        kept = os.path.expanduser('~/.Trash/keep.txt')
-        with mock.patch.object(options, 'get_whitelist_paths',
-                               return_value=[('file', kept)]), \
-                mock.patch.object(Mac.subprocess, 'run') as run:
-            list(Mac.EmptyTrash().execute(True))
-        run.assert_not_called()
+        volume = '/Volumes/Backup/.Trashes/501'
+        for kept in (os.path.expanduser('~/.Trash/keep.txt'),
+                     volume + '/keep.txt'):
+            with self.subTest(kept=kept), \
+                    mock.patch.object(
+                        Mac, 'finder_trash_paths', return_value=[
+                            os.path.expanduser('~/.Trash'), volume]), \
+                    mock.patch.object(options, 'get_whitelist_paths',
+                                      return_value=[('file', kept)]), \
+                    mock.patch.object(Mac.subprocess, 'run') as run:
+                list(Mac.EmptyTrash().execute(True))
+                run.assert_not_called()
+
+    def test_finder_trash_paths(self):
+        """List the trash of each volume, also when macOS hides it"""
+        from bleachbit import Mac
+        uid = str(os.getuid()) if hasattr(os, 'getuid') else '501'
+
+        def lstat(path):
+            if path.startswith('/Volumes/Empty'):
+                raise OSError(errno.ENOENT, '')
+            if path.startswith('/Volumes/Hidden'):
+                raise OSError(errno.EPERM, '')
+
+        with mock.patch.object(Mac.glob, 'glob', return_value=[
+                '/Volumes/Startup', '/Volumes/Disk', '/Volumes/Empty',
+                '/Volumes/Hidden']), \
+                mock.patch.object(Mac.os, 'getuid', create=True,
+                                  return_value=int(uid)), \
+                mock.patch.object(
+                    Mac.os.path, 'islink',
+                    side_effect=lambda path: path == '/Volumes/Startup'), \
+                mock.patch.object(Mac.os, 'lstat', side_effect=lstat):
+            self.assertEqual(
+                [os.path.expanduser('~/.Trash')] +
+                [os.path.join('/Volumes/' + name, '.Trashes', uid)
+                 for name in ('Disk', 'Hidden')],
+                Mac.finder_trash_paths())
 
     def test_trash_blocked_by_privacy(self):
         """Finder is used only when macOS refuses to list the trash"""
