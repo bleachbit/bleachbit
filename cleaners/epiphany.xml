@@ -30,6 +30,8 @@ later.  See the COPYING file in the top-level directory.
     <label>Cache</label>
     <description>Delete the web cache, which reduces time to display revisited pages</description>
     <action command="delete" search="walk.files" path="~/.gnome2/epiphany/mozilla/epiphany/Cache/"/>
+    <action command="delete" search="file" path="$XDG_CACHE_HOME/epiphany-browser/soup.cache2" type="f"/>
+    <action command="delete" search="glob" path="$XDG_CACHE_HOME/epiphany-browser/*" type="f" regex="^(?:0|[1-9][0-9]{0,9})\Z"/>
     <action command="delete" search="walk.all" path="$$cachedir$$/WebKitCache/"/>
   </option>
   <option id="cookies">

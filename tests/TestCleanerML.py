@@ -1480,7 +1480,7 @@ class CleanerMLTestCase(common.BleachbitTestCase):
 
     @common.skipIfWindows
     def test_epiphany_current_paths(self):
-        """Epiphany options find the files of GNOME Web 3.32 and later"""
+        """Epiphany options find current and legacy GNOME Web files"""
         home = self.mkdtemp(prefix='bleachbit-epiphany')
         data = os.path.join(home, '.local', 'share')
         cache = os.path.join(home, '.cache')
@@ -1540,10 +1540,18 @@ class CleanerMLTestCase(common.BleachbitTestCase):
         os.symlink('x1', os.path.join(snap, 'current'))
         config = os.path.join(home, '.config')
         old_cache = os.path.join(cache, 'epiphany-browser')
-        for name, option_ids in cache_files.items():
+        old_cache_files = {
+            **cache_files,
+            '3978736382': {'cache'},
+            'soup.cache2': {'cache'},
+            '1-note': set(),
+            '12/34': set(),
+        }
+        for name, option_ids in old_cache_files.items():
             path = os.path.join(old_cache, name)
             common.touch_file(path)
             expected[path] = option_ids
+        expected[os.path.join(old_cache, '12')] = set()
         for name in ('ephy-favicon-cache.xml', 'favicon_cache/x'):
             path = os.path.join(home, '.gnome2', 'epiphany', name)
             common.touch_file(path)
