@@ -22,7 +22,7 @@ from pathlib import Path
 from bleachbit import APP_NAME, FileUtilities, IS_MAC
 from bleachbit.General import (_path_is_root_safe, resolve_exe,
                                sanitize_root_env)
-from bleachbit.Language import normalize_locale_code
+from bleachbit.Language import get_text as _, normalize_locale_code
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +244,132 @@ def notify_macos(msg):
                        check=False, env=sanitize_root_env(dict(os.environ)))
     except (OSError, subprocess.SubprocessError) as e:
         logger.debug('osascript notification failed: %s', e)
+
+
+def empty_trash_with_finder():
+    """Empty the trash through Finder, without Full Disk Access
+
+    macOS asks once for permission to control Finder. Finder empties the
+    trash of every mounted volume, as its own menu does.
+    """
+    script = ('tell application "Finder"\n'
+              'with timeout of 900 seconds\n'
+              'if (count of items of trash) > 0 then empty trash\n'
+              'end timeout\n'
+              'end tell')
+    result = subprocess.run(
+        [resolve_exe('osascript', '/usr/bin/osascript'), '-e', script],
+        capture_output=True, text=True, timeout=960, check=False,
+        env=sanitize_root_env(dict(os.environ)))
+    if result.returncode != 0:
+        logger.info('Finder did not empty the trash: %s',
+                    result.stderr.strip())
+        raise PermissionError(errno.EPERM, 'Finder did not empty the trash',
+                              os.path.expanduser('~/.Trash'))
+    return 0
+
+
+# Finder does not know the size of a folder in advance, so this asks for
+# the size of each file below it. The answer is in kilobytes because
+# AppleScript writes large numbers with an exponent and a local comma.
+_MEASURE_TRASH = '''
+set startMoment to current date
+set byteTotal to 0
+set fileTotal to 0
+set allKnown to 1
+tell application "Finder"
+with timeout of 30 seconds
+set theEntries to every item of trash
+if class of theEntries is not list then set theEntries to {theEntries}
+repeat with anEntry in theEntries
+if ((current date) - startMoment) > 30 then
+set allKnown to 0
+exit repeat
+end if
+set theSizes to {}
+try
+set oneSize to size of anEntry
+if oneSize is missing value then
+set theSizes to size of every file of entire contents of anEntry
+if class of theSizes is not list then set theSizes to {theSizes}
+else
+set theSizes to {oneSize}
+end if
+on error
+set allKnown to 0
+end try
+repeat with aSize in theSizes
+set oneSize to contents of aSize
+set fileTotal to fileTotal + 1
+if oneSize is missing value then
+set allKnown to 0
+else
+set byteTotal to byteTotal + oneSize
+end if
+end repeat
+end repeat
+set entryTotal to count of theEntries
+end timeout
+end tell
+return (entryTotal as text) & " " & (fileTotal as text) & " " & ((byteTotal div 1024) as text) & " " & (allKnown as text)
+'''
+
+
+def measure_trash_with_finder():
+    """Ask Finder what is in the trash, without Full Disk Access
+
+    Returns (entries, files, bytes, whether all of it was measured), or
+    None when Finder does not answer.
+    """
+    try:
+        result = subprocess.run(
+            [resolve_exe('osascript', '/usr/bin/osascript'), '-e',
+             _MEASURE_TRASH],
+            capture_output=True, text=True, timeout=120, check=False,
+            env=sanitize_root_env(dict(os.environ)))
+        entries, files, kilobytes, known = (
+            int(part) for part in result.stdout.split())
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        logger.info('Finder did not measure the trash: %s', e)
+        return None
+    return entries, files, kilobytes * 1024, bool(known)
+
+
+class EmptyTrash:
+    """Command to empty the trash through Finder, with its size"""
+
+    path = '~/.Trash'
+
+    def __str__(self):
+        return 'Command to empty the trash through Finder'
+
+    def execute(self, really_delete):
+        """Make changes and return results"""
+        # Import here to avoid a circular import.
+        from bleachbit import Command
+        from bleachbit.Options import options
+        trash = os.path.expanduser(self.path)
+        # Finder empties everything, so it cannot spare one file.
+        if FileUtilities.whitelisted(trash) or any(
+                path.startswith(trash + os.sep)
+                for _type, path in options.get_whitelist_paths()):
+            yield Command.ret_keep_list(self.path)
+            return
+        measured = measure_trash_with_finder()
+        if measured and not measured[0]:
+            return
+        if really_delete:
+            empty_trash_with_finder()
+        # TRANSLATORS: Trash is a noun.
+        label = _('Trash')
+        if measured is None or not measured[3]:
+            # Finder does not look inside packages such as applications. An
+            # unknown size is better than one that is too small.
+            yield {'label': label, 'n_deleted': 0, 'n_special': 1,
+                   'path': self.path, 'size': None}
+            return
+        yield {'label': label, 'n_deleted': measured[1], 'n_special': 0,
+               'path': self.path, 'size': measured[2]}
 
 
 # Paths that macOS guards with TCC (Transparency, Consent and Control)

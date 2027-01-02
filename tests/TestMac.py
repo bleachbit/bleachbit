@@ -671,3 +671,75 @@ class MacTestCase(common.BleachbitTestCase):
         with mock.patch('ctypes.CDLL', side_effect=OSError('not found')), \
                 mock.patch('ctypes.util.find_library', return_value=None):
             self.assertFalse(bind_libintl_domain('bleachbit', '/some/locale'))
+
+    def test_empty_trash_with_finder(self):
+        """Finder measures and empties the trash"""
+        from bleachbit import Mac
+        from bleachbit.Options import options
+        # answer of Finder, (n_deleted, n_special, size)
+        for answer, expected in (
+                ('2 3 9765 1\n', (3, 0, 9765 * 1024)),
+                # incomplete, such as with an application in the trash
+                ('2 3 9765 0\n', (0, 1, None)),
+                ('', (0, 1, None)),
+                ('0 0 0 1\n', None)):
+            with self.subTest(answer=answer), \
+                    mock.patch.object(options, 'get_whitelist_paths',
+                                      return_value=[]), \
+                    mock.patch.object(
+                        Mac, 'resolve_exe', return_value='osascript'), \
+                    mock.patch.object(Mac.subprocess, 'run',
+                                      return_value=mock.Mock(
+                                          returncode=0, stdout=answer,
+                                          stderr='')) as run:
+                preview = list(Mac.EmptyTrash().execute(False))
+                # The preview only measures
+                self.assertEqual(1, run.call_count)
+                done = list(Mac.EmptyTrash().execute(True))
+                self.assertEqual(3 if expected else 2, run.call_count)
+                self.assertEqual(preview, done)
+                self.assertEqual(
+                    [expected] if expected else [],
+                    [(ret['n_deleted'], ret['n_special'], ret['size'])
+                     for ret in preview])
+
+    def test_empty_trash_with_finder_refused(self):
+        """The user does not let BleachBit control Finder"""
+        from bleachbit import Mac
+        with mock.patch.object(Mac, 'resolve_exe', return_value='osascript'), \
+                mock.patch.object(Mac.subprocess, 'run',
+                                  return_value=mock.Mock(
+                                      returncode=1, stdout='',
+                                      stderr='(-1743)')):
+            with self.assertRaises(PermissionError):
+                list(Mac.EmptyTrash().execute(True))
+
+    def test_empty_trash_with_finder_keep_list(self):
+        """Finder is not asked when the keep list has a file in the trash"""
+        from bleachbit import Mac
+        from bleachbit.Options import options
+        kept = os.path.expanduser('~/.Trash/keep.txt')
+        with mock.patch.object(options, 'get_whitelist_paths',
+                               return_value=[('file', kept)]), \
+                mock.patch.object(Mac.subprocess, 'run') as run:
+            list(Mac.EmptyTrash().execute(True))
+        run.assert_not_called()
+
+    def test_trash_blocked_by_privacy(self):
+        """Finder is used only when macOS refuses to list the trash"""
+        from bleachbit import Mac, Unix
+        for error, expected in ((errno.EPERM, True), (errno.ENOENT, False)):
+            with self.subTest(error=error), \
+                    mock.patch.object(Unix, 'IS_MAC', True), \
+                    mock.patch.object(Unix.bleachbit.FileUtilities,
+                                      'pin_home_top', return_value='/top'), \
+                    mock.patch.object(Unix, 'children_below',
+                                      return_value=iter(())), \
+                    mock.patch.object(Unix.glob, 'glob', return_value=[]), \
+                    mock.patch.object(Unix, 'get_mount_points',
+                                      return_value=[]), \
+                    mock.patch.object(Unix.os, 'scandir',
+                                      side_effect=OSError(error, '')):
+                found = [isinstance(c, Mac.EmptyTrash)
+                         for c in Unix.get_trash_paths()]
+            self.assertEqual(expected, any(found))
