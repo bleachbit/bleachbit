@@ -281,7 +281,16 @@ class System(Cleaner):
                     'wallpaper_videos',
                     # TRANSLATORS: Warning for the Apple wallpaper videos
                     # cleaning option.
-                    _('This includes the video in use. First choose a still wallpaper and screen saver in System Settings, or macOS may download it again.'))
+                    _('The video in use is kept. If the wallpaper or screen saver changes at random, macOS downloads the others again.'))
+                from bleachbit import MacWallpaper
+                if MacWallpaper.system_videos_are_old():
+                    self.add_option(
+                        'old_wallpaper_videos',
+                        # TRANSLATORS: Name of a cleaning option for videos
+                        # left behind by an upgrade of macOS.
+                        _('Apple wallpaper videos of an older macOS'),
+                        # TRANSLATORS: Description of that cleaning option.
+                        _('Delete the wallpaper videos that this version of macOS no longer uses'))
             self.add_option(
                 'rotated_logs',
                 # TRANSLATORS: 'Rotated logs' refers to old system log files.
@@ -595,7 +604,10 @@ class System(Cleaner):
         # videos of moving wallpapers on macOS
         if IS_MAC and 'wallpaper_videos' == option_id:
             from bleachbit import MacWallpaper
-            yield from MacWallpaper.aerial_videos()
+            yield from MacWallpaper.current_videos()
+        if IS_MAC and 'old_wallpaper_videos' == option_id:
+            from bleachbit import MacWallpaper
+            yield from MacWallpaper.old_videos()
 
         # temporary files
         if IS_POSIX and 'tmp' == option_id:
