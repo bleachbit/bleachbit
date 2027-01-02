@@ -1496,30 +1496,37 @@ class CleanerMLTestCase(common.BleachbitTestCase):
             (os.path.join(flatpak, 'data'), os.path.join(flatpak, 'cache')),
         )
         profile_files = {
-            'bookmarks.gvdb': {'places'},
+            'bookmarks.gvdb': set(),
             'cookies.sqlite': {'cookies'},
             'databases/indexeddb/v1/x': {'site_data'},
             'deviceidhashsalts/1/x': {'site_data'},
-            'ephy-history.db': {'places'},
-            'ephy-history.db-shm': {'places'},
-            'ephy-history.db-wal': {'places'},
-            'itp/observations.db': {'places'},
+            'ephy-history.db': {'history'},
+            'ephy-history.db-shm': {'history'},
+            'ephy-history.db-wal': {'history'},
+            'itp/observations.db': {'history'},
             'localstorage/x.localstorage': {'site_data'},
+            'mediakeys/v1/salt': set(),
+            'mediakeyshashsalts/1/x': set(),
             'permissions.ini': set(),
             'serviceworkers/x': {'site_data'},
-            'session_state.xml': {'places'},
-            'session_state.xml~': {'places'},
+            'session_state.xml': {'session'},
+            'session_state.xml~': {'session'},
             'storage/x/x/LocalStorage/localstorage.sqlite3': {'site_data'},
             'user-stylesheet.css': set(),
             'web_extensions/x.xpi': set(),
         }
         cache_files = {
-            'CacheStorage/x': {'cache', 'site_data'},
+            'CacheStorage/x': {'site_data'},
+            'HSTS/hsts-storage.sqlite': set(),
+            'adblock/x': set(),
+            'hsts-storage.sqlite': set(),
+            'other/x': set(),
             'WebKitCache/x': {'cache'},
-            'icondatabase/WebpageIcons.db': {'cache', 'places'},
-            'thumbnails/x.jpg': {'cache', 'places'},
+            'icondatabase/WebpageIcons.db': {'history'},
+            'thumbnails/x.jpg': {'history'},
         }
         expected = {}
+        web_app = 'org.gnome.Epiphany.WebApp_' + 'a' * 40
         for profile, cachedir in installs:
             for top, files in ((profile, profile_files),
                                (cachedir, cache_files)):
@@ -1527,22 +1534,47 @@ class CleanerMLTestCase(common.BleachbitTestCase):
                     path = os.path.join(top, 'epiphany', name)
                     common.touch_file(path)
                     expected[path] = option_ids
+                    app_path = os.path.join(top, web_app, name)
+                    common.touch_file(app_path)
+                    expected[app_path] = set()
         os.symlink('x1', os.path.join(snap, 'current'))
+        config = os.path.join(home, '.config')
+        old_cache = os.path.join(cache, 'epiphany-browser')
+        for name, option_ids in cache_files.items():
+            path = os.path.join(old_cache, name)
+            common.touch_file(path)
+            expected[path] = option_ids
+        for name in ('ephy-favicon-cache.xml', 'favicon_cache/x'):
+            path = os.path.join(home, '.gnome2', 'epiphany', name)
+            common.touch_file(path)
+            expected[path] = {'history'}
+        for name in ('.gnome2/epiphany/mozilla/epiphany/places.sqlite',
+                     '.gnome2/epiphany/mozilla/epiphany/places.sqlite-journal',
+                     '.gnome2/epiphany/ephy-history.xml',
+                     '.config/epiphany/bookmarks.rdf',
+                     '.config/epiphany/ephy-bookmarks.xml',
+                     '.config/epiphany/ephy-history.db',
+                     '.config/epiphany/session_state.xml',
+                     '.config/epiphany/session_state.xml~'):
+            path = os.path.join(home, name)
+            common.touch_file(path)
+            expected[path] = {'places'}
         with common.set_temporary_env('HOME', home), \
+                common.set_temporary_env('XDG_CONFIG_HOME', config), \
                 common.set_temporary_env('XDG_DATA_HOME', data), \
                 common.set_temporary_env('XDG_CACHE_HOME', cache):
+            cleaner = self._load_real_cleaner_as('epiphany.xml', 'linux')
+            self.assertTrue(cleaner.get_warning('places'))
             found = {
                 option: self._bundled_option_paths('epiphany', option, 'linux')
-                for option in ('cache', 'cookies', 'passwords', 'places',
-                               'site_data')}
+                for option, _ in cleaner.get_options()}
         for path, option_ids in expected.items():
             with self.subTest(path=os.path.relpath(path, home)):
                 self.assertEqual(option_ids, {
                     option for option, paths in found.items()
                     if path in paths})
-        for option, paths in found.items():
-            with self.subTest(option=option):
-                self.assertEqual(len(paths), len(set(paths)))
+        all_paths = [path for paths in found.values() for path in paths]
+        self.assertEqual(len(all_paths), len(set(all_paths)))
 
     def test_thunderbird_running_snap(self):
         """The Thunderbird snap is detected under its thunderbird-bin name"""
