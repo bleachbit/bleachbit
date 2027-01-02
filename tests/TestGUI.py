@@ -1068,10 +1068,13 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
         with mock.patch.dict(os.environ, {}, clear=False), \
                 mock.patch.object(options, 'pause_saving') as pause, \
                 mock.patch.object(options, 'resume_saving') as resume, \
+                mock.patch('bleachbit.Windows.elevate_privileges',
+                           return_value=False) as elevate, \
                 mock.patch('bleachbit.Windows.hand_over_to_instance',
                            return_value=True) as hand_over:
             calls.attach_mock(pause, 'pause')
             calls.attach_mock(resume, 'resume')
+            calls.attach_mock(elevate, 'elevate')
             calls.attach_mock(hand_over, 'hand_over')
             os.environ.pop('PYTEST_XDIST_WORKER', None)
             with self.assertRaises(SystemExit) as cm:
@@ -1079,7 +1082,7 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
             self.assertEqual(cm.exception.code, 0)
             # Its settings must not replace those of the running one
             self.assertEqual([c[0] for c in calls.mock_calls],
-                             ['pause', 'hand_over'])
+                             ['pause', 'elevate', 'hand_over'])
 
             calls.reset_mock()
             Bleachbit(uac=False, shred_paths=['x'])
@@ -1087,12 +1090,25 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
             os.environ['PYTEST_XDIST_WORKER'] = 'gw0'
             Bleachbit(uac=False)
             os.environ.pop('PYTEST_XDIST_WORKER')
-            self.assertEqual(calls.mock_calls, [])
+            self.assertEqual([c[0] for c in calls.mock_calls],
+                             ['pause', 'elevate', 'resume'] * 3)
+            # Another instance may own the settings
+            resume.assert_has_calls([mock.call(owner=False)] * 3)
 
+            calls.reset_mock()
             hand_over.return_value = False
             Bleachbit(uac=False)
             self.assertEqual([c[0] for c in calls.mock_calls],
-                             ['pause', 'hand_over', 'resume'])
+                             ['pause', 'elevate', 'hand_over', 'resume'])
+            resume.assert_called_once_with(owner=True)
+
+            # The elevated process saves, this one only started it
+            calls.reset_mock()
+            elevate.return_value = True
+            with self.assertRaises(SystemExit):
+                Bleachbit()
+            self.assertEqual([c[0] for c in calls.mock_calls],
+                             ['pause', 'elevate'])
 
     @common.skipUnlessWindows
     def test_restart_unmarks_window(self):

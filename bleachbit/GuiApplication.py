@@ -77,9 +77,13 @@ class Bleachbit(Gtk.Application):
     def __init__(self, uac=True, shred_paths=None, auto_exit=False,
                  instance_handover=True):
 
-        if IS_WINDOWS and Windows.elevate_privileges(uac):
-            # privileges escalated in other process
-            sys.exit(0)
+        if IS_WINDOWS:
+            # Do not save over the settings of another instance, not even
+            # while the UAC prompt is open or while waiting for its window
+            options.pause_saving()
+            if Windows.elevate_privileges(uac):
+                # privileges escalated in other process
+                sys.exit(0)
 
         # Support pytest-xdist parallel workers by making application ID unique
         xdist_worker = os.environ.get('PYTEST_XDIST_WORKER', '')
@@ -94,13 +98,11 @@ class Bleachbit(Gtk.Application):
             flags |= Gio.ApplicationFlags.NON_UNIQUE
             # A fontconfig restart claims too: it waits for its parent
             if instance_handover and not (shred_paths or auto_exit or xdist_worker):
-                # Single instance without the bus. Do not save over the
-                # settings of the other one, not even while waiting for it.
-                options.pause_saving()
+                # Single instance without the bus
                 if Windows.hand_over_to_instance():
                     sys.exit(0)
-                options.resume_saving()
                 self._accept_handover = True
+            options.resume_saving(owner=self._accept_handover)
         Gtk.Application.__init__(
             self, application_id=application_id, flags=flags)
         GLib.set_prgname('org.bleachbit.BleachBit')

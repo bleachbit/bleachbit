@@ -2088,10 +2088,13 @@ def _wait_for_instance_window(mutex):
             deadline = time.monotonic() + INSTANCE_WAIT_SECONDS
         # Ours after the holder exits, even abandoned
         result = kernel32.WaitForSingleObject(mutex, 100)
-        if result != _WAIT_TIMEOUT:
-            _instance_owned = result in (0, 0x80)
+        if result in (0, 0x80):
+            _instance_owned = True
             # It can show up right before its holder exits
             return find_instance_window()
+        if result != _WAIT_TIMEOUT:
+            # A failed wait returns at once and does not make it ours
+            time.sleep(0.1)
 
 
 def claim_or_find_instance():

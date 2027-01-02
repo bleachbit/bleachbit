@@ -23,6 +23,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -2115,8 +2116,8 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             self.assertEqual(Windows._wait_for_instance_window(5), 9)
             self.assertFalse(Windows._instance_owned)
         self.assertEqual(wait.call_count, 2)
-        # WAIT_ABANDONED, WAIT_FAILED
-        for result, owned in ((0x80, True), (0xFFFFFFFF, False)):
+        # WAIT_OBJECT_0, WAIT_ABANDONED
+        for result in (0, 0x80):
             for last in (None, 9):
                 with mock.patch.object(Windows, '_instance_owned', False), \
                         mock.patch('bleachbit.Windows.find_instance_window',
@@ -2125,16 +2126,20 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                                           return_value=result):
                     self.assertEqual(Windows._wait_for_instance_window(5),
                                      last)
-                    self.assertEqual(Windows._instance_owned, owned)
-        # Asks only without a window, and never starts next to the holder
-        for windows, answers in (([9], []), ([None, 9], [True]),
-                                 ([None, None], [True, False])):
+                    self.assertTrue(Windows._instance_owned)
+        # Asks only without a window, and never starts next to the holder.
+        # WAIT_FAILED does not make the claim ours either.
+        for windows, answers, result in (
+                ([9], [], Windows._WAIT_TIMEOUT),
+                ([None, 9], [True], Windows._WAIT_TIMEOUT),
+                ([None, None], [True, False], Windows._WAIT_TIMEOUT),
+                ([None, None], [True, False], 0xFFFFFFFF)):
             with mock.patch.object(Windows, 'INSTANCE_WAIT_SECONDS', 0), \
                     mock.patch.object(Windows, '_instance_owned', False), \
                     mock.patch('bleachbit.Windows.find_instance_window',
                                side_effect=windows), \
                     mock.patch.object(kernel32, 'WaitForSingleObject',
-                                      return_value=Windows._WAIT_TIMEOUT), \
+                                      return_value=result), \
                     mock.patch('bleachbit.Windows._ask_to_keep_waiting',
                                side_effect=answers) as ask:
                 if windows[-1]:
@@ -2144,6 +2149,40 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
                         Windows._wait_for_instance_window(5)
                 self.assertFalse(Windows._instance_owned)
             self.assertEqual(ask.call_count, len(answers))
+
+    def test_wait_for_instance_in_another_process(self):
+        """A start waits for a live instance, and takes over once it is gone"""
+        # Keep the names private to this test, including in parallel runs
+        suffix = f'-wait-{os.getpid()}'
+        probe = """
+import sys
+from bleachbit import Windows
+answers = [True, False]
+Windows._ask_to_keep_waiting = lambda: answers.pop(0)
+Windows.INSTANCE_WAIT_SECONDS = 0.3
+Windows.INSTANCE_PROP += sys.argv[1]
+Windows._CHECKOUT_SUFFIX += sys.argv[1]
+print(Windows.hand_over_to_instance(), Windows._instance_owned, len(answers))
+"""
+
+        def start():
+            result = subprocess.run([sys.executable, '-c', probe, suffix],
+                                    capture_output=True, text=True, timeout=30,
+                                    check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.strip().splitlines()[-1]
+
+        folder = Windows._process_folder(win32api.GetCurrentProcess())
+        with mock.patch.object(Windows, '_CHECKOUT_SUFFIX',
+                               Windows._CHECKOUT_SUFFIX + suffix):
+            mutex, owned = Windows._claim_instance(folder)
+        try:
+            self.assertTrue(owned)
+            # Asked twice, then exits without owning the claim
+            self.assertEqual(start(), 'True False 0')
+        finally:
+            win32api.CloseHandle(mutex)
+        self.assertEqual(start(), 'False True 2')
 
     def test_ask_to_keep_waiting(self):
         """Only Retry keeps waiting"""
