@@ -51,8 +51,11 @@ def _protect_settings_links():
 
 def _is_settings_link(path):
     """Recognize directory links, including Windows junctions."""
-    # pylint: disable-next=protected-access
-    return stat.S_ISLNK(FileUtilities._file_type(path) or 0)
+    try:
+        # pylint: disable-next=protected-access
+        return stat.S_ISLNK(FileUtilities._file_type(path) or 0)
+    except OSError:
+        return False
 
 
 def _settings_paths(path):

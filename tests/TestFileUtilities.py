@@ -1615,6 +1615,28 @@ State=AAAA/wA...
                         unittest.mock.patch('os.path.islink', **ask):
                     self.assertEqual(_file_type('C:\\plain'), expected)
 
+    def test_file_type_windows_lstat_error(self):
+        """delete() on Windows reports a file whose type cannot be read"""
+        error = PermissionError(errno.EACCES, 'Access is denied', 'C:\\file')
+        for exists, isfile, expected in ((False, False, None),
+                                         (True, True, stat.S_IFREG),
+                                         (True, False, error)):
+            with self.subTest(exists=exists, isfile=isfile), \
+                    unittest.mock.patch.multiple(
+                        'bleachbit.FileUtilities', IS_POSIX=False,
+                        IS_WINDOWS=True), \
+                    unittest.mock.patch('os.lstat', side_effect=error), \
+                    unittest.mock.patch('os.path.lexists', return_value=exists), \
+                    unittest.mock.patch('os.path.isdir', return_value=False), \
+                    unittest.mock.patch('os.path.isfile', return_value=isfile), \
+                    unittest.mock.patch('os.path.islink', return_value=False):
+                if expected is not error:
+                    self.assertEqual(_file_type('C:\\file'), expected)
+                    continue
+                with self.assertRaises(PermissionError) as cm:
+                    delete('C:\\file')
+                self.assertIs(cm.exception, error)
+
     def delete_helper(self, delete_func, shred):
         """Called by test_delete() with shred = False and = True"""
 

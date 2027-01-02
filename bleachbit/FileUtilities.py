@@ -1303,17 +1303,19 @@ def _file_type(path, dir_fd=None):
     """Return the file type bits of path, or None if it is missing
 
     On Windows only the type bits are set, and 0 means a type delete()
-    does not handle. dir_fd is POSIX only.
+    does not handle. If lstat() failed and nothing else knows the type,
+    its error is raised. dir_fd is POSIX only.
     """
     if IS_POSIX:
         try:
             return os.lstat(path, dir_fd=dir_fd).st_mode
         except (OSError, ValueError):
             return None
+    error = None
     try:
         st = os.lstat(path)
-    except (OSError, ValueError):
-        st = None
+    except (OSError, ValueError) as e:
+        st, error = None, e
     if st is None:
         # os.lstat() returns Access Denied on some Windows files that the
         # native os.path checks can still see
@@ -1341,6 +1343,9 @@ def _file_type(path, dir_fd=None):
         return stat.S_IFREG
     if os.path.islink(path):
         return stat.S_IFLNK
+    if error is not None:
+        # Not a special type, so do not let delete() skip it without an error
+        raise error
     return 0
 
 
