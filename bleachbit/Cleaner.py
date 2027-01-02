@@ -268,6 +268,20 @@ class System(Cleaner):
                     'localizations',
                     # TRANSLATORS: Warning for the Localizations cleaning option.
                     _("Configure this option in the preferences."))
+            if IS_MAC:
+                self.add_option(
+                    'wallpaper_videos',
+                    # TRANSLATORS: Name of a cleaning option for the videos
+                    # that macOS downloads for its moving wallpapers.
+                    _('Apple wallpaper videos'),
+                    # TRANSLATORS: Description of the Apple wallpaper videos
+                    # cleaning option.
+                    _('Delete the downloaded videos of moving wallpapers and screen savers'))
+                self.set_warning(
+                    'wallpaper_videos',
+                    # TRANSLATORS: Warning for the Apple wallpaper videos
+                    # cleaning option.
+                    _('This includes the video in use. First choose a still wallpaper and screen saver in System Settings, or macOS may download it again.'))
             self.add_option(
                 'rotated_logs',
                 # TRANSLATORS: 'Rotated logs' refers to old system log files.
@@ -577,6 +591,11 @@ class System(Cleaner):
             top = FileUtilities.pin_system_top('/var/log')
             for path in Unix.rotated_logs() if top is not None else ():
                 yield Command.Delete(path, top=top)
+
+        # videos of moving wallpapers on macOS
+        if IS_MAC and 'wallpaper_videos' == option_id:
+            from bleachbit import MacWallpaper
+            yield from MacWallpaper.aerial_videos()
 
         # temporary files
         if IS_POSIX and 'tmp' == option_id:

@@ -1121,6 +1121,7 @@ class CleanerTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             ('tmp', True),
             ('trash', IS_POSIX),
             ('updates', IS_WINDOWS),
+            ('wallpaper_videos', IS_MAC),
         )
         for option_id, expected in cases:
             with self.subTest(option_id=option_id):
