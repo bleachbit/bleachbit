@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from contextlib import nullcontext
 from unittest import mock
 
@@ -467,6 +468,79 @@ auto_hide = True
                     pass
         with open(filename, 'rb') as f:
             self.assertEqual(f.read(), b'keepme')
+
+    def _start_blocked(self, thread):
+        """Start thread and return once it waits for a file in use"""
+        blocked = threading.Event()
+        sleep = time.sleep
+
+        def retry_sleep(seconds):
+            blocked.set()
+            sleep(seconds)
+
+        with mock.patch('bleachbit.Options.time.sleep', retry_sleep):
+            thread.start()
+            self.assertTrue(blocked.wait(10))
+
+    @common.skipUnlessWindows
+    def test_read_waits_for_save(self):
+        """Settings are never read while another instance rewrites them"""
+        contents = '[bleachbit]\nshred = True\n'
+        filename = self._write_private_options_file(contents)
+        loaded = []
+        thread = threading.Thread(
+            target=lambda: loaded.append(bleachbit.Options.Options()))
+        # Opening it empties the file
+        with bleachbit.Options._open_config_write(filename) as f:
+            with mock.patch('bleachbit.Options.SHARE_TIMEOUT_SECS', 0), \
+                    self.assertLogs('bleachbit.Options', level='ERROR'):
+                o = bleachbit.Options.Options()
+            # Cleaning would ignore the keep list, so it must be an error
+            self.assertTrue(o.read_error)
+            o.close()
+            self._start_blocked(thread)
+            self.assertEqual(loaded, [])
+            f.write(contents)
+        thread.join(10)
+        o = loaded[0]
+        self.addCleanup(o.cancel_pending_flush)
+        self.assertIsNone(o.read_error)
+        self.assertTrue(o.get('shred'))
+
+    @common.skipUnlessWindows
+    def test_save_waits_for_read(self):
+        """A save does not empty the file while another instance reads it"""
+        filename = self._write_private_options_file('[bleachbit]\nold = 1\n')
+
+        def save():
+            with bleachbit.Options._open_config_write(filename) as f:
+                f.write('[bleachbit]\nnew = 1\n')
+
+        thread = threading.Thread(target=save)
+        with bleachbit.Options._open_config_read(filename) as f:
+            with mock.patch('bleachbit.Options.SHARE_TIMEOUT_SECS', 0), \
+                    self.assertRaises(PermissionError):
+                save()
+            self._start_blocked(thread)
+            self.assertTrue(thread.is_alive())
+            self.assertIn('old = 1', f.read())
+        thread.join(10)
+        with bleachbit.Options._open_config_read(filename) as f:
+            self.assertIn('new = 1', f.read())
+        os.remove(filename)
+        with self.assertRaises(FileNotFoundError):
+            bleachbit.Options._open_config_read(filename).close()
+
+    @common.skipUnlessWindows
+    def test_failed_read_does_not_block_save(self):
+        """A read that fails after opening the file lets go of it"""
+        filename = self._write_private_options_file('[bleachbit]\n')
+        with mock.patch('msvcrt.open_osfhandle',
+                        side_effect=OSError(24, 'Too many open files')), \
+                self.assertRaises(OSError):
+            bleachbit.Options._open_config_read(filename).close()
+        with mock.patch('bleachbit.Options.SHARE_TIMEOUT_SECS', 0):
+            bleachbit.Options._open_config_write(filename).close()
 
     def test_remove_invalid_values(self):
         """Test remove_invalid_values()"""
