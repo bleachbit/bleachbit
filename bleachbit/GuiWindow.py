@@ -5,6 +5,7 @@
 # later.  See the COPYING file in the top-level directory.
 
 import contextlib
+import functools
 import itertools
 import logging
 import os
@@ -124,6 +125,12 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         accel.connect(key, mod, Gtk.AccelFlags.VISIBLE, self.on_quit)
         key, mod = Gtk.accelerator_parse("<Control>W")
         accel.connect(key, mod, Gtk.AccelFlags.VISIBLE, self.on_quit)
+        # The menu button only shows its shortcuts. Not set_accels_for_action(),
+        # which would take Ctrl+V from the text fields of the dialogs.
+        for accelerator, action in (('<Control>V', 'shredClipboard'), ('F1', 'help')):
+            key, mod = Gtk.accelerator_parse(accelerator)
+            accel.connect(key, mod, Gtk.AccelFlags.VISIBLE,
+                          functools.partial(self._on_action_accel, action))
         if IS_MAC:
             # Gtk.AccelGroup does not reliably fire for Cmd+Q on this
             # GTK/Quartz build (the key-press-event carries the correct
@@ -470,6 +477,11 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
             return True  # Event handled
 
         return False
+
+    def _on_action_accel(self, action, *_args):
+        """Run a menu action by its keyboard shortcut"""
+        self.get_application().activate_action(action, None)
+        return True
 
     def on_quit(self, *_args):
         """Quit the application, used with CTRL+Q, CTRL+W, or Cmd+Q on macOS"""

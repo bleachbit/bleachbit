@@ -8,6 +8,7 @@
 Test cases for GuiBasic module.
 """
 
+import os
 import unittest
 from unittest import mock
 
@@ -35,7 +36,7 @@ class GuiBasicTestCase(common.BleachbitTestCase):
         # The name is reported on a continuation line, which cannot be
         # preceded by a comment, so this covers the statement instead.
         # pylint: disable=possibly-used-before-assignment
-        with mock.patch('webbrowser.open') as mock_open, \
+        with mock.patch('bleachbit.Windows.open_unelevated') as mock_open, \
                 mock.patch.object(GuiBasic.Gtk, 'show_uri_on_window') as mock_show_uri, \
                 mock.patch.object(GuiBasic.Gtk, 'show_uri') as mock_show_uri_old, \
                 mock.patch.object(GuiBasic, 'logger') as mock_logger:
@@ -51,12 +52,26 @@ class GuiBasicTestCase(common.BleachbitTestCase):
 
     def test_open_url_accepts_http_https(self):
         """open_url() proceeds past the scheme check for http(s) URLs"""
-        with mock.patch('webbrowser.open'), \
+        with mock.patch('bleachbit.Windows.open_unelevated') as unelevated, \
+                mock.patch('webbrowser.open') as webbrowser_open, \
                 mock.patch.object(GuiBasic.Gtk, 'show_uri_on_window'), \
                 mock.patch.object(GuiBasic.Gtk, 'show_uri'), \
                 mock.patch.object(GuiBasic, 'logger') as mock_logger:
             open_url('https://example.com', prompt=False)
             mock_logger.error.assert_not_called()
+        # Windows opens it unelevated, and without the BROWSER variable
+        webbrowser_open.assert_not_called()
+        self.assertEqual(unelevated.called, os.name == 'nt')
+
+    @common.skipUnlessWindows
+    def test_open_url_cannot_start_unelevated(self):
+        """A link that cannot be opened unelevated is shown to the user"""
+        with mock.patch('bleachbit.Windows.open_unelevated',
+                        side_effect=OSError('no desktop shell')), \
+                mock.patch.object(GuiBasic, 'message_dialog') as dialog, \
+                mock.patch.object(GuiBasic, 'logger'):
+            open_url('https://example.com', prompt=False)
+        self.assertIn('https://example.com', dialog.call_args.args[1])
 
     def test_delete_confirmation_cancel_keeps_setting(self):
         """Only Delete may save an unticked 'Confirm before delete'"""

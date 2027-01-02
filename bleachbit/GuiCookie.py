@@ -20,7 +20,7 @@ from bleachbit import General
 from bleachbit.Constant import URL_COOKIE_MGR
 from bleachbit.Cookie import list_unique_cookies, load_keep_list, COOKIE_KEEP_LIST_FILENAME
 from bleachbit.FileUtilities import _open_nofollow_fd
-from bleachbit.GuiBasic import open_url
+from bleachbit.GuiBasic import message_dialog, open_url
 from bleachbit.Language import get_text as _, nget_text as _n
 from bleachbit.Options import _check_config_path, _open_config_write
 
@@ -221,6 +221,20 @@ class CookieManagerPane(Gtk.Box):
                          self.keep_list_path, exc)
             return False
 
+    def _save_selection(self):
+        """Save the choices, or go back to the saved ones and tell the user"""
+        saved = self.save_changes()
+        if not saved:
+            for row in self.cookie_store:
+                row[0] = row[1] in self.saved_domains
+        self.update_stat_label()
+        if not saved:
+            # TRANSLATORS: Error message in the manage cookies dialog. The log
+            # is the text in the main window.
+            message_dialog(self.get_toplevel(),
+                           _("The list of cookies to keep could not be saved, "
+                             "so the change was undone. See the log for the reason."))
+
     def on_activate_link(self, _label, url):
         """Open the documentation link after asking the user"""
         open_url(url, parent_window=self.get_toplevel(), prompt=True)
@@ -255,24 +269,21 @@ class CookieManagerPane(Gtk.Box):
 
         # Toggle the checkbox in the child model
         self.cookie_store[child_path][0] = not self.cookie_store[child_path][0]
-        self.save_changes()
-        self.update_stat_label()
+        self._save_selection()
 
     def on_select_all_clicked(self, _widget):
         """Select all cookies"""
         if self._is_loading:
             return
         self._set_filtered_selection(True)
-        self.save_changes()
-        self.update_stat_label()
+        self._save_selection()
 
     def on_deselect_all_clicked(self, _widget):
         """Deselect all cookies"""
         if self._is_loading:
             return
         self._set_filtered_selection(False)
-        self.save_changes()
-        self.update_stat_label()
+        self._save_selection()
 
     def _set_filtered_selection(self, is_selected):
         """Set selection state only for rows visible in the current filter."""

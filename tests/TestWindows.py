@@ -23,6 +23,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -31,6 +32,7 @@ from pathlib import Path
 from unittest import mock
 from random import randint
 
+import psutil
 from tests.common import pytest
 
 # first party imports
@@ -2600,6 +2602,51 @@ class WindowsTestCase(common.BleachbitTestCase, WindowsLinksMixIn):
             '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n'
             '<fontconfig><cachedir>~/.fontconfig</cachedir></fontconfig>\n')
         self.assertFalse(has_fontconfig_cache(font_conf))
+
+    def test_open_unelevated(self):
+        """An elevated instance opens a link as a child of the shell"""
+        url = 'https://example.com/a,b?c=d&e=f'
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                        return_value=False), \
+                mock.patch('os.startfile') as startfile, \
+                mock.patch('bleachbit.Windows._start_as_shell_child') as child:
+            Windows.open_unelevated(url)
+        startfile.assert_called_once_with(url)
+        child.assert_not_called()
+        with mock.patch('bleachbit.Windows.shell.IsUserAnAdmin',
+                        return_value=True), \
+                mock.patch('os.startfile') as startfile, \
+                mock.patch('bleachbit.Windows._start_as_shell_child') as child:
+            Windows.open_unelevated(url)
+        startfile.assert_not_called()
+        application, command_line = child.call_args.args
+        system32 = Windows.win32api.GetSystemDirectory()
+        self.assertEqual(application, os.path.join(system32, 'rundll32.exe'))
+        self.assertTrue(command_line.endswith(
+            'url.dll",FileProtocolHandler ' + url), command_line)
+
+    def test_start_as_shell_child(self):
+        """A program started through the shell is the shell's child"""
+        # pylint: disable-next=protected-access
+        if not Windows._user32.GetShellWindow():
+            self.skipTest('no desktop shell in this session')
+        marker = os.path.join(self.mkdtemp(), 'started')
+        code = ('import sys, time; open(sys.argv[1], "w").close(); '
+                'time.sleep(3)')
+        command_line = subprocess.list2cmdline(
+            [sys.executable, '-I', '-c', code, marker])
+        # CREATE_NO_WINDOW
+        # pylint: disable-next=protected-access
+        pid = Windows._start_as_shell_child(
+            sys.executable, command_line, 0x08000000)
+        shell_pid = Windows.win32process.GetWindowThreadProcessId(
+            # pylint: disable-next=protected-access
+            Windows._user32.GetShellWindow())[1]
+        self.assertEqual(psutil.Process(pid).ppid(), shell_pid)
+        deadline = time.monotonic() + 30
+        while not os.path.exists(marker) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertExists(marker)
 
     def test_browse_dialogs_owned_by_parent(self):
         """The native file and folder dialogs are owned by the parent window"""

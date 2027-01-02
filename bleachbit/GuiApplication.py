@@ -239,6 +239,12 @@ class Bleachbit(Gtk.Application):
             # left behind if a save was interrupted
             for f in glob.glob(glob.escape(bleachbit.options_file) + '.*.tmp'):
                 paths.append(f)
+            # Imported here to keep it off the startup path
+            from bleachbit.Cookie import COOKIE_KEEP_LIST_FILENAME
+            keep_list = os.path.join(
+                bleachbit.options_dir, COOKIE_KEEP_LIST_FILENAME)
+            if os.path.lexists(keep_list):
+                paths.append(keep_list)
             if os.path.isdir(bleachbit.personal_cleaners_dir):
                 paths.extend(_settings_paths(bleachbit.personal_cleaners_dir))
             for f in glob.glob(os.path.join(bleachbit.options_dir, "*.bz2")):
@@ -249,6 +255,10 @@ class Bleachbit(Gtk.Application):
         if not GUI.shred_paths(self._window, paths, shred_settings=True):
             logger.debug('Settings shred did not start')
             return
+
+        # A save from here on would write the old settings back; the reset
+        # when quitting turns saving on again
+        options.stop_saving()
 
         # Quit the application through the idle loop to allow the worker
         # to delete the files.  Use the lowest priority because the worker
@@ -297,6 +307,7 @@ class Bleachbit(Gtk.Application):
                                  version=bleachbit.APP_VERSION,
                                  website=bleachbit.APP_URL,
                                  transient_for=self._window)
+        dialog.connect('activate-link', self._on_about_link)
         try:
             with open(bleachbit.license_filename, encoding='utf-8') as f_license:
                 dialog.set_license(f_license.read())
@@ -315,6 +326,11 @@ class Bleachbit(Gtk.Application):
             dialog.set_logo(icon.get_pixbuf())
 
         return dialog
+
+    def _on_about_link(self, _dialog, url):
+        """Open the link here, since GTK would run the browser as root"""
+        GuiBasic.open_url(url, self._window, prompt=False)
+        return True
 
     def about(self, _action, _param):
         """Create and show the about dialog"""
@@ -348,6 +364,7 @@ class Bleachbit(Gtk.Application):
             try:
                 if (IS_WINDOWS and _is_settings_link(bleachbit.options_dir)
                         and _protect_settings_links()):
+                    options.stop_saving()
                     logger.warning(
                         'Skipping configuration rebuild through a linked settings directory: %s',
                         bleachbit.options_dir)
@@ -355,8 +372,9 @@ class Bleachbit(Gtk.Application):
                     bleachbit.Options.init_configuration()
             except Exception:
                 # Do not write the old settings while the dialog is open
-                # or when the application exits.
-                options.cancel_pending_flush()
+                # or when the application exits. Moving the window would
+                # schedule another save.
+                options.stop_saving()
                 logger.exception(
                     'Could not rebuild configuration after shredding settings')
                 try:

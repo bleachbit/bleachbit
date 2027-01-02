@@ -552,11 +552,27 @@ class GUITestCase(common.BleachbitTestCase):
         # destroy
         dialog.destroy()
 
+    def test_menu_accelerators(self):
+        """The shortcuts shown in the menu run their actions"""
+        gui = self.get_window()
+        for accelerator, action in (('<Control>v', 'shredClipboard'),
+                                    ('F1', 'help')):
+            key, mod = Gtk.accelerator_parse(accelerator)
+            with self.subTest(accelerator=accelerator), \
+                    mock.patch.object(self.app, 'activate_action') as activate:
+                self.assertTrue(Gtk.accel_groups_activate(gui, key, mod))
+                activate.assert_called_once_with(action, None)
+
     def test_about(self):
         """Opens the about dialog and closes it"""
         about = self.app.get_about_dialog()
         about.show_all()
         self.refresh_gui()
+
+        with mock.patch('bleachbit.GuiBasic.open_url') as open_url:
+            self.assertTrue(about.emit('activate-link', bleachbit.APP_URL))
+        open_url.assert_called_once_with(
+            bleachbit.APP_URL, self.get_window(), prompt=False)
 
         # destroy
         about.destroy()
@@ -861,6 +877,11 @@ class GUITestCase(common.BleachbitTestCase):
 
                 self.assertFalse(options._dirty)
                 self.assertIsNone(options._flush_timer)
+                # Such as moving the window while the dialog is open
+                options.toggle('expert_mode')
+                with mock.patch('bleachbit.Options._write_config_file') as write:
+                    options.commit()
+                write.assert_not_called()
                 dialog.assert_called_once_with(gui, mock.ANY)
                 destroy.assert_called_once_with()
 
@@ -920,6 +941,26 @@ class GUITestCase(common.BleachbitTestCase):
                     mock.patch('bleachbit.Windows.get_sid_token_48', return_value=sid,
                                side_effect=RuntimeError('SID unavailable') if sid is None else None):
                 self.assertEqual(_protect_settings_links(), protect)
+
+    @common.skipUnlessWindows
+    def test_shred_quit_portable_cookie_keep_list(self):
+        """The portable app shreds the cookie keep list with its settings"""
+        from bleachbit.Cookie import COOKIE_KEEP_LIST_FILENAME
+        base = self.mkdtemp()
+        ini = os.path.join(base, 'BleachBit.ini')
+        keep_list = os.path.join(base, COOKIE_KEEP_LIST_FILENAME)
+        with mock.patch('bleachbit.GuiApplication.portable_mode', True), \
+                mock.patch.object(bleachbit, 'options_dir', base), \
+                mock.patch.object(bleachbit, 'options_file', ini), \
+                mock.patch.object(bleachbit, 'personal_cleaners_dir',
+                                  os.path.join(base, 'cleaners')), \
+                mock.patch('bleachbit.GuiApplication.GUI.shred_paths',
+                           return_value=False) as shred:
+            self.app.cb_shred_quit(None, None)
+            self.assertEqual([ini], shred.call_args.args[1])
+            self.write_file(keep_list, text='["example.org"]')
+            self.app.cb_shred_quit(None, None)
+            self.assertEqual([ini, keep_list], shred.call_args.args[1])
 
     @common.skipUnlessWindows
     def test_shred_quit_windows_settings_junction(self):
@@ -1488,6 +1529,19 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
             ]
 
         self.assertEqual([], glib_warnings)
+
+    def test_shred_quit_stops_saving(self):
+        """Nothing is saved between the settings shred and the reset"""
+        self.addCleanup(options.restore)
+        with mock.patch('bleachbit.GuiApplication.GUI.shred_paths',
+                        return_value=True), \
+                mock.patch.object(self.app, 'quit', return_value=False):
+            self.app.cb_shred_quit(None, None)
+        # Such as a window move saved by the timer
+        options.toggle('expert_mode')
+        with mock.patch('bleachbit.Options._write_config_file') as write:
+            options.commit()
+        write.assert_not_called()
 
     def test_shred_settings_leaves_exit_to_quit(self):
         """Shred settings and quit exits through quit() even with exit_done"""

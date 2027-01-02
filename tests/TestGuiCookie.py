@@ -69,6 +69,24 @@ class GuiCookieTestCase(common.BleachbitTestCase):
             self.assertEqual(os.stat(filename).st_uid,
                              General.get_real_uid())
 
+    def test_save_selection_failed(self):
+        """A choice that could not be saved is undone and reported"""
+        for saved, expected in ((True, [[True, 'a'], [False, 'b']]),
+                                (False, [[False, 'a'], [True, 'b']])):
+            pane = types.SimpleNamespace(
+                cookie_store=[[True, 'a'], [False, 'b']],
+                saved_domains={'b'},
+                save_changes=mock.Mock(return_value=saved),
+                update_stat_label=mock.Mock(),
+                get_toplevel=lambda: None)
+            with self.subTest(saved=saved), \
+                    mock.patch('bleachbit.GuiCookie.message_dialog') as dialog:
+                # pylint: disable-next=protected-access
+                CookieManagerPane._save_selection(pane)
+                self.assertEqual(expected, pane.cookie_store)
+                self.assertEqual(not saved, dialog.called)
+                pane.update_stat_label.assert_called_once_with()
+
     @common.skipIfWindows
     def test_save_changes_sudo_chown(self):
         """Creating the keep list in sudo mode chowns it to the user."""

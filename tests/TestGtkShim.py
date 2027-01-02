@@ -127,10 +127,10 @@ class ShowWindowsErrorDialogTestCase(unittest.TestCase):
         """Selecting Yes must write the HTML file and open the browser."""
         with mock.patch.object(
             ctypes.windll.user32, 'MessageBoxW', return_value=6
-        ), mock.patch('webbrowser.open') as mock_open:
+        ), mock.patch('bleachbit.Windows.open_unelevated') as mock_open:
             _show_windows_error_dialog('BleachBit', '<html>test</html>')
             mock_open.assert_called_once()
-            html_path = mock_open.call_args[0][0].replace('file:///', '')
+            html_path = mock_open.call_args[0][0]
             self.addCleanup(os.remove, html_path)
             with open(html_path, encoding='utf-8') as f:
                 self.assertIn('test', f.read())
@@ -140,7 +140,7 @@ class ShowWindowsErrorDialogTestCase(unittest.TestCase):
         """Selecting No must not open the browser."""
         with mock.patch.object(
             ctypes.windll.user32, 'MessageBoxW', return_value=7
-        ), mock.patch('webbrowser.open') as mock_open:
+        ), mock.patch('bleachbit.Windows.open_unelevated') as mock_open:
             _show_windows_error_dialog('BleachBit', '<html/>')
             mock_open.assert_not_called()
 

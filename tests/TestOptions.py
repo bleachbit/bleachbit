@@ -128,6 +128,20 @@ check_online_updates=True
                 f.write('[bleachbit]\n')
         self.assertEqual(os.listdir(target), ['bleachbit.ini'])
 
+    def test_stop_saving(self):
+        """stop_saving() also drops the changes made after it"""
+        o = bleachbit.Options.options
+        o.commit()
+        o.set('window_x', 1)
+        o.stop_saving()
+        o.set('window_x', 2)
+        with mock.patch('bleachbit.Options._write_config_file') as write:
+            o.commit()
+            write.assert_not_called()
+            o.restore()
+            o.commit()
+            write.assert_called_once()
+
     @common.skipIfWindows
     def test_init_configuration_root_link(self):
         """As root init_configuration() removes nothing through a link"""
