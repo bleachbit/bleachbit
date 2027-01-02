@@ -59,6 +59,9 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
     _showed_startup_messages = False
     _scroll_pending = False
     _scroll_again = False
+    # When the log last scrolled to the end, and its size
+    _last_scroll = 0
+    _log_size = None
     _register_generation = 0
     _app_menu_generation = None
     _quit_after_worker = False
@@ -244,6 +247,7 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         # This event fires when the theme changes, e.g., the system
         # theme changes or the application changes its style.
         self.textview.connect('style-updated', self._update_error_tag_color)
+        self.textview.connect('size-allocate', self._on_log_size_allocate)
         self._update_error_tag_color()
         bleachbit.log_startup_time('text view built')
 
@@ -788,8 +792,20 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         if again:
             GLib.idle_add(self._scroll_to_end)
         if self.textbuffer is not None:
+            self._last_scroll = time.monotonic()
             self.textview.scroll_mark_onscreen(self.textbuffer.get_insert())
         return False
+
+    def _on_log_size_allocate(self, _widget, allocation):
+        """Scroll again when the log is resized right after a scroll"""
+        # Wrapping the text again stops GTK's scroll animation, as when the
+        # sizes widen the tree at the end of a preview
+        size = (allocation.width, allocation.height)
+        if size == self._log_size:
+            return
+        self._log_size = size
+        if time.monotonic() - self._last_scroll < 1:
+            self._queue_scroll()
 
     def update_log_level(self):
         """This gets called when the log level might have changed via the preferences."""
@@ -806,6 +822,8 @@ class GUI(InfoBarMixin, Gtk.ApplicationWindow):
         row = paths[0]
         name = model[row][0]
         cleaner_id = model[row][2]
+        # Hiding the progress bar resizes the log: keep the description at its top
+        self._last_scroll = 0
         self.progressbar.hide()
         description = backends[cleaner_id].get_description()
         self.textbuffer.set_text("")

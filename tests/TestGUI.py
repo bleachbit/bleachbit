@@ -1249,6 +1249,30 @@ print(hwnd, bool(Windows._instance_claim), Windows._instance_owned)
         gui.append_text('f\n')
         self.assertEqual(text(), 'a\nb\nc\nd\ne\nf\n')
 
+    def test_log_resized_after_scroll(self):
+        """The log scrolls again only when resized right after a scroll"""
+        gui = self.get_window()
+        size = types.SimpleNamespace(width=500, height=400)
+
+        def resize(width):
+            size.width = width
+            with mock.patch.object(gui, '_queue_scroll') as queue_scroll:
+                gui._on_log_size_allocate(gui.textview, size)
+            return queue_scroll.called
+
+        gui._scroll_to_end()
+        self.assertTrue(resize(490))
+        self.assertFalse(resize(490))
+        with mock.patch('bleachbit.GuiWindow.time.monotonic',
+                        return_value=gui._last_scroll + 2):
+            self.assertFalse(resize(480))
+        # The description of a clicked cleaner stays at its top
+        gui._scroll_to_end()
+        selection = gui.view.get_selection()
+        selection.unselect_all()
+        selection.select_path(Gtk.TreePath(0))
+        self.assertFalse(resize(470))
+
     def test_update_item_size(self):
         """update_item_size() writes the size of an option and its cleaner"""
         gui = self.get_window()
