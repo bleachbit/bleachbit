@@ -40,7 +40,7 @@ import threading
 import bleachbit
 from bleachbit import General, IS_POSIX, IS_WINDOWS
 from bleachbit.FileUtilities import (_open_nofollow_fd, check_below,
-                                     open_for_overwrite,
+                                     keep_mode_and_owner, open_for_overwrite,
                                      root_owned_anchor)
 from bleachbit.Language import get_text as _
 
@@ -296,15 +296,7 @@ def _replace_config_file(config, path, exists):
             config.write(f)
             f.flush()
             if exists and IS_POSIX:
-                # keep the old file's mode and, as root, its owner
-                old_stat = os.lstat(path)
-                if stat.S_ISLNK(old_stat.st_mode):
-                    raise OSError(
-                        errno.ELOOP, 'refusing to replace a link', path)
-                # No setuid, setgid or sticky bit from whatever sits there
-                os.fchmod(fd, stat.S_IMODE(old_stat.st_mode) & 0o777)
-                if os.geteuid() == 0:
-                    os.fchown(fd, old_stat.st_uid, old_stat.st_gid)
+                keep_mode_and_owner(fd, path)
             elif not exists and General.sudo_mode() and \
                     not General.chownself(temp_path, fd):
                 # Published root-owned and private, the user could not
